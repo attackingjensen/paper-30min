@@ -1,6 +1,6 @@
 # 文档
 
-开发使用已安装的 NexusKit 技能。需求探索、计划、实施、审查和经验沉淀的步骤与新产物格式由技能管理，仓库不维护第二套流程。已有 CE 产物保留原始格式，使用前核对适用范围与当前代码。
+开发使用已安装的 [Agent Skills](https://github.com/addyosmani/agent-skills) 技能。需求探索、计划、实施、审查和经验沉淀的步骤与新产物格式由技能管理，仓库不维护第二套流程。已有 CE 产物保留原始格式，使用前核对适用范围与当前代码。
 
 - `adr/`：编号式关键决策记录；新决策接续现有最大编号，历史决策不再复述。
 - `releases/`：发布说明与安装版验收范围；当前见 [v1.4.0](releases/v1.4.0.md)，解析组件说明见 [v1.2.0-beta.1](releases/v1.2.0-beta.1.md)。
@@ -31,4 +31,4 @@ v1.4.0 的实施范围与当时的后续需求计划留存在 Linear 历史票�
 - 侧车发版与升级核对：[模型权重再分发许可核实](https://github.com/attackingjensen/paper-30min/blob/35324e785c16059e6d4932ab5b483024733c1f01/docs/background/2026-09-10-docling-sidecar/model-license-review.md)、[打包体积与速度复核](https://github.com/attackingjensen/paper-30min/blob/35324e785c16059e6d4932ab5b483024733c1f01/docs/background/2026-09-10-docling-sidecar/packaging-measurements.md)。
 - 性能对照：[v1.0.0 与 #74 优化后的 #85 走查](https://github.com/attackingjensen/paper-30min/blob/35324e785c16059e6d4932ab5b483024733c1f01/docs/draft/2026-09-19-issue85-walkthrough.md)。
 
-旧 CE 配置及示例已按用户要求删除。现行开发入口和知识检索约定见 [AGENTS.md](../AGENTS.md)。
+旧 CE 配置及示例已按用户要求删除。现行开发入口和知识检索约定见 [CLAUDE.md](../CLAUDE.md)。

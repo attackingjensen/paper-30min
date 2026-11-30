@@ -65,4 +65,4 @@ paper-30min/
 
 ## 开发协作
 
-使用已安装的 NexusKit 技能，按任务选择入口。任务与进度跟踪见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)，概念见 [CONCEPTS.md](CONCEPTS.md)，关键决策见 [docs/adr/](docs/adr/)，项目事实和测试入口见 [AGENTS.md](AGENTS.md)。其他资料从 [docs/README.md](docs/README.md) 查找。产品阅读提示词与 NexusKit 开发技能分开维护。
+使用已安装的 [Agent Skills](https://github.com/addyosmani/agent-skills) 技能，按任务选择入口。任务与进度跟踪见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)，概念见 [CONCEPTS.md](CONCEPTS.md)，关键决策见 [docs/adr/](docs/adr/)，项目事实和测试入口见 [CLAUDE.md](CLAUDE.md)。其他资料从 [docs/README.md](docs/README.md) 查找。产品阅读提示词与开发技能分开维护。
