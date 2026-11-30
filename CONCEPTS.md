@@ -74,7 +74,7 @@ _Avoid: 自动记忆服务、强制问答卡_
 
 ### 产品 Skill
 
-用户可编辑的阅读任务提示词（`app/skills/`，本机覆盖）。作用于明确发起的任务，与开发所用 NexusKit 技能分属不同用途。
+用户可编辑的阅读任务提示词（`app/skills/`，本机覆盖）。作用于明确发起的任务，与开发所用 [Agent Skills](https://github.com/addyosmani/agent-skills) 技能分属不同用途。
 
 ### 阅读位置
 

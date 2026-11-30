@@ -2,13 +2,13 @@
 
 # Paper30Min
 
-论文精读应用。当前版本使用 Electron + React/TypeScript + Node + Pi SDK；旧 Windows Tauri 客户端已归档。开发使用当前安装的 NexusKit 技能，项目只保留下述特有约定，不另建竞争的开发或审批流程。
+论文精读应用。当前版本使用 Electron + React/TypeScript + Node + Pi SDK；旧 Windows Tauri 客户端已归档。开发使用当前安装的 [Agent Skills](https://github.com/addyosmani/agent-skills) 技能，项目只保留下述特有约定，不另建竞争的开发或审批流程。
 
 ## 当前实现
 
 - 根目录 `app/` 是新版 Electron 客户端；旧 v1 Tauri 客户端源码已删除，历史实现经 git 历史与 Release/tag 追溯。
 - v2 使用本地开放工程：正文文件、相对路径清单与 Pi 会话为权威，无 SQLite；Node 负责工程与 Agent 运行，React 负责界面。
-- `app/skills/` 是产品阅读提示词，根目录 `skills/` 保留旧版协议，均不能与 NexusKit 开发技能混用。
+- `app/skills/` 是产品阅读提示词，根目录 `skills/` 保留旧版协议，均不能与开发技能混用。
 
 ## 分支与交付
 
@@ -37,7 +37,7 @@ GitHub 的 `Electron CI` 分为并行的 Linux quality 与 Windows electron：�
 
 - 文档默认中文；标识符与技能 frontmatter 保留技能自身格式。
 - 技能或命令不可用时说明情况，不谎称已调用；按改动范围选择检查，无法运行时如实记录。
-- 小型明确修复不为凑流程创建计划或额外产物；较大工作按 NexusKit 技能拆分并进入 beads。
+- 小型明确修复不为凑流程创建计划或额外产物；较大工作按 [Agent Skills](https://github.com/addyosmani/agent-skills) 技能拆分并进入 beads。
 - OpenViking 接收完整会话并整理过程记录，仓库不另建逐轮审查流水账。审查结论、验证结果与未解决项写入对应 PR / beads，最终发布证据与限制写入发布说明。
 - 涉及设计取舍、非琐碎实现或排障时，先语义检索 OpenViking 既有结论；
 

@@ -55,5 +55,5 @@ git push -u origin feat/my-change   # origin 指向自己的 fork
 
 ## 对 AI 协作者的要求
 
-- 遵循 [AGENTS.md](AGENTS.md) 与当前已安装技能；技能或命令不可用时如实说明，不谎称已调用。
+- 遵循 [CLAUDE.md](CLAUDE.md) 与当前已安装技能；技能或命令不可用时如实说明，不谎称已调用。
 - 汇报时给出实际执行的命令与结果；无法确认的结论不要写成已验证。
