@@ -1,3 +1,4 @@
+import { canonical } from "../canonical-json.js";
 import Type from "typebox";
 import Schema from "typebox/schema";
 import { documentAnchorDependencies, projectSentenceText } from "./anchor.js";
@@ -116,18 +117,6 @@ export function parseDocumentTombstones(value: unknown, current?: DocumentTree):
     }
   }
   return value;
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
 }
 
 function nodes(tree: DocumentTree, nodeType: NodeType): DocumentNode[] {

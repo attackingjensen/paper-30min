@@ -1,3 +1,4 @@
+import { canonical } from "../canonical-json.js";
 import type { DocumentAnchor } from "./anchor.js";
 import {
   appendRemovedTombstones,
@@ -43,18 +44,6 @@ type BlockSelection = { side: Side; value: DocumentTree["blocks"][number] };
 
 function invalid(message: string): never {
   throw new Error(`三方合并无效：${message}`);
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
 }
 
 function equal(left: unknown, right: unknown) {
