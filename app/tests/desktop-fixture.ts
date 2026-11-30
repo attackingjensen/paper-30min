@@ -53,7 +53,9 @@ export async function launch() {
     PAPER30MIN_TEST_WINDOW: visible ? "visible" : "hidden",
   };
   delete env.ELECTRON_RUN_AS_NODE;
-  desktop = await electron.launch({ args: ["."], env });
+  // Keep CSS pixels reproducible on Windows desktops with fractional DPI scaling.
+  const args = visible ? ["."] : ["--force-device-scale-factor=1", "."];
+  desktop = await electron.launch({ args, env });
   desktopProcess = desktop.process();
   page = await desktop.firstWindow();
   errors = [];
