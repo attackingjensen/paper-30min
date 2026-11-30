@@ -2,10 +2,10 @@ import Type from "typebox";
 import Schema from "typebox/schema";
 import type { DocumentTree } from "./tree.js";
 
-const IdSchema = Type.String({
+export const IdSchema = Type.String({
   pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
 });
-const SelectionRangeSchema = Type.Object(
+export const SelectionRangeSchema = Type.Object(
   {
     unitId: IdSchema,
     sentenceId: IdSchema,
@@ -14,7 +14,7 @@ const SelectionRangeSchema = Type.Object(
   },
   { additionalProperties: false },
 );
-const QuoteSnapshotSchema = Type.Object(
+export const QuoteSnapshotSchema = Type.Object(
   {
     text: Type.String(),
     before: Type.String(),
