@@ -62,8 +62,8 @@ function runGuard() {
   });
 }
 
-async function appendException(line: string) {
-  await fs.appendFile(path.join(sandbox, "CONSTRAINTS.md"), line + "\n");
+async function writeConstraintsWithRow(line: string) {
+  await fs.writeFile(path.join(sandbox, "CONSTRAINTS.md"), BASE_CONSTRAINTS + line + "\n");
 }
 
 function exceptionLine(overrides: { owner?: string; expires?: string } = {}) {
@@ -74,7 +74,7 @@ function exceptionLine(overrides: { owner?: string; expires?: string } = {}) {
 
 test("floor-guard 要素齐全且在 90 天内的新例外行放行", async () => {
   await fixtureRepo();
-  await appendException(exceptionLine());
+  await writeConstraintsWithRow(exceptionLine());
   const result = runGuard();
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("clean");
@@ -82,7 +82,7 @@ test("floor-guard 要素齐全且在 90 天内的新例外行放行", async () =
 
 test("floor-guard 缺 owner 的新例外行仍拦截", async () => {
   await fixtureRepo();
-  await appendException(exceptionLine({ owner: "" }));
+  await writeConstraintsWithRow(exceptionLine({ owner: "" }));
   const result = runGuard();
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("new-exception");
@@ -90,17 +90,17 @@ test("floor-guard 缺 owner 的新例外行仍拦截", async () => {
 
 test("floor-guard 已过期或超过 90 天的新例外行仍拦截", async () => {
   await fixtureRepo();
-  await appendException(exceptionLine({ expires: "2020-01-01" }));
+  await writeConstraintsWithRow(exceptionLine({ expires: "2020-01-01" }));
   expect(runGuard().status).toBe(1);
-  await appendException(exceptionLine({ expires: futureDate(120) }));
+  await writeConstraintsWithRow(exceptionLine({ expires: futureDate(120) }));
   expect(runGuard().status).toBe(1);
 });
 
 test("floor-guard 非法日期或缺列的新例外行仍拦截", async () => {
   await fixtureRepo();
-  await appendException(exceptionLine({ expires: "soon" }));
+  await writeConstraintsWithRow(exceptionLine({ expires: "soon" }));
   expect(runGuard().status).toBe(1);
-  await appendException("| W4 | rule | path | reason |");
+  await writeConstraintsWithRow("| W4 | rule | path | reason |");
   expect(runGuard().status).toBe(1);
 });
 
@@ -118,7 +118,7 @@ test("floor-guard 首次创建 CONSTRAINTS 的 bootstrap 例外仍放行", async
 
 test("floor-guard 细化后仍拦截产品源码的新抑制注释", async () => {
   await fixtureRepo();
-  await appendException(exceptionLine());
+  await writeConstraintsWithRow(exceptionLine());
   await fs.writeFile(path.join(sandbox, "src.ts"), `// ${SUPPRESSION}\nexport const x = 1;\n`);
   const result = runGuard();
   expect(result.status).toBe(1);
@@ -127,7 +127,7 @@ test("floor-guard 细化后仍拦截产品源码的新抑制注释", async () =>
 
 test("floor-guard 拦截 Oxlint 抑制注释", async () => {
   await fixtureRepo();
-  await appendException(exceptionLine());
+  await writeConstraintsWithRow(exceptionLine());
   const suppression = "oxlint-" + "disable";
   await fs.writeFile(path.join(sandbox, "src.ts"), `// ${suppression}-next-line\nexport const x = 1;\n`);
   const result = runGuard();
@@ -142,7 +142,7 @@ test("floor-guard 已登记退役例外按文件豁免删除测试与移除断�
   await fs.writeFile(path.join(sandbox, "tests/old2.spec.ts"), 'test("old2", () => { expect(2).toBe(2); });\n');
   git(sandbox, "add", "-A");
   git(sandbox, "commit", "-qm", "tests");
-  await appendException(
+  await writeConstraintsWithRow(
     `| W4 | 旧解析退役删除测试与断言 | \`tests/old.spec.ts\`、\`tests/old2.spec.ts\` | 被新链路取代 | @attackingjensen | ${futureDate(30)} |`,
   );
   await fs.rm(path.join(sandbox, "tests/old.spec.ts"));
@@ -158,7 +158,7 @@ test("floor-guard 未登记或过期的退役例外不豁免删除测试", async
   await fs.writeFile(path.join(sandbox, "tests/old.spec.ts"), 'test("old", () => { expect(1).toBe(1); });\n');
   git(sandbox, "add", "-A");
   git(sandbox, "commit", "-qm", "tests");
-  await appendException(
+  await writeConstraintsWithRow(
     `| W4 | 旧解析退役删除测试与断言 | \`tests/old.spec.ts\` | 被新链路取代 | @attackingjensen | ${futureDate(-1)} |`,
   );
   await fs.rm(path.join(sandbox, "tests/old.spec.ts"));
@@ -169,7 +169,7 @@ test("floor-guard 未登记或过期的退役例外不豁免删除测试", async
 
 test("floor-guard 棘轮收紧放行而放宽仍拦截", async () => {
   await fixtureRepo();
-  await appendException(
+  await writeConstraintsWithRow(
     "| M1 | 默认回归环境跳过数 | `4` | 不得增长 | 基线 | @attackingjensen | " + futureDate(30) + " |",
   );
   git(sandbox, "add", "-A");
