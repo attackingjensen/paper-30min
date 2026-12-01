@@ -124,9 +124,9 @@ Phase 3 每个后续切片必须为其实际接管的范围补充边界测试；
 
 Playwright 在 `test-results/timing/non-electron.json` 与 `test-results/timing/electron.json` 写入 JSON 时序报告，包含开始时间、持续时间和通过／跳过／失败计数；直接运行默认配置时写入 `full.json`。CI 分别上传两类报告，PR 记录拆分前后的墙钟时间与 GitHub runner 成本。
 
-CI 固定 gitleaks 8.30.1，避免未审查的工具漂移；dependency-cruiser、SWC、Oxlint、tsrs 和 npm 依赖由 `app/package-lock.json` 固定。Go 仅用于安装 gitleaks，OSV 不再安装。gitleaks 的 `.local/`、`.upstream/`、`node_modules/` 与生成目录排除只界定非产品文件，不是源码 finding 豁免。
+Linux CI 固定 gitleaks 8.30.1 及官方 x64 发布包的 SHA-256，在解包前验证摘要。dependency-cruiser、SWC、Oxlint、tsrs 和 npm 依赖由 `app/package-lock.json` 固定。gitleaks 扫描源码、测试、文档和 CI 配置，非产品文件排除范围见 `.gitleaks.toml`。
 
-2026-11-21 用户确认暂时无法取得仓库 admin 权限或由持有者调整 GitHub 安全设置，因此本任务保留 gitleaks、setup-go 与现有仓库设置。repository-level Secret Scanning / Push Protection 状态未验证，不声称已由 GitHub 推送保护接管；取得证据后另行评估替换。
+2026-12-01 通过仓库 REST API 核实 Secret Scanning 和 Push Protection 均已启用。GitHub 在推送时检查支持的凭据模式，并扫描已提交的历史。C3 继续使用 gitleaks 检查本地工作树（含未提交源码）和 CI 检出的代码。[GitHub 推送保护说明](https://docs.github.com/en/code-security/concepts/secret-security/push-protection)
 
 ## 检查时机与注释约定
 
