@@ -25,6 +25,8 @@ function* descendants(children: readonly Node[]): Generator<Node> {
 export function parseResultMarkdown(relativePath: string, source: string) {
   if (Buffer.byteLength(source, "utf8") > 8 * 1024 * 1024) throw new Error("成果 Markdown 超出 8 MiB 扫描预算。");
   const root = fromMarkdown(source);
+  // mdast 忽略开头的 BOM，工程编辑器保留它。
+  const bomLength = source.startsWith("\uFEFF") ? 1 : 0;
   const definitions = new Map<string, string>();
   const blocks: Extract<Node, { type: "heading" | "paragraph" }>[] = [];
   for (const node of descendants(root.children)) {
@@ -46,7 +48,12 @@ export function parseResultMarkdown(relativePath: string, source: string) {
         node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier) : null;
       const start = node.position?.start;
       if (url?.startsWith("paper://anchor/") && start?.offset !== undefined) {
-        found.push({ url, offset: start.offset, line: start.line, column: start.column });
+        found.push({
+          url,
+          offset: start.offset + bomLength,
+          line: start.line,
+          column: start.column + (start.line === 1 ? bomLength : 0),
+        });
       }
     }
     const excerpt = words.join("").replace(/\s+/g, " ").trim();

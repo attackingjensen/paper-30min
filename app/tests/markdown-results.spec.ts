@@ -42,3 +42,12 @@ test("成果扫描在解析前按 UTF-8 字节拒绝超预算正文", () => {
   const source = "读".repeat(Math.ceil((8 * 1024 * 1024) / 3));
   expect(() => parseResultMarkdown("notes/large.md", source)).toThrow("8 MiB");
 });
+
+test("含 BOM 的稿件保留编辑器中的 UTF-16 偏移与首行列号", () => {
+  const source = "\uFEFF[首行](paper://anchor/v1/a)\r\n\r\n📝 [后行](paper://anchor/v1/b)";
+  const { links } = parseResultMarkdown("note.md", source);
+  expect(links.map(({ offset, line, column }) => ({ offset, line, column }))).toEqual([
+    { offset: 1, line: 1, column: 2 },
+    { offset: source.indexOf("[后行]"), line: 3, column: 4 },
+  ]);
+});
