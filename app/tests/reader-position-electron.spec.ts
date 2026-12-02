@@ -15,6 +15,7 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import type {
+  ReadingState,
   CoreCommand,
   ProjectCoreSnapshot,
   ProjectRevisionRecord,
@@ -152,7 +153,7 @@ async function commitNext(root: string, base: ProjectRevisionRecord, tree: Docum
 
 const scrollTop = () => page.locator(".main").evaluate((element) => element.scrollTop);
 
-async function scrollToUnit(unitId: string) {
+async function scrollToUnit(root: string, unitId: string) {
   // 布局未稳定（字体/公式度量）时一次 scrollTo 可能被钳制或随后漂移：
   // 重复对齐直到目标真的落在容器顶部附近，再等捕获防抖落盘。
   const target = page.locator(`.full-reader [data-unit-id="${unitId}"]`);
@@ -181,8 +182,22 @@ async function scrollToUnit(unitId: string) {
   });
   expect(Math.abs(geometry.rect) <= 2 || (geometry.top >= geometry.max - 2 && geometry.rect > 0)).toBe(true);
   expect(geometry.top).toBeGreaterThan(0);
-  // 等待捕获防抖落盘。
-  await page.waitForTimeout(400);
+  // 刷新或修改 revision 前，确认真实的滚动已保存成预期的逻辑锚点。
+  const readingFile = path.join(root, ".paper30min-reading.json");
+  await expect
+    .poll(
+      async () => {
+        try {
+          const reading: ReadingState = JSON.parse(await fs.readFile(readingFile, "utf8"));
+          return reading.reader?.paper?.anchor;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+          throw error;
+        }
+      },
+      { message: "滚动后应保存目标单元锚点", timeout: 10000 },
+    )
+    .toEqual({ kind: "unit", unitId });
 }
 
 async function refreshReader(target: Locator) {
@@ -201,15 +216,9 @@ async function refreshReader(target: Locator) {
 test("reader 滚动位置按锚点捕获，重开后恢复到同一单元而非旧 scrollTop", async () => {
   const { created, filler } = await publish("位置重开工程");
   const target = filler[20];
-  await scrollToUnit(target);
+  await scrollToUnit(created.root, target);
   const before = await scrollTop();
   expect(before).toBeGreaterThan(0);
-  // 持久化文件携带逻辑锚点（不是像素权威）。
-  const reading = JSON.parse(await fs.readFile(path.join(created.root, ".paper30min-reading.json"), "utf8")) as {
-    reader?: Record<string, { anchor: { kind: string; unitId?: string }; scrollTop: number }>;
-  };
-  expect(reading.reader?.paper?.anchor).toEqual({ kind: "unit", unitId: target });
-
   // 回到所有工程再重开：FullReader 卸载（卸载捕获落盘）后重新挂载恢复。
   await page.getByRole("button", { name: "所有工程" }).click();
   await desktop.evaluate(({ dialog }, folder) => {
@@ -228,9 +237,9 @@ test("reader 滚动位置按锚点捕获，重开后恢复到同一单元而非�
 });
 
 test("reader resize 后以当前锚点重定位，不追求旧绝对像素", async () => {
-  const { filler } = await publish("位置缩放工程");
+  const { created, filler } = await publish("位置缩放工程");
   const target = filler[25];
-  await scrollToUnit(target);
+  await scrollToUnit(created.root, target);
   const size = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
   await page.setViewportSize({ width: size.width, height: Math.max(300, size.height - 220) });
   const unitRect = () =>
@@ -244,7 +253,7 @@ test("reader resize 后以当前锚点重定位，不追求旧绝对像素", asy
 test("reader revision 删除目标单元：显式失效提示＋摘录＋回到父 section，不静默重挂", async () => {
   const { created, revision, tree, ids, filler } = await publish("位置删除工程");
   const target = filler[20];
-  await scrollToUnit(target);
+  await scrollToUnit(created.root, target);
   // 删除目标单元（含句子/块）；相似文本的相邻 filler 仍在。
   const next = structuredClone(tree);
   const unit = next.units[target];
@@ -276,7 +285,7 @@ test("reader revision 删除目标单元：显式失效提示＋摘录＋回到�
 test("reader revision 移动目标单元（moved）：仍恢复原锚点", async () => {
   const { created, revision, tree, filler } = await publish("位置移动工程");
   const target = filler[15];
-  await scrollToUnit(target);
+  await scrollToUnit(created.root, target);
   // 在目标前插入新单元：目标 moved，身份不变。
   const next = structuredClone(tree);
   const unitId = randomUUID();
@@ -321,9 +330,9 @@ test("reader revision 移动目标单元（moved）：仍恢复原锚点", async
 });
 
 test("reader 用户滚动后迟到的恢复结果不覆盖新位置", async () => {
-  const { filler } = await publish("位置抢占工程");
+  const { created, filler } = await publish("位置抢占工程");
   const target = filler[20];
-  await scrollToUnit(target);
+  await scrollToUnit(created.root, target);
   // 刷新触发重读；恢复对齐后再真实滚轮向上滚动，迟到恢复必须让位。
   await refreshReader(page.locator(`.full-reader [data-unit-id="${target}"]`));
   const box = (await page.locator(".main").boundingBox())!;
@@ -383,9 +392,9 @@ test("reader 用户滚动后迟到的恢复结果不覆盖新位置", async () =
 });
 
 test("reader 恢复窗口内点击交叉引用：定位目标不被兜底核对拉回旧锚点", async () => {
-  const { ids, filler } = await publish("恢复期导航工程");
+  const { created, ids, filler } = await publish("恢复期导航工程");
   const target = filler[20];
-  await scrollToUnit(target);
+  await scrollToUnit(created.root, target);
   // 刷新触发 8s 恢复窗口；重读落定后点击交叉引用跳转到前文目标。
   await refreshReader(page.locator(`.full-reader [data-unit-id="${target}"]`));
   await page.locator(`.full-reader [data-atom-id="${ids.resolvedRef}"]`).click();
