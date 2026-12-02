@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { renameManaged } from "./managed-rename.js";
+import { listProjectFiles, manifestName } from "./project-files.js";
 import { readRevisionAsset } from "./project-core.js";
 import { readUpdateCandidateAsset } from "./document/candidate-store.js";
 import type {
@@ -20,7 +21,6 @@ import type {
   MarkdownSave,
 } from "../shared/contracts.js";
 
-const manifestName = "paper30min.json";
 const directories = ["text", "notes", "memories", "tmp"];
 const invalidName = /[<>:"/\\|?*]/;
 const readingName = ".paper30min-reading.json";
@@ -407,25 +407,7 @@ export class ProjectService {
   private async snapshot(root: string): Promise<Project> {
     root = await fs.realpath(root);
     const manifest = await this.manifest(root);
-    const files: Project["files"] = [];
-    const walk = async (directory: string, prefix: string) => {
-      for (const entry of await fs.readdir(directory, {
-        withFileTypes: true,
-      })) {
-        if (
-          entry.isSymbolicLink() ||
-          entry.name === manifestName ||
-          entry.name.startsWith(".") ||
-          entry.name === "node_modules"
-        )
-          continue;
-        const relative = prefix + entry.name;
-        files.push({ path: relative, directory: entry.isDirectory() });
-        if (entry.isDirectory()) await walk(path.join(directory, entry.name), relative + "/");
-      }
-    };
-    await walk(root, "");
-    files.sort((a, b) => a.path.localeCompare(b.path));
+    const files = await listProjectFiles(root, "workspace");
     // v2 虚拟论文入口没有文件路径；正文可用性由 coreOpen/current 决定。
     const missing = [manifest.paper]
       .filter((r) => r.path !== "" && !files.some((f) => !f.directory && f.path === r.path))
