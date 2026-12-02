@@ -154,6 +154,8 @@ test("Pi 工具真实读取、修改、计算绘图与冲突重开", async () =>
     await thinking.locator("summary").click();
     thinkingGate.resolve();
     await expect(thinking).toHaveAttribute("open", "");
+    // 最终回复依赖整轮真实工具调用；先核对模型收到的结果，再单独计时验证渲染。
+    await expect.poll(() => results.length, { message: "模型应收到全部工具结果", timeout: 45000 }).toBe(actions.length);
     await expect(page.locator(".message-text").last()).toHaveText("任务完成");
     expect(await fs.readFile(path.join(root, "notes/input.md"), "utf8")).toBe("score=9\n");
     expect(await fs.readFile(path.join(root, "notes/result.csv"), "utf8")).toContain("sum,30");
