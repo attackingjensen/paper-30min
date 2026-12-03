@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
+export const resultFileByteLimit = 8 * 1024 * 1024;
 type Node = ReturnType<typeof fromMarkdown>["children"][number];
 interface LinkCandidate {
   url: string;
@@ -23,7 +24,7 @@ function* descendants(children: readonly Node[]): Generator<Node> {
 
 /** 单文件语法投影；URL 保留原值供锚点解码器校验，位置指向引用处。 */
 export function parseResultMarkdown(relativePath: string, source: string) {
-  if (Buffer.byteLength(source, "utf8") > 8 * 1024 * 1024) throw new Error("成果 Markdown 超出 8 MiB 扫描预算。");
+  if (Buffer.byteLength(source, "utf8") > resultFileByteLimit) throw new Error("成果 Markdown 超出 8 MiB 扫描预算。");
   const root = fromMarkdown(source);
   // mdast 忽略开头的 BOM，工程编辑器保留它。
   const bomLength = source.startsWith("\uFEFF") ? 1 : 0;
