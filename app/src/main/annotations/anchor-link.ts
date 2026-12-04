@@ -71,11 +71,16 @@ function nodeSnapshot(tree: DocumentTree, anchor: Exclude<DocumentAnchor, { kind
   };
 }
 
-function validate(value: unknown, context: Context, creating: boolean): Payload {
+function checkShape(value: unknown): Payload {
   if (!schema.Check(value)) throw new Error("文本锚点结构或版本无效。");
-  if (value.paper !== context.tree.paperId) throw new Error("wrong-paper：链接属于另一篇论文。");
   const { anchor, view } = value;
   if ((anchor.kind === "range" ? anchor.ranges.length : 0) + (view?.ranges.length ?? 0) > maxRanges) budgetError();
+  return value;
+}
+
+function validate(value: Payload, context: Context, creating: boolean): Payload {
+  if (value.paper !== context.tree.paperId) throw new Error("wrong-paper：链接属于另一篇论文。");
+  const { anchor, view } = value;
   parseDocumentAnchor(context.tree, anchor);
   if (anchor.kind !== "range") {
     const expected = nodeSnapshot(context.tree, anchor);
@@ -110,13 +115,13 @@ export function encodeAnchorLink(
   view?: Payload["view"],
 ): string {
   const payload = validate(
-    {
+    checkShape({
       v: 1,
       paper: context.tree.paperId,
       base,
       anchor,
       ...(view ? { view } : {}),
-    },
+    }),
     context,
     true,
   );
@@ -125,7 +130,8 @@ export function encodeAnchorLink(
   return url;
 }
 
-export function decodeAnchorLink(context: Context, url: string) {
+/** 解码 URL 并检查字段；锚点与正文、译文的对应关系由调用方继续验证。 */
+export function parseAnchorLinkPayload(url: string) {
   if (url.length > maxBytes) budgetError();
   if (!url.startsWith(prefix)) throw new Error("不支持的文本锚点协议或版本。");
   const encoded = url.slice(prefix.length);
@@ -133,5 +139,15 @@ export function decodeAnchorLink(context: Context, url: string) {
   const bytes = Buffer.from(encoded, "base64url");
   if (bytes.toString("base64url") !== encoded) throw new Error("文本锚点编码无效。");
   const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  return validate(value, context, false);
+  const payload = checkShape(value);
+  if (payload.anchor.kind !== "range" && !payload.snapshot) throw new Error("文本锚点缺少内容快照。");
+  return payload;
+}
+
+export function verifyAnchorLinkPayload(context: Context, payload: Payload) {
+  return validate(payload, context, false);
+}
+
+export function decodeAnchorLink(context: Context, url: string) {
+  return verifyAnchorLinkPayload(context, parseAnchorLinkPayload(url));
 }
