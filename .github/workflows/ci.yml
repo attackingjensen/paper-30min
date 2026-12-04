@@ -106,7 +106,7 @@ jobs:
 
       # Linux 运行完整非 Electron；这些用例还验证 Windows 目录联接。
       - name: Run Windows-specific non-Electron tests
-        run: npm run test:fast -- --grep "公共工程写入保护基线、取消与所有权|受管写入不跟随 sources 目录链接|工程文件发现区分工作区与成果范围"
+        run: npm run test:fast -- --grep "公共工程写入保护基线、取消与所有权|受管写入不跟随 sources 目录链接|工程文件发现区分工作区与成果范围|成果磁盘扫描逐文件解析"
 
       - name: Run Windows Electron tests
         run: npm run test:electron
