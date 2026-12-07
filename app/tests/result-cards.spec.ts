@@ -49,7 +49,11 @@ test("成果卡片逐文件核对正文，保留重复引用位置并隔离无�
         { ordinal: 2, line: 7, column: 9 },
       ],
     });
-    expect(note.diagnostics.map((diagnostic) => diagnostic.reason)).toEqual(["invalid", "wrong-paper", "unresolved"]);
+    expect(note.diagnostics.map((diagnostic) => diagnostic.reason)).toEqual([
+      "invalid",
+      "wrong-paper",
+      "source-changed",
+    ]);
     expect(copy.cards[0]).toMatchObject({ title: "other.md", kind: "markdown", excerpt: "copy" });
   } finally {
     await fs.rm(root, { recursive: true, force: true });
@@ -128,7 +132,7 @@ test("译文卡片按语言和精确选区分组，跨译文版本仍须核对�
       ["乙", 1],
       [undefined, 1],
     ]);
-    expect(file.diagnostics).toMatchObject([{ reason: "unresolved", url: urls[3] }]);
+    expect(file.diagnostics).toMatchObject([{ reason: "translation-changed", url: urls[3] }]);
     expect((await scan.next()).done).toBe(true);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
