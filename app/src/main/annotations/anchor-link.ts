@@ -78,14 +78,17 @@ function checkShape(value: unknown): Payload {
   return value;
 }
 
-function validate(value: Payload, context: Context, creating: boolean): Payload {
+function validate(value: Payload, context: Context, creating: boolean, checkSnapshot = true): Payload {
   if (value.paper !== context.tree.paperId) throw new Error("wrong-paper：链接属于另一篇论文。");
   const { anchor, view } = value;
   parseDocumentAnchor(context.tree, anchor);
   if (anchor.kind !== "range") {
     const expected = nodeSnapshot(context.tree, anchor);
     if (creating) value.snapshot = expected;
-    else if (value.snapshot?.sha256 !== expected.sha256 || value.snapshot.excerpt !== expected.excerpt)
+    else if (
+      checkSnapshot &&
+      (value.snapshot?.sha256 !== expected.sha256 || value.snapshot.excerpt !== expected.excerpt)
+    )
       throw new Error("文本锚点内容快照不匹配。");
   }
   if (view) {
@@ -144,8 +147,8 @@ export function parseAnchorLinkPayload(url: string) {
   return payload;
 }
 
-export function verifyAnchorLinkPayload(context: Context, payload: Payload) {
-  return validate(payload, context, false);
+export function verifyAnchorLinkPayload(context: Context, payload: Payload, checkSnapshot = true) {
+  return validate(payload, context, false, checkSnapshot);
 }
 
 export function decodeAnchorLink(context: Context, url: string) {

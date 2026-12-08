@@ -48,7 +48,11 @@ export function parseResultMarkdown(relativePath: string, source: string) {
       const url =
         node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier) : null;
       const start = node.position?.start;
-      if (url?.startsWith("paper://anchor/") && start?.offset !== undefined) {
+      if (
+        (node.type === "link" || node.type === "linkReference") &&
+        url?.startsWith("paper://anchor/") &&
+        start?.offset !== undefined
+      ) {
         found.push({
           url,
           offset: start.offset + bomLength,
