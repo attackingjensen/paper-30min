@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { editAnnotationComment, type TextAnnotation } from "../src/shared/annotations/records";
+import { editAnnotationComment, parseAnnotationSidecar, type TextAnnotation } from "../src/shared/annotations/records";
 
 const record: TextAnnotation = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -11,6 +11,18 @@ const record: TextAnnotation = {
   updatedAt: "2026-12-01T00:00:00.000Z",
   staleReason: "source-changed",
 };
+
+test("批注侧车拒绝重复 ID、错误 revision 与空 note", () => {
+  const sidecar = { formatVersion: 1, revisionId: record.createdRevision, records: [record] };
+  expect(parseAnnotationSidecar(sidecar, record.createdRevision)).toEqual(sidecar);
+  expect(() => parseAnnotationSidecar({ ...sidecar, records: [record, record] }, record.createdRevision)).toThrow(
+    /重复/,
+  );
+  expect(() => parseAnnotationSidecar(sidecar, record.id)).toThrow(/revision/);
+  expect(() =>
+    parseAnnotationSidecar({ ...sidecar, records: [{ ...record, comment: " " }] }, record.createdRevision),
+  ).toThrow(/不能为空/);
+});
 
 test("批注编辑要求更新时间基线且保留 stale 状态", () => {
   const edited = editAnnotationComment(record, {
