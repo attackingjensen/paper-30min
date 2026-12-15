@@ -6,6 +6,7 @@ export interface TextAnnotation {
   id: string;
   kind: "highlight" | "note";
   selection: DocumentAnchor;
+  baseRevision: string;
   comment: string;
   createdRevision: string;
   createdAt: string;
@@ -19,6 +20,7 @@ const annotationSchema = Type.Object(
     id: IdSchema,
     kind: Type.Union([Type.Literal("highlight"), Type.Literal("note")]),
     selection: DocumentAnchorSchema,
+    baseRevision: IdSchema,
     comment: Type.String({ maxLength: 100_000 }),
     createdRevision: IdSchema,
     createdAt: timestamp,
