@@ -497,7 +497,7 @@ function parseRevision(value: unknown, manifest: ProjectManifest, revisionId: st
   };
 }
 
-async function atomicJson(file: string, value: unknown, beforeReplace?: () => void | Promise<void>) {
+export async function atomicJson(file: string, value: unknown, beforeReplace?: () => void | Promise<void>) {
   const text = JSON.stringify(value, null, 2) + "\n";
   const bytes = Buffer.from(text);
   if (bytes.length > jsonBudget) throw new Error("工程 JSON 元数据超过 1 MiB 写入预算，受管内容尚未发布。");
@@ -527,7 +527,7 @@ async function managedPath(root: string, relative: string) {
   return target;
 }
 
-async function ensureManagedDirectory(root: string, relative: string) {
+export async function ensureManagedDirectory(root: string, relative: string) {
   validRelativePath(relative);
   let target = root;
   for (const part of relative.split("/")) {
@@ -570,7 +570,7 @@ async function readJsonFile(file: string, description: string, budget = jsonBudg
   }
 }
 
-async function readManagedJson(root: string, relative: string, description: string, budget = jsonBudget) {
+export async function readManagedJson(root: string, relative: string, description: string, budget = jsonBudget) {
   return readJsonFile(await managedPath(root, relative), description, budget);
 }
 
