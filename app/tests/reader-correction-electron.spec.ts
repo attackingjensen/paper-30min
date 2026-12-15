@@ -271,7 +271,7 @@ test("reader atom 单独修正入口：同类型内容修正保留 ID，类型�
   await host.getByRole("button", { name: "确认发布新 revision" }).click();
   await expect(host).toHaveCount(0);
   // atom ID 保留，来源表示已更新。
-  const atom = reader.locator(`[data-atom-id="${ids.atom}"]`);
+  const atom = reader.locator(`.reader-atom[data-atom-id="${ids.atom}"]`);
   await expect(atom).toBeVisible();
   const current = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   const document = await invoke<DocumentTree>({
