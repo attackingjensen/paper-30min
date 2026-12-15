@@ -1,4 +1,6 @@
-import type { DocumentAnchor } from "../document/anchor.js";
+import Type from "typebox";
+import Schema from "typebox/schema";
+import { DocumentAnchorSchema, IdSchema, type DocumentAnchor } from "../document/anchor.js";
 
 export interface TextAnnotation {
   id: string;
@@ -9,6 +11,49 @@ export interface TextAnnotation {
   createdAt: string;
   updatedAt: string;
   staleReason?: "source-changed" | "translation-changed" | "removed";
+}
+
+const timestamp = Type.String({ minLength: 1, maxLength: 40 });
+const annotationSchema = Type.Object(
+  {
+    id: IdSchema,
+    kind: Type.Union([Type.Literal("highlight"), Type.Literal("note")]),
+    selection: DocumentAnchorSchema,
+    comment: Type.String({ maxLength: 100_000 }),
+    createdRevision: IdSchema,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    staleReason: Type.Optional(
+      Type.Union([Type.Literal("source-changed"), Type.Literal("translation-changed"), Type.Literal("removed")]),
+    ),
+  },
+  { additionalProperties: false },
+);
+const sidecarSchema = Schema.Compile(
+  Type.Object(
+    { formatVersion: Type.Literal(1), revisionId: IdSchema, records: Type.Array(annotationSchema) },
+    { additionalProperties: false },
+  ),
+);
+export interface AnnotationSidecar {
+  formatVersion: 1;
+  revisionId: string;
+  records: TextAnnotation[];
+}
+
+/** 校验磁盘侧车结构和所属 revision，损坏数据必须由调用方显式处理。 */
+export function parseAnnotationSidecar(value: unknown, revisionId: string): AnnotationSidecar {
+  if (!sidecarSchema.Check(value)) throw new Error("批注侧车结构无效。");
+  if (value.revisionId !== revisionId) throw new Error("批注侧车 revision 不匹配。");
+  const ids = new Set<string>();
+  for (const record of value.records) {
+    if (ids.has(record.id)) throw new Error("批注 ID 重复。");
+    ids.add(record.id);
+    if (record.kind === "note" && !record.comment.trim()) throw new Error("批注不能为空。");
+    if (!Number.isFinite(Date.parse(record.createdAt)) || !Number.isFinite(Date.parse(record.updatedAt)))
+      throw new Error("批注时间无效。");
+  }
+  return value;
 }
 
 interface EditComment {
