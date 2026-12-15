@@ -5,6 +5,7 @@ const record: TextAnnotation = {
   id: "00000000-0000-4000-8000-000000000001",
   kind: "note",
   selection: { kind: "unit", unitId: "00000000-0000-4000-8000-000000000002" },
+  baseRevision: "00000000-0000-4000-8000-000000000003",
   comment: "初始批注",
   createdRevision: "00000000-0000-4000-8000-000000000003",
   createdAt: "2026-12-01T00:00:00.000Z",

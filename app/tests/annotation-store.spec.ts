@@ -34,6 +34,7 @@ test("批注侧车按需创建并拒绝覆盖外部改动和损坏文件", async
           id: randomUUID(),
           kind: "note" as const,
           selection: { kind: "unit" as const, unitId: randomUUID() },
+          baseRevision: revision.revisionId,
           comment: "note",
           createdRevision: revision.revisionId,
           createdAt: "2026-12-01T00:00:00.000Z",
