@@ -15,7 +15,10 @@ import {
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 /** 缺失侧车表示尚无批注；损坏或不安全的路径必须报错。 */
-export async function readAnnotationStore(root: string, revisionId: string) {
+export async function readAnnotationStore(
+  root: string,
+  revisionId: string,
+): Promise<{ sidecar: AnnotationSidecar; hash: string | null }> {
   root = await fs.realpath(root);
   await readRevision(root, revisionId);
   try {
