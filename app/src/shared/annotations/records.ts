@@ -1,12 +1,12 @@
 import Type from "typebox";
 import Schema from "typebox/schema";
-import { DocumentAnchorSchema, IdSchema, type DocumentAnchor } from "../document/anchor.js";
+import { IdSchema } from "../document/anchor.js";
+import { ReaderSelectionSchema, type ReaderSelection } from "../reader/reader-selection.js";
 
 export interface TextAnnotation {
   id: string;
   kind: "highlight" | "note";
-  selection: DocumentAnchor;
-  baseRevision: string;
+  selection: ReaderSelection;
   comment: string;
   createdRevision: string;
   createdAt: string;
@@ -19,8 +19,7 @@ const annotationSchema = Type.Object(
   {
     id: IdSchema,
     kind: Type.Union([Type.Literal("highlight"), Type.Literal("note")]),
-    selection: DocumentAnchorSchema,
-    baseRevision: IdSchema,
+    selection: ReaderSelectionSchema,
     comment: Type.String({ maxLength: 100_000 }),
     createdRevision: IdSchema,
     createdAt: timestamp,
