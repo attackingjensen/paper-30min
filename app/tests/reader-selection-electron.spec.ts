@@ -229,6 +229,25 @@ test("reader 原文选区按 UTF-16 半开区间映射，组合字符与代理�
   expect(await page.locator(".reader-card, [data-qa-card]").count()).toBe(0);
 });
 
+test("reader 从选区创建高亮与批注并管理原生记录", async () => {
+  const { ids } = await publishTree("批注工程", selectionTree);
+  await selectRange(
+    { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
+    { sentenceId: ids.sentenceB1, start: 0, offset: 4 },
+  );
+  const toolbar = page.getByRole("toolbar", { name: "选区操作" });
+  await toolbar.getByRole("button", { name: "高亮", exact: true }).click();
+  await page.getByRole("button", { name: /高亮与批注（1）/ }).click();
+  const panel = page.getByRole("region", { name: "高亮与批注" });
+  await expect(panel).toContainText("高亮");
+  await panel.getByRole("button", { name: "编辑批注" }).click();
+  await page.getByLabel("批注内容").fill("阅读时的记录");
+  await page.getByRole("button", { name: "保存批注" }).click();
+  await expect(panel).toContainText("阅读时的记录");
+  await panel.getByRole("button", { name: "删除此记录" }).click();
+  await expect(panel).toContainText("暂无高亮或批注");
+});
+
 test("reader 选区端点落在 KaTeX 辅助层内整原子纳入，annotation 不重复计偏移", async () => {
   const { ids } = await publishTree("公式选区工程", selectionTree);
   // 从 "Energy " 第 2 字符选进 KaTeX 视觉层：atom 整位纳入。
