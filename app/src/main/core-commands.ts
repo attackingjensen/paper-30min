@@ -57,6 +57,8 @@ import { readTranslationProjection } from "./translation/store.js";
 import { hasActiveTranslationTask, runProjectTranslation, stopTranslationTasks } from "./translation/run.js";
 import { translationInheritCommitHooks } from "./translation/migrate.js";
 import { annotationInheritCommitHooks } from "./annotations/migrate.js";
+import { mutateAnnotation } from "./annotations/commands.js";
+import { readAnnotationStore } from "./annotations/store.js";
 import { createDocumentChangeset, type Tombstone } from "../shared/document/changeset.js";
 import type { ProjectCommitHooks } from "./project-core.js";
 
@@ -90,6 +92,8 @@ function arxivTransportFor(baseUrl: string | undefined, signal: AbortSignal): Ar
 }
 
 const coreCommandTypes: Record<CoreCommand["type"], true> = {
+  coreAnnotationRead: true,
+  coreAnnotationMutate: true,
   coreCreate: true,
   coreOpen: true,
   corePublishSource: true,
@@ -159,6 +163,10 @@ export async function dispatchCoreCommand(
   translation?: { config: ModelConfig; onCommitted?: () => void },
 ): Promise<unknown> {
   switch (command.type) {
+    case "coreAnnotationRead":
+      return readAnnotationStore(command.root, command.revisionId);
+    case "coreAnnotationMutate":
+      return mutateAnnotation(command.root, command.revisionId, command.mutation);
     case "coreTranslationRead": {
       const projection = await readTranslationProjection(command.root, command.revisionId, command.language);
       return {

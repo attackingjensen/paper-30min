@@ -139,6 +139,13 @@ export type ManagedFileContent = Uint8Array | { bytes: Uint8Array; mime?: string
 export type TranslationRetranslateScope = { kind: "unit"; unitId: string } | { kind: "full" };
 
 export type CoreCommand =
+  | { type: "coreAnnotationRead"; root: string; revisionId: string }
+  | {
+      type: "coreAnnotationMutate";
+      root: string;
+      revisionId: string;
+      mutation: import("./annotations/commands.js").AnnotationMutation;
+    }
   | { type: "coreCreate"; parent: string; name: string }
   | { type: "coreOpen"; root: string }
   | {
