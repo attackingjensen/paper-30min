@@ -56,6 +56,7 @@ import type { ModelConfig } from "./agent-settings.js";
 import { readTranslationProjection } from "./translation/store.js";
 import { hasActiveTranslationTask, runProjectTranslation, stopTranslationTasks } from "./translation/run.js";
 import { translationInheritCommitHooks } from "./translation/migrate.js";
+import { annotationInheritCommitHooks } from "./annotations/migrate.js";
 import { createDocumentChangeset, type Tombstone } from "../shared/document/changeset.js";
 import type { ProjectCommitHooks } from "./project-core.js";
 
@@ -254,6 +255,13 @@ export async function dispatchCoreCommand(
                 changeset,
                 tombstones,
               }).onCommitPoint?.(point, context);
+              await annotationInheritCommitHooks({
+                root: command.root,
+                baseRevision,
+                revisionId,
+                document,
+                changeset,
+              }).onCommitPoint?.(point, context);
             },
           },
         );
@@ -320,6 +328,13 @@ export async function dispatchCoreCommand(
                 document: hookDocument,
                 changeset,
                 tombstones,
+              }),
+              annotationInheritCommitHooks({
+                root: command.root,
+                baseRevision: command.baseRevision,
+                revisionId: command.revisionId,
+                document: hookDocument,
+                changeset,
               }),
             ).onCommitPoint?.(point, context);
           },
@@ -472,6 +487,13 @@ async function mergePublish(command: Extract<CoreCommand, { type: "coreMergePubl
         document: candidate.document,
         changeset: candidate.changeset,
         tombstones: candidate.tombstones,
+      }),
+      annotationInheritCommitHooks({
+        root: candidate.root,
+        baseRevision: candidate.baseRevision,
+        revisionId: candidate.revisionId,
+        document: candidate.document,
+        changeset: candidate.changeset,
       }),
     ),
   );

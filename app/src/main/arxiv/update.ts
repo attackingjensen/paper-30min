@@ -15,6 +15,7 @@ import {
 import { loadUpdateCandidate, storeUpdateCandidate } from "../document/candidate-store.js";
 import { verificationInheritCommitHooks } from "../pdf/verification.js";
 import { translationInheritCommitHooks } from "../translation/migrate.js";
+import { annotationInheritCommitHooks } from "../annotations/migrate.js";
 import { convertArxivSnapshotTree, convertLatexml } from "./convert.js";
 import { fetchDiagnostic, type ArxivTransport } from "./fetch.js";
 import { arxivLineageReference } from "./lineage.js";
@@ -381,6 +382,13 @@ export async function publishArxivUpdateCandidate(input: {
           document: candidate.document,
           changeset: candidate.changeset,
           tombstones: candidate.tombstones,
+        }).onCommitPoint?.(point, context);
+        await annotationInheritCommitHooks({
+          root: candidate.root,
+          baseRevision: candidate.baseRevision,
+          revisionId: candidate.revisionId,
+          document: candidate.document,
+          changeset: candidate.changeset,
         }).onCommitPoint?.(point, context);
       },
     });

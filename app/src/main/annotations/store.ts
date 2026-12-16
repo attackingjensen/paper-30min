@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { parseAnnotationSidecar, type AnnotationSidecar } from "../../shared/annotations/records.js";
 import {
   atomicJson,
@@ -46,4 +47,39 @@ export async function writeAnnotationStore(root: string, sidecar: AnnotationSide
     await atomicJson(path.join(directory, "annotations.json"), sidecar, verify);
     return readAnnotationStore(root, sidecar.revisionId);
   });
+}
+
+/** Commit-hook-only writer: commitRevision already holds the per-project write queue. */
+export async function writeMigratedAnnotationStore(
+  root: string,
+  baseRevision: string,
+  sidecar: AnnotationSidecar,
+  expectedBaseHash: string,
+) {
+  root = await fs.realpath(root);
+  parseAnnotationSidecar(sidecar, sidecar.revisionId);
+  const opened = await openProject(root);
+  if (opened.currentRevision?.revisionId !== baseRevision) throw new Error("批注迁移基线已变化。");
+  const base = await readAnnotationStore(root, baseRevision);
+  if (base.hash !== expectedBaseHash) throw new Error("批注侧车在迁移期间发生变化。");
+  await readRevision(root, sidecar.revisionId);
+  const relative = `.paper30min/revisions/${sidecar.revisionId}/annotations.json`;
+  try {
+    const existing = await readManagedJson(root, relative, "批注侧车");
+    const parsed = parseAnnotationSidecar(existing.value, sidecar.revisionId);
+    if (!isDeepStrictEqual(parsed, sidecar)) throw new Error("目标 revision 已有不同的批注侧车。");
+    return { sidecar: parsed, hash: digest(existing.bytes) };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+
+  const directory = await ensureManagedDirectory(root, `.paper30min/revisions/${sidecar.revisionId}`);
+  const verify = async () => {
+    const latest = await openProject(root);
+    if (latest.currentRevision?.revisionId !== baseRevision) throw new Error("批注迁移基线已变化。");
+    if ((await readAnnotationStore(root, baseRevision)).hash !== expectedBaseHash)
+      throw new Error("批注侧车在迁移期间发生变化。");
+  };
+  await atomicJson(path.join(directory, "annotations.json"), sidecar, verify);
+  return readAnnotationStore(root, sidecar.revisionId);
 }
