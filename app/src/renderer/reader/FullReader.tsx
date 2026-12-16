@@ -10,6 +10,9 @@ import { readDiagnosticArray, type ImportDiagnostic } from "../../shared/arxiv";
 import "./reader.css";
 import type { DocumentTree } from "../../shared/document/tree";
 import { createRangeAnchor } from "../../shared/document/anchor";
+import type { ReaderSelection } from "../../shared/reader/reader-selection";
+import type { AnnotationSidecar, TextAnnotation } from "../../shared/annotations/records";
+import type { AnnotationMutation } from "../../shared/annotations/commands";
 import { buildReaderProjection, type ReaderItem, type ReaderProjection } from "../../shared/reader/projection";
 import { buildSelectionIndex, mapDomSelection, type SelectionIndex } from "../../shared/reader/selection";
 import {
@@ -373,6 +376,7 @@ interface SelectionToolbarState {
   context: string;
   degraded: boolean;
   view: "source" | "translation";
+  selection: ReaderSelection | null;
 }
 
 export function FullReader({
@@ -395,6 +399,12 @@ export function FullReader({
   const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
+  const [annotations, setAnnotations] = useState<TextAnnotation[]>([]);
+  const [annotationPanel, setAnnotationPanel] = useState(false);
+  const [annotationDraft, setAnnotationDraft] = useState<{ selection: ReaderSelection; record?: TextAnnotation } | null>(null);
+  const [annotationComment, setAnnotationComment] = useState("");
+  const [annotationMessage, setAnnotationMessage] = useState("");
+  const [annotationBusy, setAnnotationBusy] = useState(false);
   const [notice, setNotice] = useState<PositionNotice | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
@@ -709,6 +719,7 @@ export function FullReader({
     let quote = "";
     let context = "";
     let degraded = mapping.degraded.length > 0;
+    let annotationSelection: ReaderSelection | null = null;
     if (mapping.ranges.length > 0) {
       try {
         const snapshot = inTranslation
@@ -716,13 +727,24 @@ export function FullReader({
           : createRangeAnchor(current.tree, mapping.ranges).quote;
         quote = snapshot.text;
         context = [snapshot.before, snapshot.text, snapshot.after].filter(Boolean).join("");
+        if (mapping.degraded.length === 0) {
+          if (inTranslation && translation?.translationRevision && language) {
+            annotationSelection = {
+              baseRevision: current.revisionId,
+              originalAnchors: mapping.ranges.map(({ unitId, sentenceId }) => ({ kind: "sentence", unitId, sentenceId })),
+              view: { kind: "translation", language, translationRevision: translation.translationRevision, ranges: mapping.ranges, quote: snapshot },
+            };
+          } else if (!inTranslation) {
+            annotationSelection = { baseRevision: current.revisionId, originalAnchors: [createRangeAnchor(current.tree, mapping.ranges)], view: { kind: "source" } };
+          }
+        }
       } catch {
         // 映射与树/译文投影不一致（受损字节或投影已推进）：不伪造 quote，按降级处理。
         degraded = true;
       }
     }
     const rect = range.getBoundingClientRect();
-    const width = 220;
+    const width = 340;
     const x = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8);
     const y = rect.bottom + 8 + 40 > window.innerHeight ? Math.max(8, rect.top - 48) : rect.bottom + 8;
     setToolbar({
@@ -732,8 +754,9 @@ export function FullReader({
       context,
       degraded: degraded || quote === "",
       view: inTranslation ? "translation" : "source",
+      selection: annotationSelection,
     });
-  }, [state]);
+  }, [state, language, translation]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -979,6 +1002,41 @@ export function FullReader({
       ? `> ${toolbar.quote.split("\n").join("\n> ")}\n\n（上下文：${toolbar.context}）`
       : "（该选区包含无法精确映射的内容，已按块级锚点降级。）";
     onAsk(`${header}\n${body}\n\n`);
+    setToolbar(null);
+  }
+
+  useEffect(() => {
+    if (!state) return;
+    let cancelled = false;
+    setAnnotations([]);
+    desktop.invoke<{ sidecar: AnnotationSidecar }>({ type: "coreAnnotationRead", root, revisionId: state.revisionId })
+      .then(({ sidecar }) => { if (!cancelled) setAnnotations(sidecar.records); })
+      .catch((error: Error) => { if (!cancelled) setAnnotationMessage(error.message); });
+    return () => { cancelled = true; };
+  }, [root, state]);
+
+  async function mutateAnnotation(mutation: AnnotationMutation) {
+    if (!state || annotationBusy) return;
+    setAnnotationBusy(true);
+    setAnnotationMessage("");
+    try {
+      const result = await desktop.invoke<{ sidecar: AnnotationSidecar }>({ type: "coreAnnotationMutate", root, revisionId: state.revisionId, mutation });
+      setAnnotations(result.sidecar.records);
+      setAnnotationDraft(null);
+      setAnnotationComment("");
+      setToolbar(null);
+      window.getSelection()?.removeAllRanges();
+    } catch (error) {
+      setAnnotationMessage((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+    } finally {
+      setAnnotationBusy(false);
+    }
+  }
+
+  function draftAnnotation(selection: ReaderSelection, record?: TextAnnotation) {
+    setAnnotationDraft({ selection, ...(record ? { record } : {}) });
+    setAnnotationComment(record?.comment ?? "");
+    setAnnotationMessage("");
     setToolbar(null);
   }
 
@@ -1474,6 +1532,26 @@ export function FullReader({
           <Button className="reader-source-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
             来源与诊断{diagnostics.length > 0 ? `（${diagnostics.length} 条正文诊断）` : ""}
           </Button>
+          <Button aria-expanded={annotationPanel} onClick={() => setAnnotationPanel(!annotationPanel)}>高亮与批注（{annotations.length}）</Button>
+          {annotationMessage && <InlineMessage>{annotationMessage}</InlineMessage>}
+          {annotationPanel && <section aria-label="高亮与批注" className="reader-annotations">
+            {annotations.length === 0 && <p>暂无高亮或批注。</p>}
+            {annotations.map((record) => <div key={record.id}>
+              <p>{record.kind === "note" ? "批注" : "高亮"} · {record.selection.view.kind === "translation" ? "译文" : "原文"}{record.staleReason ? ` · ${record.staleReason}` : ""}</p>
+              <p>{record.comment}</p>
+              <Button disabled={annotationBusy} onClick={() => draftAnnotation(record.selection, record)}>编辑批注</Button>
+              <Button disabled={annotationBusy} onClick={() => void mutateAnnotation({ action: "delete", id: record.id, expectedUpdatedAt: record.updatedAt })}>删除此记录</Button>
+            </div>)}
+          </section>}
+          {annotationDraft && <form onSubmit={(event) => {
+            event.preventDefault();
+            const record = annotationDraft.record;
+            void mutateAnnotation(record ? { action: "edit", id: record.id, expectedUpdatedAt: record.updatedAt, comment: annotationComment } : { action: "create", selection: annotationDraft.selection, kind: "note", comment: annotationComment });
+          }}>
+            <label>批注内容<textarea value={annotationComment} maxLength={100000} required onChange={(event) => setAnnotationComment(event.target.value)} /></label>
+            <Button type="submit" disabled={annotationBusy || !annotationComment.trim()}>保存批注</Button>
+            <Button type="button" onClick={() => setAnnotationDraft(null)}>取消</Button>
+          </form>}
           {facts.canonicalId && (
             <Button className="reader-source-toggle" disabled={updateBusy} onClick={() => void checkSourceUpdate()}>
               检查来源更新
@@ -1649,6 +1727,10 @@ export function FullReader({
             )}
             <Button onClick={() => ask("解释")}>解释</Button>
             <Button onClick={() => ask("提问")}>提问</Button>
+            {toolbar.selection && <>
+              <Button disabled={annotationBusy} onClick={() => void mutateAnnotation({ action: "create", selection: toolbar.selection!, kind: "highlight", comment: "" })}>高亮</Button>
+              <Button disabled={annotationBusy} onClick={() => draftAnnotation(toolbar.selection!)}>批注</Button>
+            </>}
           </div>
         )}
       </article>
