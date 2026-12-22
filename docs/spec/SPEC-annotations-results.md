@@ -56,38 +56,15 @@ Markdown 链接必须自包含、可验证、可搬迁。它们指向 `paper.id`
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron、Markdown 与文件系统回归：
-
-```powershell
-npx playwright test -g 'annotations-results'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test annotation markdown-results result- project-file-discovery reader-selection-electron`。
 
 默认使用本地文档树、译文、Markdown 和文件系统 fixtures，不访问真实模型、arXiv 或云服务。隐藏窗口回归仍须验证真实卡片、链接、编辑器位置、截图和交互；不能以内存索引断言代替磁盘与渲染结果。
 
 ## Project Structure
 
-### 仓库代码边界
+共享层定义锚点、原生记录和卡片。主进程管理批注侧车、迁移、链接校验、Markdown 扫描与缓存。界面负责高亮、批注、卡片和回跳。测试覆盖译文、异常链接、重复引用、草稿、移动、外部修改和故障注入。
 
-```text
-app/src/shared/annotations/  锚点 payload、原生记录和卡片共享类型
-app/src/main/annotations/    sidecar、链接解析、校验和 revision 迁移
-app/src/main/results/        普通 Markdown 扫描、去重、失效诊断和缓存
-app/src/renderer/            高亮／批注命令、卡片和 Markdown 回跳入口
-app/tests/fixtures/annotations/  锚点、译文、重复链接和异常 payload fixtures
-app/tests/fixtures/results/      普通 Markdown、草稿、移动与外部修改 fixtures
-app/tests/                   契约、故障注入和真实 Electron 回归
-```
-
-现有 `annotation-links.ts`、`annotation-clipboard.ts` 和 PDF 原生批注实现只作为路径安全、AST 重写和交互参考。`#annotation=`、PDF 原生 ID、`paper://cite` 和材料路径不进入新文本锚点协议。
+旧 PDF 批注的链接与剪贴板实现只作为路径安全、AST 重写和交互参考。`#annotation=`、PDF 原生 ID、`paper://cite` 和材料路径不进入新文本锚点协议。
 
 ### 存储边界
 
@@ -402,7 +379,7 @@ export interface AnchorPayload {
 
 ## Open Questions
 
-本模块没有阻塞批准的产品开放问题。以下事项由对应规格继续定义：
+以下事项由对应模块定义。
 
 - 成果在当前窗格／侧边打开及布局恢复：`workspace`。
 - Agent 生成／编辑 Markdown 成果和原生批注的任务边界：`agent-integration`。

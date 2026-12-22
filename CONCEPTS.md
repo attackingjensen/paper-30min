@@ -1,6 +1,6 @@
-# Paper30Min：核心概念
+# Paper30Min v2 核心概念
 
-本表只收录当前实现使用的术语，帮助开发者和 agent 对齐语言；行为契约以 [docs/spec/](docs/spec/) 与 [工程文件契约](docs/project-format.md) 为准，关键决策见 [docs/adr/](docs/adr/)。已退役能力（阅读地图、论文精解、节薄摘要、旧引用字典、PDF 原生批注、旧书库导入、逐页审阅门禁等）不在本表维护：退役边界见对应 ADR 与 `docs/spec/SPEC-legacy-projects.md`，历史术语与实现经 git 历史追溯。
+行为见[模块规格](docs/spec/)，存储见[工程格式](docs/project-format.md)，旧格式边界见[退役规格](docs/spec/SPEC-legacy-projects.md)。
 
 ## 工程与文档
 
@@ -10,7 +10,7 @@
 
 ### 工程清单
 
-`paper30min.json`。`formatVersion: 2`（新核）只保存身份与 current 指针；`formatVersion: 1`（界面过渡形态）保存论文身份与相对路径。两种格式互不读取。默认工程文件夹与最近工程是本机偏好，不随工程搬迁。
+`paper30min.json`。`formatVersion: 2`（新核）以 current 指针选择正文；`formatVersion: 1`（界面过渡形态）保存论文身份与相对路径。两者不自动迁移。默认工程文件夹与最近工程是本机偏好，不随工程搬迁。
 
 ### 来源快照（source snapshot）
 
@@ -18,7 +18,7 @@
 
 ### revision 与 current
 
-一次已发布的受管正文（`paper/revisions/<revisionId>/`），含文档树、来源基线、changeset、tombstones 与资产。current 是清单中的唯一阅读权威指针，只能经原子提交推进；失败保留现场，旧 current 仍可读。
+revision 是一次发布的正文及其来源基线、变更记录与资产。current 是工程清单中指向当前阅读版本的指针。
 
 ### 文档树（documentFormatVersion 1）
 
@@ -35,7 +35,6 @@ Section／Unit／Sentence／Atom／Block 的类型化树，节点使用论文内
 ### 三方合并候选
 
 以旧 source-base、current 与新来源 candidate 做单元级合并的待发布 revision。冲突必须逐项显式选择 current 或 candidate；未解决冲突或基线变化拒绝发布。
-_Avoid: 按默认优先级静默覆盖本地修正_
 
 ## 导入与核验
 
@@ -49,8 +48,7 @@ arXiv HTML 不可用时，经用户显式确认把固定版本身份交接给 PD
 
 ### 云端解析与解析快照
 
-用户主动确认上传后由所配置服务（当前为百度 AI Studio）解析 PDF；原始响应经去敏与资源本地化后发布为不可变解析快照。含密原始字节不写入工程。
-_Avoid: 把云端当作正文权威、自动重传提交结果不明的任务_
+用户主动确认上传后由所配置服务（当前为百度 AI Studio）解析 PDF；原始响应经去敏与资源本地化后发布为不可变解析快照。含密原始字节不写入工程。提交结果不明时不得自动重传。
 
 ### 原页裁剪图
 
@@ -58,8 +56,7 @@ _Avoid: 把云端当作正文权威、自动重传提交结果不明的任务_
 
 ### 核验记录（verification）
 
-revision 关联的受管侧车，记录用户显式确认或 Agent 凭来源读取证据建立的"已对照原文"标记。发布新 current 时按实际 changeset 与 PDF 谱系继承：verified／modified-unreviewed／historical-source／removed。
-_Avoid: 把 Agent 自述当核验、把页码当精确引用_
+revision 关联的受管侧车，记录用户显式确认或 Agent 凭来源读取证据建立的"已对照原文"标记。发布新 current 时按实际 changeset 与 PDF 谱系继承：verified／modified-unreviewed／historical-source／removed。页码不代表精确选区。
 
 ### 来源读取证据
 
@@ -67,24 +64,27 @@ _Avoid: 把 Agent 自述当核验、把页码当精确引用_
 
 ## 阅读与积累
 
+### 全文阅读器
+
+按当前文档树展示正文与译文，选区可用于高亮、批注和提问。见[阅读器规格](docs/spec/SPEC-reader.md)。
+
+### 原生批注与成果卡片
+
+高亮与批注是独立保存的选区记录。成果卡片由 Markdown 中的锚点链接派生，删除链接不删除原生记录。见[批注与成果规格](docs/spec/SPEC-annotations-results.md)。
+
 ### 记忆卡片
 
 用户按需指定值得保留的原文或讨论，经整理得到的可编辑 `memories/*.md`。保留解释、适用条件、疑问与真实来源；不自动生成，不承担复习调度。
-_Avoid: 自动记忆服务、强制问答卡_
 
-### 产品 Skill
+### 阅读提示词
 
 用户可编辑的阅读任务提示词（`app/skills/`，本机覆盖）。作用于明确发起的任务，不控制仓库开发流程。
 
 ### 阅读位置
 
-从哪个视图、章节或 PDF 页继续阅读；保存在工程内，随搬迁恢复。
-_Avoid: 当作读完比例_
+从哪个视图、章节或 PDF 页继续阅读；保存在工程内，随搬迁恢复。位置不表示阅读进度百分比。
 
 ## 尚未实现的方向
 
-以下术语表达已确认的方向，不代表当前客户端已实现；启动时须结合现行规格复核。
-
 - **本地基础解析／可选解析能力**：带文本层论文的本地解析，及按需安装的扫描页 OCR、高精表格扩展（[ADR-0001](docs/adr/0001-local-first-reading.md)、[ADR-0006](docs/adr/0006-optional-cloud-parsing.md)）。
-- **全文阅读器**：消费规范文档树的 Full 阅读投影与复杂内容渲染（Phase 4，`SPEC-reader`）。
 - **云端同步与移动阅读**：跨设备接续阅读是既定方向（见 [ADR-0005](docs/adr/0005-product-positioning-boundaries.md)）；移动书架／阅读副本的历史契约见 [#25](https://github.com/attackingjensen/paper-30min/issues/25)、[#26](https://github.com/attackingjensen/paper-30min/issues/26)。

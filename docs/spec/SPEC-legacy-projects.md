@@ -36,7 +36,7 @@
 - 旧 Pi 会话归档界面、只读消息查看、历史分支或原样续跑。
 - `.paper30min-reading.json` 的标签、PDF 页码、滚动、缩放或 Markdown 光标恢复。
 - 旧 v1 SQLite 读取、WAL 处理、附件扫描、PDF 批量导入和 `legacy-imports.json`。
-- 删除旧工程、旧书库；旧 v1 归档客户端（`legacy/v1/app/`）源码删除为独立交付操作（原计划 Phase 10，经批准提前至 Phase 1 后执行，见 beads `paper-30min-hxs.2`）。
+- 删除旧工程、旧书库；旧 v1 客户端源码已独立退役，见 Beads `paper-30min-hxs.2`。
 - `app/` 内被新核取代的 v2 旧实现（PDF 索引、旧引用服务、旧阅读位置、旧解析批次等）不属本模块：整体废弃的旧核专属模块由 Phase 0 旧核退役集中清理，随新核演进的模块由各 phase 在 checkpoint 前随接管清理；均以 beads 票承接，本规格不规定清理执行。
 
 ## Tech Stack
@@ -48,34 +48,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron 回归：
-
-```powershell
-npx playwright test -g 'legacy-projects'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 中，计划用 `npx playwright test -g 'legacy-projects'` 筛选用例。无匹配时不得记为通过。
 
 默认只使用本地临时目录和最小旧格式 fixtures，不访问真实 arXiv、百度、模型、搜索服务或用户真实旧书库。测试不得通过创建迁移输出、调用模拟模型或扫描 fixtures 中的 PDF 来冒充兼容能力。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/main/project-service.ts   在现有打开入口完成旧格式识别与拒绝分流
-app/src/shared/contracts.ts       仅在现有通用错误无法表达时补充最小诊断 code
-app/src/renderer/App.tsx          使用现有错误提示展示原因与手动处理建议
-app/tests/                      旧格式、安全性、非破坏性和无任务副作用回归
-docs/spec/                      本模块与已批准的新核规格
-```
+在现有工程打开入口识别并拒绝旧格式。界面显示原因和手动处理建议。只有通用错误无法表达时，才补充最小诊断码。测试验证安全性、无破坏和无任务副作用。
 
 实现应优先复用现有工程打开和错误展示路径，不创建 `legacy-migration/`、旧引用服务、SQLite 读取器、会话适配器或一套平行工程命令。只有确有测试需要的 fixtures 才加入仓库，不收录真实用户工程、凭据、签名 URL 或会话内容。
 

@@ -1,5 +1,7 @@
 # Paper30Min：文本中心的论文阅读与 Agent 工作台
 
+> 历史提案。文中的分支和实施顺序已失效，当前计划见 [Beads](../agents/issue-tracker.md)。
+
 > 日期：2026-11-14  
 > 状态：产品方向与关键政策已确认，可以进入 capability map 与分模块 spec。
 

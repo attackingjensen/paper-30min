@@ -56,39 +56,15 @@ PDF 来源、云端解析结果和当前正文是三个不同层次：原始 PDF
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron、文件系统与受控云服务回归：
-
-```powershell
-npx playwright test -g 'pdf-import'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'pdf-import'`。
 
 默认回归使用本地 PDF／JSONL fixtures 和受控百度服务，不访问真实云服务或模型。真实百度验收须由用户明确授权、使用其凭据并记录实际任务号、模型、PDF 摘要和费用相关界面，不由历史结果或 fixtures 冒充；Linux 构建不能替代 Windows 桌面行为验收。
 
 ## Project Structure
 
-### 仓库代码边界
+主进程负责 PDF 检查、快照、原页读取、来源证据、百度任务恢复、响应去敏和文档转换。工程层组合首次发布、重解析和 current 提交。界面通过共享契约处理上传确认、进度、诊断、核验和原页。测试用受控 JSONL、资源响应和任务状态覆盖公式、表格、图片、异常 PDF 与故障注入。
 
-```text
-app/src/main/pdf/            PDF 检查、快照、原页读取和来源证据
-app/src/main/parsing/        百度任务适配、恢复、响应去敏和文档转换
-app/src/main/project/        首次发布、重解析候选与 current 提交组合
-app/src/shared/contracts.ts  来源事实、诊断、核验和 IPC 共享类型
-app/src/renderer/            上传确认、进度、诊断、核验与原页入口
-app/tests/fixtures/pdf/      页面、公式、表格、图片和异常 PDF fixtures
-app/tests/fixtures/parsing/  受控 JSONL、资源响应和任务状态 fixtures
-app/tests/                   契约、故障注入和真实 Electron 回归
-```
-
-现有 `parsing-service.ts`、`baidu-candidate.ts`、`ParsingPanel.tsx` 是改造输入。其远程任务恢复与费用保护可以保留；`reviewedThroughPage` 门禁、`candidate.md` 正文权威、正式 PDF 引用字典和 `materials` 前提不属于新契约。
+保留远程任务恢复与费用保护；`reviewedThroughPage` 门禁、`candidate.md` 正文权威、正式 PDF 引用字典和 `materials` 前提不属于新契约。
 
 ### PDF 与解析快照契约
 
@@ -470,7 +446,7 @@ document-core 的文档树、raw block、节点数、单资产和 revision 资�
 
 ## Open Questions
 
-本模块没有阻塞批准的产品开放问题。以下事项由对应规格继续定义：
+以下事项由对应模块定义。
 
 - Agent 如何发起来源读取、精确任务补查和核验任务：`agent-integration`。
 - 正文与 PDF 的 unit→页／区域映射、双向同步和降级展示：`pdf-comparison`。

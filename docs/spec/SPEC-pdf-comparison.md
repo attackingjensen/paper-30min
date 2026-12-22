@@ -53,36 +53,15 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron、PDF 与同步交互回归：
-
-```powershell
-npx playwright test -g 'pdf-comparison'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 中，计划用 `npx playwright test -g 'pdf-comparison'` 筛选用例。无匹配时不得记为通过。
 
 默认使用本地 HTML／JSON 文档树、PDF 和解析事实 fixtures，不访问真实 arXiv、云端解析或模型服务。真实 arXiv 下载验收单独记录固定版本与日期；原生 PDF 选择、滚动、焦点和视觉定位需要实际窗口证据，不能只凭映射对象断言记为通过。
 
 ## Project Structure
 
-### 仓库代码边界
+主进程获取 PDF，管理文本层、映射、缓存和恢复。共享层定义映射状态、来源角色和 IPC 类型。界面负责原页配对、点击、跟随与瞬态高亮。用旋转、跨页、歧义、扫描页和故障注入验证映射与 Electron 交互。
 
-```text
-app/src/main/pdf-comparison/  PDF 获取、文本层、映射、缓存和恢复
-app/src/shared/pdf-comparison/  映射状态、来源角色和 IPC 类型
-app/src/renderer/pdf/        原页配对、点击、跟随和瞬态高亮
-app/tests/fixtures/pdf-comparison/  文本层、旋转、跨页、歧义和扫描 fixtures
-app/tests/                   映射、故障注入和真实 Electron 回归
-```
-
-现有 `pdf-citations.ts` 只作为 EmbedPDF 选择、页面坐标和瞬态高亮参考。其 createCitation、正式引用链接和 PDF 原生批注职责不进入新模块。textfold 的懒下载与双栏交互可以借鉴，但三连词投票不能作为唯一可靠性证明。
+旧 PDF 引用实现 只作为 EmbedPDF 选择、页面坐标和瞬态高亮参考。其 createCitation、正式引用链接和 PDF 原生批注职责不进入新模块。textfold 的懒下载与双栏交互可以借鉴，但三连词投票不能作为唯一可靠性证明。
 
 ### 对照 PDF 与缓存契约
 

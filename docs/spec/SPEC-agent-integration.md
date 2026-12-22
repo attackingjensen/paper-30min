@@ -55,35 +55,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron、受控模型和工具回归：
-
-```powershell
-npx playwright test -g 'agent-integration'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 中，计划用 `npx playwright test -g 'agent-integration'` 筛选用例。无匹配时不得记为通过。
 
 默认使用脚本化模型响应、受控工具、临时工程和本地来源 fixtures，不调用真实模型、arXiv、百度或搜索服务。真实模型验收单独记录模型、任务、工具轨迹和未解决限制，不能把脚本化工具调用当作模型质量或所有自然语言场景已验证。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/main/agent/          Pi 会话、任务上下文、授权和运行时编排
-app/src/main/agent/tools/    current、来源、修正、成果和核验工具
-app/src/shared/agent/        任务、附件、证据和 IPC 类型
-app/src/renderer/            右侧对话、附件、候选确认和来源状态
-app/tests/fixtures/agent/    脚本化模型、工具调用和会话 fixtures
-app/tests/                   授权、工具、恢复和真实 Electron 回归
-```
+主进程管理 Pi 会话、任务授权和工具。共享层定义任务、附件、证据与 IPC 类型。右侧面板显示附件、来源状态并确认候选。用脚本化模型、工具调用与会话样本验证授权、恢复和 Electron 交互。
 
 现有 `agent-service.ts`、`agent-tools.ts`、`pdf-tools.ts` 和 `AgentPanel.tsx` 是改造输入。`requireReviewed`、`reviewBatchId`、`complete_review_page`、mapping 发布、旧 `resolve_reference` 和 PDF 原生批注链路退出新核；普通会话、停止／分支／压缩和工具安全机制可以保留。
 
@@ -384,7 +362,7 @@ export interface SourceReadReceipt {
 
 ## Open Questions
 
-本模块没有阻塞批准的产品开放问题。以下事项由对应规格继续定义：
+以下事项由对应模块定义。
 
 - 原文与 PDF 的同步定位及兼容工具增强：`pdf-comparison`。
 - 旧 Pi 会话、审阅／建图记录与引用工具数据的处理：`legacy-projects`。

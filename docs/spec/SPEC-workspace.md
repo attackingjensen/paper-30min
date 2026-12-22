@@ -58,34 +58,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron、布局与恢复回归：
-
-```powershell
-npx playwright test -g 'workspace'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 中，计划用 `npx playwright test -g 'workspace'` 筛选用例。无匹配时不得记为通过。
 
 默认使用临时工程、普通 Markdown、原文和 PDF fixtures，不访问真实模型或来源服务。隐藏窗口回归仍须验证真实页签、拖拽、焦点、草稿、截图和重开；原生拖放、系统焦点或人工视觉验收需要单独记录实际窗口证据。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/renderer/workspace/  窗格、页签、拖拽、当前焦点和视图宿主
-app/src/main/workspace/      布局、恢复草稿、冲突和迁移持久化
-app/src/shared/workspace/    页面、页签实例、布局和 IPC 类型
-app/tests/fixtures/workspace/  多页面、草稿、缺失文件和冲突 fixtures
-app/tests/                   打开目标、拖拽、恢复和真实 Electron 回归
-```
+界面负责窗格、页签、拖拽、焦点与视图宿主。共享层定义页面、页签实例、布局和 IPC 类型。主进程持久化布局与恢复草稿并处理冲突和迁移。用多页面、草稿、缺失文件和冲突样本验证打开目标、拖拽、恢复与 Electron 交互。
 
 现有 `App.tsx` 的单页签组、`usePanelLayout.ts` 的宽度交互，以及 `useMarkdownDocuments.ts` 的草稿能力是改造输入。旧 `saveWorkspace` 的单 `active` 和按文件路径过滤恢复不能满足双窗格；这些假设可以删除，不要求保留兼容字段。
 
@@ -367,7 +346,7 @@ export interface WorkspaceLayout {
 
 ## Open Questions
 
-本模块没有阻塞批准的产品开放问题。以下事项由对应规格继续定义：
+以下事项由对应模块定义。
 
 - Agent 如何消费当前窗格、选区和显式附件：`agent-integration`。
 - 兼容原文＋PDF 组合的同步定位：`pdf-comparison`。

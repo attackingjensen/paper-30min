@@ -37,26 +37,13 @@
 
 ## Commands
 
-在 `app/` 中执行：
-
-```powershell
-npm run check:fast
-npm run check:task
-npx playwright test -g 'desktop|reader|pdf-import-electron'
-npm run check:full
-npm run format:check
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'desktop|reader|pdf-import-electron'`。
 
 需要原生焦点或现场视觉核对时，只对相关用例设置 `PAPER30MIN_TEST_WINDOW=visible`；完成后清除环境变量。
 
 ## Project Structure
 
-```text
-app/src/renderer/ui/       tokens、基础组件与共享控件样式
-app/src/renderer/          工作台、设置、Agent、Markdown、PDF 迁移
-app/src/renderer/reader/   Reader 与来源/修正/冲突宿主迁移
-app/tests/                 真实 Electron 行为、焦点和多宽度证据
-```
+共享控件统一维护 tokens 和样式，供工作台、设置、Agent、Markdown、PDF、阅读器及来源、修正和冲突界面使用。用真实 Electron 验证行为、焦点和多种宽度。
 
 ## Component Contract
 

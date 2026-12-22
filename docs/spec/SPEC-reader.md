@@ -58,35 +58,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron 与渲染回归：
-
-```powershell
-npx playwright test -g 'reader'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'reader'`。
 
 默认使用本地文档树、译文投影、成果卡片和 PDF fixtures，不访问真实 arXiv、百度或模型服务。隐藏窗口回归仍须验证真实 DOM、截图、选区、滚动和交互；只有原生焦点、IME、系统菜单或人工视觉验收需要 `PAPER30MIN_TEST_WINDOW=visible` 的聚焦用例，不能以模拟 DOM 断言冒充这些证据。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/renderer/reader/     Full 投影、选区、位置、侧栏和修正／冲突宿主
-app/src/renderer/pdf/        可选原页组件与独立阅读位置
-app/src/shared/reader/       阅读位置、选区和侧栏宿主的共享类型
-app/src/main/document/       结构化修正、候选合并与 revision 命令
-app/tests/fixtures/reader/   复杂文档、译文、卡片、长文和恶意内容 fixtures
-app/tests/                   投影契约、真实 Electron、截图与交互回归
-```
+阅读器管理 Full 投影、选区、位置、侧栏和修正／冲突入口。原页组件独立保存阅读位置。共享层定义位置、选区和侧栏接口。主进程处理结构化修正、候选合并与版本命令。用复杂文档、译文、卡片、长文和恶意内容验证投影、截图和交互。
 
 现有 `MarkdownDocument.tsx` 只用于普通 Markdown 成果，不得改造成主论文正文权威。现有 `PdfReader.tsx` 的原页渲染和位置恢复可以复用，但旧引用、PDF 原生批注和材料身份假设不属于新 reader。
 
@@ -395,7 +373,7 @@ export interface TranslatedSelectionRange {
 
 ## Open Questions
 
-本模块没有阻塞批准的产品开放问题。以下事项由对应规格继续定义：
+以下事项由对应模块定义。
 
 - 译文 range 的持久化、局部重译与 stale：`translation`。
 - 高亮／批注和 Markdown 成果链接的数据结构、侧栏项生产：`annotations-results`。

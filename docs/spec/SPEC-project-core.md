@@ -50,34 +50,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron 回归应按用例标题运行：
-
-```powershell
-npx playwright test -g 'project-core'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'project-core'`。
 
 CI 证据以对应提交的 `Electron CI` 实际结果为准；Linux 构建不能替代 Windows 桌面行为验收，本模块不要求真实 arXiv、百度或模型服务。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/main/              Node 工程命令、持久化和提交实现
-app/src/shared/contracts.ts 工程与 IPC 共享类型
-app/src/renderer/          创建、恢复和文件树入口；不包含持久化权威
-app/tests/                 真实 Electron 高层回归与受控服务 fixtures
-docs/spec/                 已批准能力地图和模块规格
-```
+主进程负责工程命令、持久化与提交，通过共享 IPC 契约向界面提供创建、恢复和文件树操作。界面不直接持久化工程。用受控服务验证真实 Electron 行为。
 
 现有 `project-service.ts`、`contracts.ts` 和 `desktop.spec.ts` 是改造输入，不要求保留其中的 PDF 必需、`materials`、`map` 或旧导入假设。
 
