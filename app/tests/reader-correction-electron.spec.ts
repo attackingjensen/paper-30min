@@ -443,3 +443,44 @@ test("reader 外部推进发生在预览之前：草稿仍保留，基线变化�
   await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeDisabled();
   await expect(host.locator(".correction-error").filter({ hasText: "基线已变化" })).toBeVisible();
 });
+
+async function returnToDraft(action: "仅切换" | "编辑" | "取消") {
+  const { created, ids, tree, revision } = await correctionProject("跨单元草稿");
+  await openFolder(created.root);
+  const reader = page.locator(".full-reader");
+  const edit = (id: string) =>
+    reader
+      .locator(`[data-unit-id="${id}"]`)
+      .getByRole("button", { name: /修正单元/ })
+      .click();
+  const input = reader.locator(".correction-text");
+  const draft = unitEditText(tree, ids.unitA) + " Draft A.";
+  await edit(ids.unitA);
+  await input.fill(draft);
+  await expect(input).toHaveValue(draft);
+  await edit(ids.unitB);
+  await expect(input).toHaveValue(unitEditText(tree, ids.unitB));
+  if (action === "编辑") {
+    await input.fill("Draft B.");
+    await expect(input).toHaveValue("Draft B.");
+  } else if (action === "取消") {
+    await reader.getByRole("button", { name: "取消修正" }).click();
+    await expect(input).toHaveCount(0);
+  }
+  await edit(ids.unitA);
+  await expect(input).toBeVisible();
+  const current = await invoke<ProjectCoreSnapshot>({
+    type: "coreOpen",
+    root: created.root,
+  });
+  expect(current.currentRevision?.revisionId).toBe(revision.revisionId);
+  expect(await input.inputValue()).toBe(draft);
+}
+
+test("R0 control 仅切换单元后回到 A 保留未发布草稿", () => returnToDraft("仅切换"));
+
+if (process.env.PAPER30MIN_AUDIT === "1") {
+  for (const action of ["编辑", "取消"] as const) {
+    test(`R0 audit ${action} B 后回到 A 保留未发布草稿`, () => returnToDraft(action));
+  }
+}
