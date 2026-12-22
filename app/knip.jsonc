@@ -6,6 +6,8 @@
     "src/main/preload.cts",
     "src/renderer/main.tsx",
     "scripts/quality-gate.mjs",
+    "tests/*.audit.ts",
+    "tests/*.perf.ts",
   ],
   "project": ["src/**/*.{ts,tsx,cts}", "tests/**/*.ts", "scripts/**/*.mjs", "*.ts"],
   "includeEntryExports": true,

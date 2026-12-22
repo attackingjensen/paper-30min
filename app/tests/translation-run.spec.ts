@@ -485,6 +485,7 @@ test.describe("translation 任务编排", () => {
         let requests = 0;
         server.on("request", () => requests++);
         const endpoint = await startServer(server);
+        const previous = process.env.PAPER30MIN_TEST_WINDOW;
         process.env.PAPER30MIN_TEST_WINDOW = "hidden";
         try {
           const running = runProjectTranslation({ root: created.root, language: "zh", config: modelConfig(endpoint) });
@@ -492,7 +493,8 @@ test.describe("translation 任务编排", () => {
           await Promise.all([running, stopping]);
           expect(requests).toBe(0);
         } finally {
-          delete process.env.PAPER30MIN_TEST_WINDOW;
+          if (previous === undefined) delete process.env.PAPER30MIN_TEST_WINDOW;
+          else process.env.PAPER30MIN_TEST_WINDOW = previous;
           await stopServer(server);
         }
       });

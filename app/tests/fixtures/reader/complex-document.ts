@@ -10,7 +10,7 @@ type Block = DocumentTree["blocks"][number];
  * 本地位图与 SVG 图、缺图警告、脚注、参考文献、raw block、代码样 raw、
  * 已解析/未解析交叉引用与外链原子。全部 ID 稳定可断言；
  * 资产 sha256 留空，由测试按登记字节回填。 */
-export function complexReaderTree(paperId: string) {
+export function complexReaderTree(paperId: string, paragraphs = 0) {
   const ids: Record<string, string> = {
     body: randomUUID(),
     method: randomUUID(),
@@ -267,6 +267,16 @@ export function complexReaderTree(paperId: string) {
     targetUnitId: ids.target,
   };
 
+  for (let i = 0; i < paragraphs; i++) {
+    unit(ids.appendix, "paragraph", [
+      [
+        {
+          kind: "text",
+          text: "Sample " + i + ". " + "Each paragraph records the energy and accuracy of the experiment. ".repeat(6),
+        },
+      ],
+    ]);
+  }
   return { tree, ids };
 }
 
