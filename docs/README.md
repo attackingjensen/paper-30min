@@ -3,6 +3,7 @@
 [Beads](agents/issue-tracker.md) 记录当前计划、依赖和验收进度。旧提案中的分支名、任务编号和交付顺序只反映当时安排。
 
 - 产品方向见[文本中心的阅读工作台](ideation/text-centered-reading.md)，范围见[能力地图](spec/capability-map.md)。行为、术语与存储分别见[模块规格](spec/)、[概念表](../CONCEPTS.md)、[工程格式](project-format.md)。
+- v2 的技术选型与取舍见 [ADR-0010](adr/0010-v2-application-architecture.md)，跨模块行为与性能验收见[应用运行时规格](spec/SPEC-application-runtime.md)。
 - 开发见[项目约定](../AGENTS.md)、[客户端运行与测试](../app/README.md)、[质量约束](../CONSTRAINTS.md)、[贡献指南](../CONTRIBUTING.md)和[发布流程](release-workflow.md)。
 
 [提案](ideation/)按主题分文件。确认行为后更新对应规格。[架构决策](adr/)递增编号，保留原文。按需创建文档，不另写进度清单。
