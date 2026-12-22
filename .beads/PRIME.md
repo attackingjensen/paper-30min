@@ -36,6 +36,8 @@
 
 ## Project Notes
 
+- Current development targets v2 (`v2.0.0`). Keep plans, dependencies, progress and acceptance evidence in Beads.
+- Read `AGENTS.md` before editing. Use a short branch and a PR for every change, including release documentation. Never edit, commit or push directly on `main`.
 - Issue graph rules: `docs/agents/issue-tracker.md`.
 - Only one level of parent-child nesting; checkpoints have only incoming edges.
 - No root epic; version identity goes in title prefix + labels.

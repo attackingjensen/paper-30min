@@ -1,20 +1,19 @@
-# Issue tracker
+# Beads 任务管理
 
-- 工具：beads
-- 位置：当前仓库 `attackingjensen/paper-30min`
+当前开发 v2。沿用 `v2.0.0` 标题前缀、标签和既有阶段图。Beads 记录计划、依赖、执行进度和验收证据。开发流程见[项目约定](../../AGENTS.md)。
 
-建 issue 图的规则。规则与 tracker 无关；beads 命令见文末。
+运行 `bd prime` 后，用 `bd list --status=in_progress` 和 `bd ready` 找到任务。先用 `bd show <id>` 阅读验收条件，再用 `bd update <id> --claim` 认领。暂停时用 `bd update <id> --notes="当前进展、阻塞、下一步"` 记录交接信息。
 
-## 形状
+## 任务关系示例
 
 ```text
-v0.1.0 Phase 1 基础设施        ← 工作单元 = 一列
+v2.0.0 Phase 1 工程与文档基础        ← 工作单元 = 一列
 ├── task
 ├── task
 └── checkpoint                 ← 最后一张，只有入边
-v0.1.0 Phase 2 编辑器
+v2.0.0 Phase 2 arXiv 导入
 └── ...
-v0.1.0 收口 (milestone)        ← 被各 phase 阻塞
+v2.0.0 收口 (milestone)        ← 被各 phase 阻塞
 ```
 
 - 顶层是工作单元，**没有 root epic**；版本身份写在标题前缀 + label。
@@ -23,7 +22,7 @@ v0.1.0 收口 (milestone)        ← 被各 phase 阻塞
 
 ## 建图顺序
 
-1. 建工作单元：`v0.1.0 Phase 1 <name>`，label `v0.1.0` + `phase1`；子票同样带所属 `phaseN`。
+1. 建工作单元：`v2.0.0 Phase 1 <name>`，label `v2.0.0` + `phase1`；子票同样带所属 `phaseN`。
 2. 建任务，挂到所属单元下。
 3. 只有真实验证动作才建 checkpoint（跑 e2e、量预算、对契约、跑一轮审查）；同单元的任务阻塞它。
 4. 有先后才加 `blocks`，且只在同层加。
@@ -45,7 +44,7 @@ v0.1.0 收口 (milestone)        ← 被各 phase 阻塞
 
 ## checkpoint
 
-- 自带一轮 agent 审查（`code-review-and-quality` 技能）；PR 上人工与 bot 的意见算同一轮。
+- 对照验收条件审查本单元的完整差异和测试结果。逐条核实 PR 上的人工和自动评审意见，记录阻断项与复验结果。
 - 只有入边。没有入边它就能被提前关掉，不算结束点。
 - 不许出边。它和单元的关系已由 parent-child 表达。
 - 不许强制关闭单元，否则顺序保证失效。
@@ -64,9 +63,9 @@ v0.1.0 收口 (milestone)        ← 被各 phase 阻塞
 
 ## 命名
 
-- 单元 `v0.1.0 Phase 1 <name>`，label `v0.1.0` + `phase1`（子票带同一 `phaseN`）
-- 维护轮次 `v0.1.2 简化`，label `v0.1.2` + `simplify`
-- 收口 `v0.1.2 收口`，type `milestone`
+- 单元 `v2.0.0 Phase 1 <name>`，label `v2.0.0` + `phase1`（子票带同一 `phaseN`）
+- 维护轮次 `v2.0.0 简化`，label `v2.0.0` + `simplify`
+- 收口 `v2.0.0 收口`，type `milestone`
 - label 是筛选维度，不承担结构：每张票带所属 `phaseN`（如 `phase2`），便于跨父子层级按 phase 筛选；结构仍由 parent-child 表达。跨 phase 横切杂务（质量基线、依赖处置等）不打 phase 标签
 
 ## 换 tracker
@@ -84,11 +83,13 @@ v0.1.0 收口 (milestone)        ← 被各 phase 阻塞
 ## beads 速查
 
 ```bash
-bd create --title="v0.1.0 Phase 1 基础设施" --type=epic -l v0.1.0,phase1
+bd list --type=epic -l v2.0.0
 bd create --title="..." --parent=<unit> --acceptance="..."
 bd dep add <被阻塞> <阻塞者>                      # blocks
 bd dep add <新票> <来源票> -t discovered-from     # provenance
-bd ready · bd dep cycles · bd lint
+bd ready
+bd dep cycles
+bd lint
 ```
 
 ## 项目边界
