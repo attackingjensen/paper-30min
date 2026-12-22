@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type {
   AgentSettings,
+  Command,
   CoreCommand,
   ProjectCoreSnapshot,
   ProjectRevisionRecord,
@@ -1506,3 +1507,73 @@ test("translation 表格单元与表标题提供重译入口：单元级替换�
     await stopServer(server).catch(() => undefined);
   }
 });
+
+async function checkLanguageSwitch(refresh: boolean) {
+  const { created, ids, revision } = await englishProject("切换语言");
+  const { server, calls, metaCalls } = controlledServer({});
+  try {
+    await configureModel(await startServer(server));
+    await openFolder(created.root);
+    const reader = page.locator(".full-reader");
+    await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("We study progressive reading");
+    const chinese = reader.getByRole("button", { name: "中文", exact: true });
+    if (refresh) {
+      const gate = await desktop.evaluateHandle(({ ipcMain }) => {
+        type Handler = (event: Electron.IpcMainInvokeEvent, command: Command) => Promise<unknown>;
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+        const original = handlers.get("project:command")!;
+        const releaseFirstRead = Promise.withResolvers<void>();
+        const state = {
+          reading: false,
+          refreshed: false,
+          release() {
+            handlers.set("project:command", original);
+            releaseFirstRead.resolve();
+          },
+        };
+        handlers.set("project:command", async (event, command) => {
+          if (command.type === "coreTranslationRead" && !state.reading) {
+            state.reading = true;
+            const [response] = await Promise.all([original(event, command), releaseFirstRead.promise]);
+            return response;
+          }
+          const response = await original(event, command);
+          if (command.type === "refresh" && state.reading) state.refreshed = true;
+          return response;
+        });
+        return state;
+      });
+      try {
+        await chinese.click();
+        await expect.poll(() => gate.evaluate((state) => state.reading)).toBe(true);
+        await expect(reader.locator(".reader-translation-status")).toContainText("正在读取译文");
+        const refreshButton = page.getByRole("button", { name: "刷新工程", exact: true });
+        await refreshButton.click();
+        await expect.poll(() => gate.evaluate((state) => state.refreshed)).toBe(true);
+        await expect(refreshButton).toBeEnabled();
+        await expect(reader).toHaveAttribute("data-revision-id", revision.revisionId);
+      } finally {
+        await gate.evaluate((state) => state.release());
+        await gate.dispose();
+      }
+    } else {
+      await chinese.click();
+    }
+    await expect(reader).toHaveAttribute("data-language-view", "zh");
+    await expect.poll(() => ({ units: calls.length, meta: metaCalls.length })).toEqual({ units: 2, meta: 1 });
+    await waitTranslationIdle(created.root, revision.revisionId);
+    await expect(reader.locator(`[data-unit-id="${ids.body}"]`)).toContainText(
+      "译文：Translations appear unit by unit",
+    );
+    await expect(reader).not.toContainText("正在读取译文");
+    expect([...calls].sort()).toEqual([ids.abstract, ids.body].sort());
+    expect(metaCalls).toHaveLength(1);
+  } finally {
+    await stopServer(server);
+  }
+}
+
+test("R0 control 无刷新切换中文", async () => checkLanguageSwitch(false));
+if (process.env.PAPER30MIN_AUDIT === "1") {
+  test("R0 audit 工程刷新与切换中文重叠", async () => checkLanguageSwitch(true));
+}

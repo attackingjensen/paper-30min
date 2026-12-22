@@ -10,7 +10,12 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
 import { dispatchCoreCommand } from "../src/main/core-commands";
-import { runProjectTranslation, stopTranslationTasks, translationSourceUnits } from "../src/main/translation/run";
+import {
+  runProjectTranslation,
+  settleTranslationTasks,
+  stopTranslationTasks,
+  translationSourceUnits,
+} from "../src/main/translation/run";
 import { detectSourceLanguage } from "../src/shared/translation/contracts";
 import {
   commitTranslationMeta,
@@ -470,6 +475,31 @@ test.describe("translation 任务编排", () => {
       await stopServer(server);
     }
   });
+
+  if (process.env.PAPER30MIN_AUDIT === "1") {
+    for (const action of ["立即停止", "准备期间关闭"] as const) {
+      test(`R0 audit 翻译${action}不会发送请求`, async () => {
+        const { tree } = englishTree(randomUUID());
+        const { created } = await projectWithTree(action, tree);
+        const { server } = controlledModelServer();
+        let requests = 0;
+        server.on("request", () => requests++);
+        const endpoint = await startServer(server);
+        const previous = process.env.PAPER30MIN_TEST_WINDOW;
+        process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+        try {
+          const running = runProjectTranslation({ root: created.root, language: "zh", config: modelConfig(endpoint) });
+          const stopping = action === "立即停止" ? stopTranslationTasks(created.root, "zh") : settleTranslationTasks();
+          await Promise.all([running, stopping]);
+          expect(requests).toBe(0);
+        } finally {
+          if (previous === undefined) delete process.env.PAPER30MIN_TEST_WINDOW;
+          else process.env.PAPER30MIN_TEST_WINDOW = previous;
+          await stopServer(server);
+        }
+      });
+    }
+  }
 
   test("用户停止：未发送批次零新增请求，合法完成项保留，同指纹不再自动启动，手动补译可发起", async () => {
     const paperId = randomUUID();

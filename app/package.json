@@ -10,6 +10,8 @@
     "dev": "node scripts/dev.mjs",
     "start": "node scripts/start.mjs",
     "test": "npm run build && node scripts/test.mjs",
+    "audit:runtime": "playwright test --config=playwright.audit.config.ts",
+    "baseline:runtime": "playwright test --config=playwright.perf.config.ts --repeat-each=5 && node scripts/runtime-baseline.mjs",
     "test:fast": "playwright test --config=playwright.fast.config.ts",
     "test:desktop": "npm run build && npm run test:electron",
     "test:electron": "playwright test --config=playwright.electron.config.ts",
