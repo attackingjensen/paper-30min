@@ -1517,23 +1517,22 @@ async function checkLanguageSwitch(refresh: boolean) {
     await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("We study progressive reading");
     const chinese = reader.getByRole("button", { name: "中文", exact: true });
     if (refresh) {
-      // 暂存首次读取的真实响应，等刷新同一正文后再交还给切换语言的操作。
       const phase = await desktop.evaluateHandle(({ ipcMain }) => {
         type Handler = (event: Electron.IpcMainInvokeEvent, command: CoreCommand) => Promise<unknown>;
         const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
         const original = handlers.get("project:command")!;
-        const gate = Promise.withResolvers<void>();
+        const releaseFirstRead = Promise.withResolvers<void>();
         const state = { phase: "waiting" };
         handlers.set("project:command", async (event, command) => {
           const response = original(event, command);
           if (command.type === "coreTranslationRead" && state.phase === "waiting") {
             state.phase = "reading";
-            await gate.promise;
+            await releaseFirstRead.promise;
             state.phase = "released";
           } else if (state.phase === "reading" && command.type === "coreOpen") {
             state.phase = "reopened";
           } else if (state.phase === "reopened" && command.type === "coreTranslationRead") {
-            gate.resolve();
+            releaseFirstRead.resolve();
           }
           return response;
         });

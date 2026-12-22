@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { PNG as PngCodec } from "pngjs";
 import { complexReaderTree } from "./complex-document";
-// 真实可解码 PNG：隐藏窗口下 naturalWidth>0 才是资产真实加载的证据。
+
 const pngImage = new PngCodec({ width: 8, height: 6 });
 pngImage.data.fill(0x66);
 const PNG = PngCodec.sync.write(pngImage);
@@ -10,7 +10,6 @@ const SVG = Buffer.from(
 );
 export const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-/** 复杂 fixture ＋真实资产字节：树内资产路径/摘要与登记文件一致。 */
 export function complexFiles(paperId: string, paragraphs = 0) {
   const { tree, ids } = complexReaderTree(paperId, paragraphs);
   const pngHash = sha256(PNG);
