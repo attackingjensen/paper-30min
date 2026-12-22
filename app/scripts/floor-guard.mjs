@@ -270,7 +270,7 @@ const protectedRuleKeys = (() => {
       continue;
     }
     const key = ruleKey(line);
-    if (key && (inFloor || /^\|\s*[BCM]\d+\s*\|/.test(line))) keys.add(key);
+    if (key && (inFloor || /^[BCM]\d+$/.test(key))) keys.add(key);
   }
   return keys;
 })();

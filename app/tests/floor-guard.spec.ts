@@ -296,7 +296,7 @@ test("floor-guard 非 Floor 章节的阈值放宽仍被棘轮拦截", async () =
 test("floor-guard 阻止删除契约预算或质量指标，允许删除普通说明表", async () => {
   await fixtureRepo();
   const file = path.join(sandbox, "CONSTRAINTS.md");
-  const rows = ["| B1 | 上传 <= 50 MiB |", "| C1 | 错误 0 |", "| M1 | 跳过 3 |", "| 说明 | 历史 |"];
+  const rows = ["  | B1 | 上传 <= 50 MiB |", "| C1 | 错误 0 |", "| M1 | 跳过 3 |", "| 说明 | 历史 |"];
   const baseline = BASE_CONSTRAINTS + "\n## 质量\n\n" + rows.join("\n") + "\n";
   await fs.writeFile(file, baseline);
   git(sandbox, "add", "-A");
