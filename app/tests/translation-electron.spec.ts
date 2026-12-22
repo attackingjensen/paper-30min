@@ -1506,3 +1506,62 @@ test("translation 表格单元与表标题提供重译入口：单元级替换�
     await stopServer(server).catch(() => undefined);
   }
 });
+
+async function checkLanguageSwitch(refresh: boolean) {
+  const { created, ids, revision } = await englishProject("切换语言");
+  const { server, calls, metaCalls } = controlledServer({});
+  try {
+    await configureModel(await startServer(server));
+    await openFolder(created.root);
+    const reader = page.locator(".full-reader");
+    await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("We study progressive reading");
+    const chinese = reader.getByRole("button", { name: "中文", exact: true });
+    if (refresh) {
+      // 暂存首次读取的真实响应，等刷新同一正文后再交还给切换语言的操作。
+      const phase = await desktop.evaluateHandle(({ ipcMain }) => {
+        type Handler = (event: Electron.IpcMainInvokeEvent, command: CoreCommand) => Promise<unknown>;
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+        const original = handlers.get("project:command")!;
+        const gate = Promise.withResolvers<void>();
+        const state = { phase: "waiting" };
+        handlers.set("project:command", async (event, command) => {
+          const response = original(event, command);
+          if (command.type === "coreTranslationRead" && state.phase === "waiting") {
+            state.phase = "reading";
+            await gate.promise;
+            state.phase = "released";
+          } else if (state.phase === "reading" && command.type === "coreOpen") {
+            state.phase = "reopened";
+          } else if (state.phase === "reopened" && command.type === "coreTranslationRead") {
+            gate.resolve();
+          }
+          return response;
+        });
+        return state;
+      });
+      await chinese.click();
+      await expect.poll(() => phase.evaluate((state) => state.phase)).toBe("reading");
+      await expect(reader.locator(".reader-translation-status")).toContainText("正在读取译文");
+      await page.getByRole("button", { name: "刷新工程", exact: true }).click();
+      await expect.poll(() => phase.evaluate((state) => state.phase)).toBe("released");
+    } else {
+      await chinese.click();
+    }
+    await expect(reader).toHaveAttribute("data-language-view", "zh");
+    await expect.poll(() => ({ units: calls.length, meta: metaCalls.length })).toEqual({ units: 2, meta: 1 });
+    await waitTranslationIdle(created.root, revision.revisionId);
+    await expect(reader.locator(`[data-unit-id="${ids.body}"]`)).toContainText(
+      "译文：Translations appear unit by unit",
+    );
+    await expect(reader).not.toContainText("正在读取译文");
+    expect([...calls].sort()).toEqual([ids.abstract, ids.body].sort());
+    expect(metaCalls).toHaveLength(1);
+  } finally {
+    await stopServer(server);
+  }
+}
+
+test("R0 control 无刷新切换中文", async () => checkLanguageSwitch(false));
+if (process.env.PAPER30MIN_AUDIT === "1") {
+  test("R0 audit 工程刷新与切换中文重叠", async () => checkLanguageSwitch(true));
+}
