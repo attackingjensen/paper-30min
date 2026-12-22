@@ -304,6 +304,7 @@ for (const paragraphs of [0, 80]) {
         info.outputPath("sample.json"),
         JSON.stringify({
           kind: info.title,
+          round: info.repeatEachIndex,
           metrics,
           samples,
           frames,
