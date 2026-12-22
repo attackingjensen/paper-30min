@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { commitRevision } from "../../dist/main/project-core.js";
 
+process.send("started");
 const [input] = await once(process, "message");
 try {
   const result = await commitRevision(input, {

@@ -164,6 +164,8 @@ for (const paragraphs of [0, 80]) {
       const reader = page.locator(".full-reader");
       const first = reader.locator('[data-unit-id="' + ids.abstract + '"]');
       const readable = async () => {
+        await expect(reader).toHaveAttribute("data-language-view", "source");
+        await expect(first).not.toContainText("译文：");
         await expect(first).toContainText("We study reading.");
         await expect(first.locator(".katex")).toBeVisible();
       };
@@ -231,7 +233,10 @@ for (const paragraphs of [0, 80]) {
       await sample();
       await expect(message).not.toContainText("Delta 99 ");
       service.release();
-      const translated = () => expect(first).toContainText("译文：We study reading.");
+      const translated = async () => {
+        await expect(reader).toHaveAttribute("data-language-view", "zh");
+        await expect(first).toContainText("译文：We study reading.");
+      };
       await translated();
       metrics.translationWithHoldMs = performance.now() - start;
       await expect(message).toContainText("Delta 99 ");

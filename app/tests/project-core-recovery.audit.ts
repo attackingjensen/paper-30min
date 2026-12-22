@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { fork } from "node:child_process";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -33,24 +34,34 @@ test("两个独立进程从同一基线提交，只有一方发布成功", async
         execArgv: [],
       });
       const replies: Reply[] = [];
-      child.on("message", (reply: Reply) => replies.push(reply));
+      const started = once(child, "message").then(([message]) => message);
       const exit = once(child, "exit");
-      child.send({
+      const input = {
         root,
         sourceSnapshotId,
         baseRevision,
         files: testRevisionFiles(paperId, title, baseRevision, "基线"),
-      });
-      return { child, replies, exit };
+      };
+      return { child, replies, exit, started, input };
     });
     try {
-      await expect.poll(() => writers.every(({ replies }) => replies.length > 0)).toBe(true);
-      const first = writers.map(({ replies }) => replies[0]);
-      expect(first.every((reply) => "ready" in reply || "rejected" in reply)).toBe(true);
+      expect(await Promise.all(writers.map(({ started }) => started))).toEqual(["started", "started"]);
       expect((await openProject(root)).manifest.paper.currentRevision).toBe(baseRevision);
-      for (const { child, replies } of writers) {
-        if ("ready" in replies[0]) child.send("publish");
-      }
+      const firstReplies = writers.map(({ child, input, replies }) => {
+        child.on("message", (reply: Reply) => replies.push(reply));
+        const first = once(child, "message");
+        child.send(input);
+        return first;
+      });
+      // 等待式锁下，第一方必须能独立发布，第二方才能复核基线。
+      await Promise.race(firstReplies);
+      await Promise.race([Promise.all(firstReplies), delay(1000, undefined, { ref: false })]);
+      await Promise.all(
+        firstReplies.map(async (first, index) => {
+          const [reply] = await first;
+          if ("ready" in reply) writers[index].child.send("publish");
+        }),
+      );
       expect(await Promise.all(writers.map(({ exit }) => exit))).toEqual([
         [0, null],
         [0, null],

@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type {
   AgentSettings,
+  Command,
   CoreCommand,
   ProjectCoreSnapshot,
   ProjectRevisionRecord,
@@ -1517,32 +1518,44 @@ async function checkLanguageSwitch(refresh: boolean) {
     await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("We study progressive reading");
     const chinese = reader.getByRole("button", { name: "中文", exact: true });
     if (refresh) {
-      const phase = await desktop.evaluateHandle(({ ipcMain }) => {
-        type Handler = (event: Electron.IpcMainInvokeEvent, command: CoreCommand) => Promise<unknown>;
+      const gate = await desktop.evaluateHandle(({ ipcMain }) => {
+        type Handler = (event: Electron.IpcMainInvokeEvent, command: Command) => Promise<unknown>;
         const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
         const original = handlers.get("project:command")!;
         const releaseFirstRead = Promise.withResolvers<void>();
-        const state = { phase: "waiting" };
-        handlers.set("project:command", async (event, command) => {
-          const response = original(event, command);
-          if (command.type === "coreTranslationRead" && state.phase === "waiting") {
-            state.phase = "reading";
-            await releaseFirstRead.promise;
-            state.phase = "released";
-          } else if (state.phase === "reading" && command.type === "coreOpen") {
-            state.phase = "reopened";
-          } else if (state.phase === "reopened" && command.type === "coreTranslationRead") {
+        const state = {
+          reading: false,
+          refreshed: false,
+          release() {
+            handlers.set("project:command", original);
             releaseFirstRead.resolve();
+          },
+        };
+        handlers.set("project:command", async (event, command) => {
+          if (command.type === "coreTranslationRead" && !state.reading) {
+            state.reading = true;
+            const [response] = await Promise.all([original(event, command), releaseFirstRead.promise]);
+            return response;
           }
+          const response = await original(event, command);
+          if (command.type === "refresh" && state.reading) state.refreshed = true;
           return response;
         });
         return state;
       });
-      await chinese.click();
-      await expect.poll(() => phase.evaluate((state) => state.phase)).toBe("reading");
-      await expect(reader.locator(".reader-translation-status")).toContainText("正在读取译文");
-      await page.getByRole("button", { name: "刷新工程", exact: true }).click();
-      await expect.poll(() => phase.evaluate((state) => state.phase)).toBe("released");
+      try {
+        await chinese.click();
+        await expect.poll(() => gate.evaluate((state) => state.reading)).toBe(true);
+        await expect(reader.locator(".reader-translation-status")).toContainText("正在读取译文");
+        const refreshButton = page.getByRole("button", { name: "刷新工程", exact: true });
+        await refreshButton.click();
+        await expect.poll(() => gate.evaluate((state) => state.refreshed)).toBe(true);
+        await expect(refreshButton).toBeEnabled();
+        await expect(reader).toHaveAttribute("data-revision-id", revision.revisionId);
+      } finally {
+        await gate.evaluate((state) => state.release());
+        await gate.dispose();
+      }
     } else {
       await chinese.click();
     }
