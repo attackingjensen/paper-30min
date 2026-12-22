@@ -54,34 +54,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron、受控模型服务与文件系统回归：
-
-```powershell
-npx playwright test -g 'translation'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'translation'`。
 
 默认回归使用本地文档树和受控模型响应，不访问真实模型服务。真实模型验收须由用户明确授权并记录 provider、model、样本 revision、实际完成／缺口和费用相关信息，不能由缓存或历史运行冒充；Linux 构建不能替代 Windows 桌面行为验收。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/main/translation/    任务、prompt、校验、缓存、迁移和原子发布
-app/src/shared/translation/  翻译状态、投影、诊断和 IPC 类型
-app/src/renderer/            语言选择、进度、缺口和 stale 展示
-app/tests/fixtures/translation/  句子、atom、漏段、错误响应和更新 fixtures
-app/tests/                   转换、恢复、stale 和真实 Electron 回归
-```
+主进程负责翻译任务、提示词、校验、缓存、迁移和原子发布。共享层定义状态、投影、诊断和 IPC 类型。界面显示语言、进度、缺口和过期状态。测试用句子、atom、漏段、错误响应和更新样本验证转换、恢复、失效和 Electron 交互。
 
 翻译任务与持续 Agent 会话分离，不创建 Pi 对话或独立问答卡。模型配置可以复用，但任务进度、并发和结果持久化由本模块拥有。
 
@@ -397,7 +376,7 @@ export interface TranslationIndex {
 
 ## Open Questions
 
-本模块没有阻塞批准的产品开放问题。以下事项由对应规格继续定义：
+以下事项由对应模块定义。
 
 - 译文精确高亮与批注的持久化和重基：`annotations-results`。
 - 每个页签的语言偏好与布局恢复：`workspace`。

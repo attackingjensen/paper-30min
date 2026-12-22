@@ -292,3 +292,21 @@ test("floor-guard 非 Floor 章节的阈值放宽仍被棘轮拦截", async () =
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("threshold");
 });
+
+test("floor-guard 阻止删除契约预算或质量指标，允许删除普通说明表", async () => {
+  await fixtureRepo();
+  const file = path.join(sandbox, "CONSTRAINTS.md");
+  const rows = ["  | B1 | 上传 <= 50 MiB |", "| C1 | 错误 0 |", "| M1 | 跳过 3 |", "| 说明 | 历史 |"];
+  const baseline = BASE_CONSTRAINTS + "\n## 质量\n\n" + rows.join("\n") + "\n";
+  await fs.writeFile(file, baseline);
+  git(sandbox, "add", "-A");
+  git(sandbox, "commit", "-qm", "budgets");
+  for (const row of rows.slice(0, 3)) {
+    await fs.writeFile(file, baseline.replace(row, ""));
+    const result = runGuard();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("rule-removed");
+  }
+  await fs.writeFile(file, baseline.replace(rows[3]!, ""));
+  expect(runGuard().status).toBe(0);
+});

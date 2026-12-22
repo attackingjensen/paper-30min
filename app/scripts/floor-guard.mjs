@@ -245,9 +245,6 @@ for (const { file, text } of removed) {
   }
 }
 
-// A rule is a floor bullet or a table row, identified by its stable label / first cell.
-// 删除检测只覆盖「## Floor」章节的 bullet 与表格行；其余章节的文档性 bullet 改写不视为规则移除，
-// 阈值棘轮仍对全部规则行生效。章节归属按基线文件内容判定，防止同一次改动挪动章节标题绕过检测。
 const ruleKey = (t) => {
   const s = t.trim();
   if (s.startsWith("|"))
@@ -260,7 +257,7 @@ const ruleKey = (t) => {
   if (/^[-*] /.test(s)) return s.slice(2).split(":")[0].trim();
   return null;
 };
-const floorRuleKeys = (() => {
+const protectedRuleKeys = (() => {
   // 基线无 CONSTRAINTS.md（bootstrap）时 git show 失败返回 null：无既有规则可删，返回空集。
   const text = git(["show", `${mergeBase}:CONSTRAINTS.md`]);
   if (text === null) return new Set();
@@ -272,10 +269,8 @@ const floorRuleKeys = (() => {
       inFloor = heading[1].trim().startsWith("Floor");
       continue;
     }
-    if (inFloor) {
-      const key = ruleKey(line);
-      if (key !== null) keys.add(key);
-    }
+    const key = ruleKey(line);
+    if (key && (inFloor || /^[BCM]\d+$/.test(key))) keys.add(key);
   }
   return keys;
 })();
@@ -301,14 +296,14 @@ const thresholds = (t) => {
   }
   return out;
 };
-// 删除检测只覆盖基线 Floor 章节的规则；阈值棘轮仍对全部规则行（含例外/测量表）生效。
+
 const removedRules = removed.filter((l) => isConstraints(l.file) && ruleKey(l.text) !== null);
 const addedRules = added.filter((l) => isConstraints(l.file) && ruleKey(l.text) !== null);
 for (const r of removedRules) {
   const a = addedRules.find((x) => ruleKey(x.text) === ruleKey(r.text));
   if (reflowedLine(r.file, r.text)) continue;
   if (!a) {
-    if (!isException(r.text) && floorRuleKeys.has(ruleKey(r.text))) flag("rule-removed", r.file, r.text);
+    if (!isException(r.text) && protectedRuleKeys.has(ruleKey(r.text))) flag("rule-removed", r.file, r.text);
     continue;
   }
   const before = thresholds(r.text),
@@ -340,9 +335,7 @@ if (findings.length === 0) {
 console.error("floor-guard: " + findings.length + " floor violation(s):");
 for (const f of findings) console.error(`  [${f.rule}] ${f.file}: ${f.text}`);
 if (findings.some((f) => f.rule === "rule-removed")) {
-  console.error(
-    "\nA rule-removed finding can also mean the rule's label changed: rename a rule in one commit and change its thresholds in another.",
-  );
+  console.error("\nRestore the missing Floor rule or B/C/M row. Keep its original label when editing the wording.");
 }
 if (findings.some((f) => f.rule === "threshold-removed")) {
   console.error(

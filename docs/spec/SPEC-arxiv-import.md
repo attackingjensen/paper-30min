@@ -53,37 +53,15 @@ HTML 只是来源，不是第二份当前正文。只有转换后的 current rev
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron 与受控来源回归：
-
-```powershell
-npx playwright test -g 'arxiv-import'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'arxiv-import'`。
 
 默认回归使用本地 fixtures、受控 transport 和临时工程，不访问真实 arXiv、PDF 云服务或模型服务。真实 arXiv 验收单独执行并记录日期、论文 ID、固定版本和结果，不作为每次 CI 的网络依赖；Linux 构建不能替代 Windows 桌面行为验收。
 
 ## Project Structure
 
-### 仓库代码边界
+主进程解析引用与版本，获取快照并转换 LaTeXML。工程层组合首次导入、候选与 current 提交。界面通过共享契约显示进度、诊断、恢复与显式 PDF 回退。测试覆盖版本、公式、表格、图片、附录、恶意 HTML 和故障注入。
 
-```text
-app/src/main/arxiv/          引用解析、版本解析、获取、快照和 LaTeXML 转换
-app/src/main/project/        首次导入、候选与 current 提交的组合入口
-app/src/shared/contracts.ts  来源元数据、诊断和 PDF 回退交接的共享类型
-app/src/renderer/            导入进度、警告、恢复和显式操作入口
-app/tests/fixtures/arxiv/    版本、公式、表格、图片、附录与恶意 HTML fixtures
-app/tests/                   转换契约、故障注入和真实 Electron 回归
-```
-
-上述目录是目标模块边界，不要求机械新增同名文件。`arxiv-import` 可以调用 `document-core` 的候选命令，但不能自行合并文档、改写 current 或导入 `pdf-import` 的内部实现。
+`arxiv-import` 可以调用 `document-core` 的候选命令，但不能自行合并文档、改写 current 或导入 `pdf-import` 的内部实现。
 
 ### arXiv 来源快照契约
 
@@ -392,7 +370,7 @@ export interface ImportDiagnostic {
 
 ## Open Questions
 
-本模块没有阻塞批准的产品开放问题。以下事项由对应规格继续定义：
+以下事项由对应模块定义。
 
 - PDF 获取、云端解析、费用确认和 PDF 来源快照：`pdf-import`。
 - 来源 warning、恢复动作和冲突解决的视觉呈现：`reader` 及工作区相关规格。

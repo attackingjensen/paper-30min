@@ -50,34 +50,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron 回归应按用例标题运行：
-
-```powershell
-npx playwright test -g 'project-core'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'project-core'`。
 
 CI 证据以对应提交的 `Electron CI` 实际结果为准；Linux 构建不能替代 Windows 桌面行为验收，本模块不要求真实 arXiv、百度或模型服务。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/main/              Node 工程命令、持久化和提交实现
-app/src/shared/contracts.ts 工程与 IPC 共享类型
-app/src/renderer/          创建、恢复和文件树入口；不包含持久化权威
-app/tests/                 真实 Electron 高层回归与受控服务 fixtures
-docs/spec/                 已批准能力地图和模块规格
-```
+主进程负责工程命令、持久化与提交，通过共享 IPC 契约向界面提供创建、恢复和文件树操作。界面不直接持久化工程。用受控服务验证真实 Electron 行为。
 
 现有 `project-service.ts`、`contracts.ts` 和 `desktop.spec.ts` 是改造输入，不要求保留其中的 PDF 必需、`materials`、`map` 或旧导入假设。
 
@@ -180,6 +159,7 @@ export interface ProjectManifest {
 4. 候选内容、revision 元数据和来源快照必须在 current 指针之前完整提交；指针是最后一步。
 5. 同一工程进程内的受管写入串行执行；跨进程和外部修改仍须依靠内容摘要与基线复核，不能仅依赖内存队列。
 6. current 切换失败时，旧 current 仍须可读取。新 current 已生效后的旧 revision 清理失败只能产生可恢复警告，不能回滚或破坏新 current。
+7. 同一工程在不同应用实例间只允许一个写入者。其他实例必须明确提示占用，不得写入。异常退出后，新写入者须确认前一实例已失去写入权并核对磁盘基线。独占写入不能替代外部修改检测。见 [ADR-0010](../adr/0010-v2-application-architecture.md)。
 
 ### 5. 普通文件与外部修改
 
@@ -286,6 +266,7 @@ export interface ProjectManifest {
 - [ ] 首次导入的每个中断点都能区分“工程已创建”和“正文已可读”，并保留可恢复现场。
 - [ ] 来源快照不可变，current 始终指向一个完整 revision；故障注入下不会出现半提交正文。
 - [ ] 本地修正、来源更新和并发候选均执行基线检查，不静默覆盖用户修改。
+- [ ] 两个独立进程同时争用同一工程时，只有一个取得写入权。持有者异常退出后，另一实例能重新核对基线并安全接管。
 - [ ] 普通参考文件无需登记即可存在于工程文件树，且不会获得主论文身份。
 - [ ] 工程整体搬迁后身份、current、来源和 Pi 会话仍按新根目录工作。
 - [ ] 外部修改、非法路径和符号链接不会被静默接受或跟随。

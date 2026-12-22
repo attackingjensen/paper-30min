@@ -44,36 +44,13 @@
 
 ## Commands
 
-在仓库的 `app/` 目录执行：
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-针对本模块的真实 Electron 与文件系统回归：
-
-```powershell
-npx playwright test -g 'document-core'
-```
+按[客户端说明](../../app/README.md)准备环境。在 `app/` 运行专项回归 `npx playwright test -g 'document-core'`。
 
 默认测试使用本地结构化 fixtures 和受控来源，不访问真实 arXiv、百度或模型服务。CI 证据以对应提交的 `Electron CI` 实际结果为准。
 
 ## Project Structure
 
-### 仓库代码边界
-
-```text
-app/src/shared/document/     文档类型、锚点类型、运行时 schema 与只读投影
-app/src/main/document/       规范化、修正、对齐、合并和 revision 命令
-app/src/renderer/            只读文档与冲突数据展示，不拥有正文权威
-app/tests/                   document-core 契约、合并和 Electron 回归
-app/tests/fixtures/          公式、表格、图片、重复文本与多语言 fixtures
-```
-
-上述目录是目标模块边界，不要求把现有实现机械搬入同名文件。共享类型不得导入 Node 或 React 模块。
+共享层定义文档、锚点、运行时校验与只读投影，不得导入 Node 或 React。主进程负责规范化、修正、对齐、合并和版本发布。界面只显示文档与冲突。用公式、表格、图片、重复文本和多语言样本验证契约、合并和 Electron 交互。
 
 ### revision 内容契约
 

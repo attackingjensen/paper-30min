@@ -51,7 +51,7 @@
     "lucide-react": "1.55.0",
     "markdown-it": "15.0.3",
     "mdast-util-from-markdown": "2.1.0",
-    "parse5": "^7.3.0",
+    "parse5": "8.1.1",
     "pngjs": "7.0.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -85,6 +85,6 @@
     "oxlint": "1.94.0",
     "tsrs": "7.1.0-beta.tsrs4",
     "typescript": "7.0.2",
-    "vite": "8.3.4"
+    "vite": "8.4.5"
   }
 }
