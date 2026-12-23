@@ -17,6 +17,7 @@ import type {
   ProjectRevisionRecord,
 } from "../src/shared/contracts";
 import type { PdfParseTaskRecord } from "../src/shared/parsing";
+import { withProjectWriteLock } from "../src/main/project-writer";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { projectSentenceText } from "../src/shared/document/anchor";
 import type { VerificationRecord } from "../src/shared/verification";
@@ -1234,4 +1235,34 @@ test("pdf-import 真实 Electron 用户核验：未确认拒绝，显式确认�
   });
   expect(records).toHaveLength(1);
   expect(records[0].verificationId).toBe(record.verificationId);
+});
+
+test("pdf-import R3 close 等待确认时关闭工程，迟到同意不上传，重开仍可恢复", async () => {
+  await captureConfirmations();
+  const root = await createFromHome();
+  const [{ operationId, confirmationId }] = await readCapturedConfirmations();
+  const status = () => invoke<{ phase: string }>({ type: "coreTaskStatus", operationId });
+  expect(await status()).toMatchObject({ phase: "confirming" });
+  const claim = () => withProjectWriteLock(root, async () => true, "operation");
+  await expect(claim()).rejects.toThrow(/占用/);
+  const started = performance.now();
+  await invoke({ type: "closeProject", root });
+  const elapsedMs = performance.now() - started;
+  const phase = (await status()).phase;
+  const pending = Number(
+    ["preparing", "confirming", "running", "committing", "cancelling", "recovering"].includes(phase),
+  );
+  await expect(claim()).resolves.toBe(true);
+  const postsAtClose = counts.posts;
+  const reopened = await invoke({ type: "open", root });
+  expect(reopened).toMatchObject({ session: { state: "recovery" }, pdfSourceSnapshotId: expect.any(String) });
+  await replyConfirmation(operationId, confirmationId, true);
+  const parsed = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  console.log(
+    "R3_CLOSE",
+    JSON.stringify({ scenario: "pdf", elapsedMs, pending, reopenPosts: counts.posts - postsAtClose, phase }),
+  );
+  expect(phase).toBe("cancelled");
+  expect(parsed).toEqual([]);
+  expect(counts.posts).toBe(0);
 });
