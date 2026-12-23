@@ -535,6 +535,11 @@ export interface Project {
   missing: string[];
   reading: ReadingState;
 }
+export interface OpenedProject extends Project {
+  session: { id: string; state: "ready" | "recovery" };
+  core: ProjectCoreSnapshot | null;
+  recentWarning?: string;
+}
 export interface DocumentTab {
   key: string;
   title: string;
@@ -594,6 +599,7 @@ export type Command =
   | { type: "create"; input: CreateInput }
   | { type: "cancelCreate"; operationId: string }
   | { type: "open"; root: string }
+  | { type: "closeProject"; root: string }
   | { type: "refresh"; root: string }
   | { type: "move"; root: string; path: string; destination: string }
   | { type: "read"; root: string; path: string }

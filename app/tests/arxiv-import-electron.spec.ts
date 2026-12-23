@@ -209,6 +209,25 @@ test("arxiv-import renderer 通过 URL 创建无 PDF 工程并渲染正文", asy
   expect(preferences.recent[0].root).toBe(await fs.realpath(root));
 });
 
+test("arxiv-import renderer 最近工程登记失败仍可恢复导入、阅读和写入", async () => {
+  routes.delete(HTML_PATH);
+  const name = "登记失败恢复";
+  const dialog = await openArxivCreation(ID, name);
+  await fs.mkdir(path.join(sandbox, "profile", "preferences.json"));
+  await dialog.getByRole("button", { name: "创建工程", exact: true }).click();
+  await expect(dialog.getByText(/最近工程登记未更新/)).toBeVisible();
+  routes.set(HTML_PATH, { bytes: Buffer.from(latexmlDocument()), mime: "text/html" });
+  await dialog.getByRole("button", { name: "恢复导入", exact: true }).click();
+  await expect(page.locator(".notice")).toContainText("最近工程登记未更新");
+  await expect(page.getByText("Energy equals mass", { exact: false }).first()).toBeVisible();
+  const root = path.join(sandbox, name);
+  const note = await page.evaluate(
+    (root) => window.desktop.invoke<string>({ type: "createNote", root, name: "恢复笔记" }),
+    root,
+  );
+  expect((await fs.stat(path.join(root, note))).isFile()).toBe(true);
+});
+
 test("arxiv-import renderer 失败后重启仍可打开恢复界面并保持工程身份", async () => {
   routes.delete(HTML_PATH);
   const name = "界面失败恢复";

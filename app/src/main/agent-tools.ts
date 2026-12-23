@@ -9,7 +9,7 @@ import {
   generateUnifiedPatch,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { ProjectService, type AgentFile } from "./project-service.js";
+import { ProjectService, type AgentFile, type AgentProject } from "./project-service.js";
 
 export function redact(value: string, secrets: string[]) {
   for (const secret of secrets.filter(Boolean)) value = value.split(secret).join("[已隐藏凭据]");
@@ -51,11 +51,12 @@ public static class Paper30MinJob {
 `;
 
 export function createProjectTools(
-  root: string,
+  project: AgentProject,
   service: ProjectService,
   active: () => boolean,
   secrets: string[],
 ): ToolDefinition[] {
+  const { root, sessionId } = project;
   const baselines = new Map<string, AgentFile>();
   const key = (file: string) => path.resolve(file).toLowerCase();
   const check = (signal?: AbortSignal) => {
@@ -64,7 +65,7 @@ export function createProjectTools(
   };
   const read = async (file: string) => {
     check();
-    const value = await service.readAgentFile(root, file);
+    const value = await service.readAgentFile(root, file, sessionId);
     check();
     try {
       new TextDecoder("utf8", { fatal: true }).decode(value.bytes);
@@ -77,7 +78,7 @@ export function createProjectTools(
   const write = async (file: string, content: string, signal: AbortSignal) => {
     check(signal);
     const baseline = baselines.get(key(file));
-    const saved = await service.writeAgentFile(root, file, content, baseline?.version ?? null, signal);
+    const saved = await service.writeAgentFile(root, file, content, baseline?.version ?? null, signal, sessionId);
     if (!saved.saved) {
       const error = new Error("文件基线已改变，必须先 read 重读；本次内容未覆盖磁盘。");
       Object.assign(error, {
@@ -172,6 +173,7 @@ export function createProjectTools(
     exposeSessionEnvironment: false,
     operations: {
       exec: async (command, cwd, options) => {
+        await service.agentProject(root, sessionId);
         check(options.signal);
         if (process.platform !== "win32") throw new Error("Shell 当前仅支持 Windows。");
         const env = Object.fromEntries(
