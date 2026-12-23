@@ -49,7 +49,7 @@ test("停止只影响同工程指定任务，已发布的提交优先于迟到�
     await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
     return { status: "finished" };
   });
-  await tasks.stopTranslation(translation.root, "zh");
+  await tasks.stopProject(translation.root, "zh");
   await other;
   expect(tasks.status("first")?.phase).toBe("cancelled");
   expect(tasks.status("publish")?.phase).toBe("committing");

@@ -127,3 +127,38 @@ test("project-session 关闭等待已受理的受管写入结束，服务退出�
   await Promise.all([service.close(), service.close()]);
   await expect(open(root)).rejects.toThrow(/关闭/);
 });
+
+test("关闭期间拒绝新写入，等已经受理的提交落定再释放，另一工程可写", async () => {
+  const { root } = await createProject({ parent: sandbox, name: "提交中" });
+  const other = await createProject({ parent: sandbox, name: "另一工程" });
+  await open(root);
+  await open(other.root);
+  const started = Promise.withResolvers<void>();
+  const commit = Promise.withResolvers<void>();
+  const writing = service.runCore(
+    { type: "coreCommit", root, baseRevision: null, sourceSnapshotId: randomUUID(), files: {} },
+    async () => {
+      started.resolve();
+      await commit.promise;
+      return "published";
+    },
+  );
+  await started.promise;
+  let closed = false;
+  const closing = service
+    .drainProject(root, () => Promise.resolve())
+    .then(() => {
+      closed = true;
+    });
+  try {
+    await expect(note(root)).rejects.toThrow(/关闭/);
+    await expect(service.admitCore({ type: "coreTranslationStart", root, language: "zh" })).rejects.toThrow(/关闭/);
+    await expect(note(other.root)).resolves.toBe("notes/新笔记.md");
+    expect(closed).toBe(false);
+  } finally {
+    commit.resolve();
+  }
+  await expect(writing).resolves.toBe("published");
+  await closing;
+  await expect(open(root)).resolves.toMatchObject({ root });
+});

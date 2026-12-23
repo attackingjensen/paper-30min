@@ -110,7 +110,7 @@ export function settleTranslationTasks() {
 }
 
 export function stopTranslationTasks(root: string, language: TranslationLanguage) {
-  return tasks.stopTranslation(root, language);
+  return tasks.stopProject(root, language);
 }
 
 export async function runProjectTranslation(

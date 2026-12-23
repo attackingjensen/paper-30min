@@ -10,6 +10,7 @@ import type {
   TaskCommand,
   PdfUploadConfirmationReply,
 } from "../shared/contracts.js";
+import { defaultAgentSettings } from "../shared/contracts.js";
 import type { BaiduUploadConfirmationRequest } from "../shared/parsing.js";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, type Dispatcher } from "undici";
 import { randomUUID } from "node:crypto";
@@ -21,14 +22,19 @@ const port = process.parentPort!;
 type Settings = { model: ModelConfig } | { pdf: PdfImportMachineConfig } | { error: string };
 const settingsRequests = new Map<number, (settings: Settings) => void>();
 
-async function settingsFor(id: number, taskConfig: "translation" | "pdf") {
+async function settingsFor(id: number, taskConfig: "model" | "pdf") {
   const { promise, resolve } = Promise.withResolvers<Settings>();
   settingsRequests.set(id, resolve);
   port.postMessage({ id, taskConfig });
-  const settings = await promise;
-  settingsRequests.delete(id);
+  const settings = await promise.finally(() => settingsRequests.delete(id));
   if ("error" in settings) throw new Error(settings.error);
   return settings;
+}
+
+async function modelFor(id: number) {
+  const settings = await settingsFor(id, "model");
+  if (!("model" in settings)) throw new Error("缺少模型配置。");
+  return settings.model;
 }
 
 /** 上传确认往返：confirmationId → resolver；应答须同时匹配 operationId 与 confirmationId，
@@ -70,18 +76,18 @@ function pdfDispatcher(config: PdfImportMachineConfig): Dispatcher {
 
 async function executeTask(id: number, command: TaskCommand, task: TaskContext) {
   const { signal, phase } = task;
+  if ("root" in command) task.bindRoot(command.root);
   switch (command.type) {
     case "coreTranslationStart":
     case "coreTranslationFillGaps":
     case "coreTranslationUpdateStale":
     case "coreTranslationRetranslate": {
-      const settings = await settingsFor(id, "translation");
-      if (!("model" in settings)) throw new Error("缺少翻译配置。");
+      const config = await modelFor(id);
       return dispatchCoreCommand(
         command,
         undefined,
         {
-          config: settings.model,
+          config,
           onCommitted: () =>
             port.postMessage({ translationCommitted: { root: command.root, language: command.language } }),
         },
@@ -154,7 +160,7 @@ port.on(
   }: {
     data: {
       id: number;
-      command?: Command | { type: "agent"; command: AgentCommand; config: ModelConfig };
+      command?: Command | { type: "agent"; command: AgentCommand };
       settings?: Settings;
       shutdown?: boolean;
       pdfUploadConfirmReply?: PdfUploadConfirmationReply;
@@ -182,8 +188,7 @@ port.on(
         // 先以拒绝解决全部未决确认并中止全部操作，等待落定后再关服务，
         // 保证退出时任务现场完整、无新增 POST。
         for (const entry of Array.from(pdfConfirmations.values())) entry.resolve(false);
-        await tasks.shutdown();
-        await agent.close();
+        await Promise.all([tasks.shutdown(), agent.close()]);
         await service.close();
         // 落定应答发出后主动退出：主进程等 exit 事件再 app.exit，
         // 不再依赖恒等 2s 强杀收尾中的进程。
@@ -198,7 +203,14 @@ port.on(
           command.command.type === "selectModel"
         )
           throw new Error("无效的模型命令。");
-        value = await agent.dispatch(command.command, command.config);
+        value = await agent.dispatch(
+          command.command,
+          command.command.type === "send"
+            ? () => modelFor(data.id)
+            : { ...defaultAgentSettings, keys: {}, unreadableKeys: [] },
+        );
+      } else if (command?.type === "closeProject") {
+        value = await service.drainProject(command.root, (root) => tasks.stopProject(root));
       } else if (command?.type === "move") {
         value = await agent.withFileMove(command.root, () => service.dispatch(command));
       } else if (command && isCoreCommand(command)) {

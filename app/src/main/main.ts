@@ -11,8 +11,7 @@ import type {
   Project,
   ProjectAsset,
 } from "../shared/contracts.js";
-import { defaultAgentSettings } from "../shared/contracts.js";
-import { AgentSettingsStore, type ModelConfig } from "./agent-settings.js";
+import { AgentSettingsStore } from "./agent-settings.js";
 import { ParsingSettingsStore } from "./parsing-settings.js";
 import type { ParsingCommand } from "../shared/parsing.js";
 import { withArxivFixtureEndpoint } from "./arxiv/fixture-command.js";
@@ -33,9 +32,7 @@ let worker: Electron.UtilityProcess;
 let workerExited = false;
 let nextId = 0;
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-function request(
-  command: Command | { type: "agent"; command: AgentCommand; config: ModelConfig } | null,
-): Promise<unknown> {
+function request(command: Command | { type: "agent"; command: AgentCommand } | null): Promise<unknown> {
   return new Promise((resolve, reject) => {
     if (workerExited || !worker?.pid) {
       reject(new Error("工程进程不可用，请重启应用。"));
@@ -116,7 +113,7 @@ async function start() {
     if (message.taskConfig) {
       const { id, taskConfig } = message;
       try {
-        if (taskConfig === "translation") {
+        if (taskConfig === "model") {
           await settingsWrite;
           const model = await agentSettings.read();
           if (!workerExited) worker.postMessage({ id, settings: { model } });
@@ -189,7 +186,9 @@ async function start() {
     pending.clear();
   });
 
+  let shuttingDown = false;
   const trusted = (event: Electron.IpcMainInvokeEvent) => {
+    if (shuttingDown) throw new Error("应用正在退出。");
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame)
       throw new Error("无效的窗口请求。");
   };
@@ -289,16 +288,11 @@ async function start() {
       settingsWrite = result.catch(() => undefined);
       return result;
     }
-    if (command.type === "settings" || command.type === "send") await settingsWrite;
-    if (command.type === "settings") return agentSettings.publicSettings();
-    return request({
-      type: "agent",
-      command,
-      config:
-        command.type === "send"
-          ? await agentSettings.read()
-          : { ...defaultAgentSettings, keys: {}, unreadableKeys: [] },
-    });
+    if (command.type === "settings") {
+      await settingsWrite;
+      return agentSettings.publicSettings();
+    }
+    return request({ type: "agent", command });
   });
   ipcMain.handle("project:choose", async (event, kind: string) => {
     trusted(event);
@@ -395,10 +389,9 @@ async function start() {
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
-  let shuttingDown = false;
   app.on("will-quit", (event) => {
-    if (shuttingDown) return;
     event.preventDefault();
+    if (shuttingDown) return;
     shuttingDown = true;
     // shutdown 请求落定（worker 回 id 应答）后仍等 worker 真实退出：
     // 应答先于进程结束，立即 app.exit 会抽掉正在收尾的进程。2s 是兜底强杀。
@@ -410,14 +403,11 @@ async function start() {
       if (workerExited) resolve();
       else worker.once("exit", () => resolve());
     });
-    void request(null)
-      .catch((error) => console.error(error))
-      .then(() => exited)
-      .finally(() => {
-        clearTimeout(deadline);
-        if (!workerExited) worker.kill();
-        app.exit(0);
-      });
+    void Promise.allSettled([request(null), settingsWrite, parsingSettingsWrite, exited]).finally(() => {
+      clearTimeout(deadline);
+      if (!workerExited) worker.kill();
+      app.exit(0);
+    });
   });
 }
 

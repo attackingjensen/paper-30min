@@ -523,9 +523,14 @@ test("pdf-import 真实 Electron 显式确认上传，全文发布后断网重�
 test("pdf-import 确认中按操作身份停止，迟到同意也不上传", async () => {
   const root = await createCoreProject("停止确认");
   const snapshot = await snapshotPdf(root);
-  const { run, operationId } = startImport(root, snapshot.sourceSnapshotId);
+  const alias = path.join(path.dirname(root), "确认别名");
+  await fs.symlink(root, alias, process.platform === "win32" ? "junction" : "dir");
+  const { run, operationId } = startImport(alias, snapshot.sourceSnapshotId);
   await expect(confirmDialog()).toBeVisible();
   const status = () => invoke({ type: "coreTaskStatus", operationId });
+  expect(await invoke({ type: "coreTasks", root: alias })).toMatchObject([{ operationId, root, phase: "confirming" }]);
+  await fs.unlink(alias);
+  expect(await invoke({ type: "coreTasks", root })).toMatchObject([{ operationId, phase: "confirming" }]);
   expect(await status()).toMatchObject({ operationId, phase: "confirming" });
   await expect(
     invoke({ type: "corePdfImport", root, operationId, sourceSnapshotId: snapshot.sourceSnapshotId }),

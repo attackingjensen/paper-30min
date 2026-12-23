@@ -202,6 +202,8 @@ export class ProjectService {
   private queue: Promise<unknown> = Promise.resolve();
   private sessions = new Map<string, Session | "opening" | "closing" | "closed">();
   private closed = false;
+  private coreWork = new Map<Promise<void>, string | undefined>();
+  private draining = new Map<string, Promise<void>>();
 
   constructor(private configFile: string) {}
 
@@ -213,6 +215,7 @@ export class ProjectService {
     this.closed = true;
     this.cancelCreations();
     await this.queue;
+    await Promise.all([...this.coreWork.keys(), ...this.draining.values()]);
     await Promise.all(Array.from(this.sessions.keys(), releaseProjectWriter));
     this.sessions.clear();
   }
@@ -262,10 +265,14 @@ export class ProjectService {
 
   async runCore<T extends CoreCommand, R>(command: T, operation: (admitted: T) => Promise<R>): Promise<R> {
     const admitted = await this.admitCore(command);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.coreWork.set(promise, "root" in admitted ? admitted.root : undefined);
     try {
       if (this.closed) throw new Error("工程服务已关闭。");
       return await operation(admitted);
     } finally {
+      this.coreWork.delete(promise);
+      resolve();
       // 已受理的任务可能在工程关闭后写入恢复记录。若已重新打开，写入权归新会话保留。
       if ("root" in admitted) {
         if (this.closed) await releaseProjectWriter(admitted.root);
@@ -309,6 +316,23 @@ export class ProjectService {
       opened.recentWarning = "最近工程登记未更新：" + (error as Error).message;
     }
     return opened;
+  }
+
+  async drainProject(directory: string, stop: (root: string) => Promise<void>) {
+    // 只在工程队列里切换状态。任务落定本身可能还要经过同一队列。
+    const { done } = await this.serialize(async () => {
+      const root = this.sessions.has(directory) ? directory : await canonicalRoot(directory);
+      const current = this.draining.get(root);
+      if (current) return { done: current };
+      this.sessions.set(root, "closing");
+      const pending = [...this.coreWork].filter(([, target]) => target === root).map(([done]) => done);
+      const done = Promise.all([stop(root), ...pending])
+        .then(() => this.closeProject(root))
+        .finally(() => this.draining.delete(root));
+      this.draining.set(root, done);
+      return { done };
+    });
+    await done;
   }
 
   private async closeProject(root: string) {
@@ -667,7 +691,10 @@ export class ProjectService {
     }
     if (command.type === "closeProject") return this.closeProject(command.root);
     const root = await canonicalRoot(command.root);
-    if (command.type === "open") return this.open(root);
+    if (command.type === "open") {
+      if (this.draining.has(root)) throw new Error("工程正在关闭，请稍后重新打开。");
+      return this.open(root);
+    }
     if (
       command.type === "saveWorkspace" ||
       command.type === "savePdfPosition" ||

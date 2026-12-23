@@ -1,3 +1,4 @@
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { CoreCommand, TaskCommand, TaskPhase, TaskStatus } from "../shared/contracts.js";
 import { canonicalRoot } from "./project-core.js";
@@ -28,6 +29,7 @@ export function isTask(command: CoreCommand): command is TaskCommand {
 }
 
 export interface TaskContext {
+  bindRoot: (canonical: string) => void;
   signal: AbortSignal;
   phase: (phase: TaskPhase) => void;
 }
@@ -107,7 +109,7 @@ export class TaskRegistry {
       operationId,
       command: command.type,
       phase: "preparing",
-      ...("root" in command ? { root: command.root } : {}),
+      root: "root" in command ? command.root : path.join(command.parent, command.name),
       ...("language" in command ? { language: command.language } : {}),
     };
     const controller = new AbortController();
@@ -118,6 +120,9 @@ export class TaskRegistry {
     try {
       const value = await execute({
         signal,
+        bindRoot: (canonical) => {
+          if (this.active.get(operationId) === entry) status.root = canonical;
+        },
         phase: (phase) => {
           if (!signal.aborted && this.active.get(operationId) === entry) status.phase = phase;
         },
@@ -138,20 +143,26 @@ export class TaskRegistry {
   async cancel(id: string, importsOnly = false) {
     const entry = this.active.get(id);
     if (!entry || (importsOnly && entry.status.language)) return { cancelled: false };
-    await this.stop([entry], true);
+    await this.stop([entry]);
     return { cancelled: entry.status.phase === "cancelled" };
   }
 
-  async stopTranslation(root: string, language: string) {
-    const candidates = [...this.active.values()].filter(({ status }) => status.language === language);
+  async stopProject(root: string, language?: string) {
+    const candidates = [...this.active.values()].filter(
+      ({ status }) => language === undefined || status.language === language,
+    );
     const exact = candidates.filter(({ status }) => status.root === root);
-    const stopping = this.stop(exact, true);
+    const stopping = this.stop(exact);
     const aliases = candidates.filter(({ status }) => status.root !== root);
     if (aliases.length) {
-      const canonical = await canonicalRoot(root);
+      const canonical = await canonicalRoot(root).catch(() => root);
       await Promise.all(
         aliases.map(async (entry) => {
-          if ((await canonicalRoot(entry.status.root!).catch(() => null)) === canonical) await this.stop([entry], true);
+          if (
+            entry.status.root === canonical ||
+            (await canonicalRoot(entry.status.root!).catch(() => null)) === canonical
+          )
+            await this.stop([entry]);
         }),
       );
     }
@@ -159,21 +170,18 @@ export class TaskRegistry {
   }
 
   settleTranslations() {
-    return this.stop(
-      [...this.active.values()].filter((entry) => entry.status.language),
-      false,
-    );
+    return this.stop([...this.active.values()].filter((entry) => entry.status.language));
   }
 
   shutdown() {
-    return this.stop([...this.active.values()], false);
+    return this.stop([...this.active.values()]);
   }
 
-  private async stop(entries: Active[], user: boolean) {
+  private async stop(entries: Active[]) {
     for (const entry of entries) {
       if (this.active.get(entry.status.operationId) !== entry) continue;
       entry.status.phase = "cancelling";
-      entry.controller.abort(user && entry.status.language ? "user-stop" : undefined);
+      entry.controller.abort(entry.status.language ? "user-stop" : undefined);
     }
     await Promise.all(entries.map((entry) => entry.done));
   }

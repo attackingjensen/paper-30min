@@ -1,6 +1,7 @@
 import { publishRevision } from "./revision-publication.js";
 import type { CoreCommand } from "../shared/contracts.js";
 import {
+  canonicalRoot,
   createProject,
   openProject,
   publishSourceSnapshot,
@@ -153,7 +154,7 @@ export async function dispatchCoreCommand(
     return tasks.run(command, (context) => dispatchCoreCommand(command, pdf, translation, context));
   switch (command.type) {
     case "coreTasks":
-      return tasks.list(command.root);
+      return tasks.list(await canonicalRoot(command.root));
     case "coreTaskStatus":
       return tasks.status(command.operationId);
     case "coreTaskCancel":
@@ -299,6 +300,7 @@ export async function dispatchCoreCommand(
       const run =
         command.type === "coreArxivImport"
           ? importArxivPaper({
+              onCreated: task?.bindRoot,
               parent: command.parent,
               name: command.name,
               input: command.input,
