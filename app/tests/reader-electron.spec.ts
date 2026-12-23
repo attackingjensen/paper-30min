@@ -395,9 +395,10 @@ test("project-session 返回首页后拒绝旧工程写入，搬迁重开后在�
   await expect(publishSource(created.root, { "document.html": new TextEncoder().encode("late") })).rejects.toThrow(
     /关闭/,
   );
-  const moved = path.join(sandbox, "搬迁后");
-  await fs.rename(created.root, moved);
-  await openFolder(moved);
+  const destination = path.join(sandbox, "搬迁后");
+  await fs.rename(created.root, destination);
+  const moved = await fs.realpath(destination);
+  await openFolder(destination);
   await expect(readable).toBeVisible();
   const file = await note(moved);
   expect((await fs.stat(path.join(moved, file))).isFile()).toBe(true);
