@@ -1,0 +1,111 @@
+import { expect, test } from "@playwright/test";
+import * as fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
+import { createProject, withProjectWriteLock } from "../src/main/project-core";
+import { ProjectService } from "../src/main/project-service";
+import type { OpenedProject } from "../src/shared/contracts";
+
+let sandbox: string;
+let service: ProjectService;
+
+test.beforeEach(async () => {
+  sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-session-"));
+  service = new ProjectService(path.join(sandbox, "config.json"));
+});
+
+test.afterEach(async () => {
+  await service.close();
+  await fs.rm(sandbox, { recursive: true, force: true });
+});
+
+const open = (root: string) => service.dispatch({ type: "open", root }) as Promise<OpenedProject>;
+const close = (root: string) => service.dispatch({ type: "closeProject", root });
+const note = (root: string) => service.dispatch({ type: "createNote", root, name: "新笔记" });
+
+test("project-session 别名共享会话，重复关闭后界面、Agent 与核心命令都不能写入", async () => {
+  const { root } = await createProject({ parent: sandbox, name: "工程" });
+  const alias = path.join(sandbox, "别名");
+  await fs.symlink(root, alias, process.platform === "win32" ? "junction" : "dir");
+  const [first, second] = await Promise.all([open(root), open(alias)]);
+  expect(second.root).toBe(first.root);
+  expect(second.session.id).toBe(first.session.id);
+  expect(first.session.state).toBe("recovery");
+  expect(first.core?.importRecord?.projectId).toBe(first.manifest.id);
+  const publish = {
+    type: "corePublishSource",
+    root: alias,
+    files: {},
+  } as const;
+  expect((await service.admitCore(publish)).root).toBe(first.root);
+  await Promise.all([close(alias), close(root)]);
+  await service.admitCore({ type: "coreOpen", root });
+  await expect(service.admitCore(publish)).rejects.toThrow(/关闭/);
+  await expect(note(root)).rejects.toThrow(/关闭/);
+  const file = path.join(alias, "notes", "agent.md");
+  await expect(service.writeAgentFile(alias, file, "late", null, new AbortController().signal)).rejects.toThrow(/关闭/);
+  await expect(fs.stat(path.join(root, "notes"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  expect((await open(alias)).session.id).not.toBe(first.session.id);
+  await expect(note(root)).resolves.toBe("notes/新笔记.md");
+  await expect(service.writeAgentFile(alias, file, "ok", null, new AbortController().signal)).resolves.toMatchObject({
+    saved: true,
+  });
+});
+
+test("project-session 打开期间读取失败不会留下可写会话，修复后可重试", async () => {
+  const { root, manifest } = await createProject({ parent: sandbox, name: "工程" });
+  const file = path.join(root, "paper30min.json");
+  await fs.writeFile(file, JSON.stringify({ ...manifest, id: "invalid" }));
+  await expect(open(root)).rejects.toThrow(/身份/);
+  await fs.writeFile(file, JSON.stringify(manifest));
+  const reading = path.join(root, ".paper30min-reading.json");
+  await fs.writeFile(reading, "{}");
+  await expect(open(root)).rejects.toThrow(/阅读位置/);
+  await expect(note(root)).rejects.toThrow(/关闭/);
+  await fs.unlink(reading);
+  await open(root);
+  await expect(note(root)).resolves.toBe("notes/新笔记.md");
+});
+
+test("project-session 同一目录换工程时拒绝旧会话，显式打开损坏的 current 保留恢复现场", async () => {
+  const { root, manifest } = await createProject({
+    parent: sandbox,
+    name: "工程",
+  });
+  const before = await open(root);
+  const file = path.join(root, "paper30min.json");
+  const replacement = JSON.stringify({
+    ...manifest,
+    id: randomUUID(),
+    paper: { ...manifest.paper, currentRevision: randomUUID() },
+  });
+  await fs.writeFile(file, replacement);
+  await expect(note(root)).rejects.toThrow(/身份/);
+  const after = await open(root);
+  expect(after.session.id).not.toBe(before.session.id);
+  expect(after.session.state).toBe("recovery");
+  expect(after.core).toBeNull();
+  expect(await fs.readFile(file, "utf8")).toBe(replacement);
+});
+
+test("project-session 关闭等待已受理的受管写入结束，服务退出后不再接受请求", async () => {
+  const { root } = await createProject({ parent: sandbox, name: "工程" });
+  const project = await open(root);
+  const release = Promise.withResolvers<void>();
+  const writing = withProjectWriteLock(project.root, () => release.promise);
+  const closing = close(project.root);
+  try {
+    expect(await Promise.race([closing.then(() => "closed"), setImmediate("writing")])).toBe("writing");
+  } finally {
+    release.resolve();
+  }
+  await writing;
+  await closing;
+  await expect(note(root)).rejects.toThrow(/关闭/);
+  await Promise.all([service.close(), service.close()]);
+  await expect(open(root)).rejects.toThrow(/关闭/);
+});

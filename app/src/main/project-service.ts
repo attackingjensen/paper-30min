@@ -6,7 +6,14 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { renameManaged } from "./managed-rename.js";
 import { listProjectFiles, manifestName } from "./project-files.js";
-import { readRevisionAsset } from "./project-core.js";
+import {
+  canonicalRoot,
+  drainProjectWrites,
+  openProject,
+  parseProjectIdentity,
+  readManagedJson,
+  readRevisionAsset,
+} from "./project-core.js";
 import { readUpdateCandidateAsset } from "./document/candidate-store.js";
 import type {
   Command,
@@ -14,6 +21,7 @@ import type {
   CreateInput,
   DocumentRecord,
   Manifest,
+  OpenedProject,
   Preferences,
   Project,
   ReadingState,
@@ -160,22 +168,12 @@ async function checkPdf(file: string | FileHandle) {
 
 function parseManifest(value: unknown): Manifest {
   if (value && typeof value === "object" && "formatVersion" in value && value.formatVersion === 2) {
-    // 工作台只需要工程身份与名称；current 损坏不阻止打开工程，
-    // 由 Full 阅读器呈现恢复状态。身份字段损坏仍按清单错误拒绝。
-    const m = value as { id?: unknown; name?: unknown; paper?: { id?: unknown } };
-    if (
-      typeof m.id !== "string" ||
-      !m.id ||
-      typeof m.name !== "string" ||
-      typeof m.paper?.id !== "string" ||
-      !m.paper.id
-    )
-      throw new Error("工程清单格式不支持或已损坏。");
+    const { id, name, paperId } = parseProjectIdentity(value);
     return {
       formatVersion: 1,
-      id: m.id,
-      name: m.name,
-      paper: { id: m.paper.id, path: "", sha256: "0".repeat(64) },
+      id,
+      name,
+      paper: { id: paperId, path: "", sha256: "0".repeat(64) },
     };
   }
   const m = value as Manifest;
@@ -196,15 +194,73 @@ function ensureAvailablePath(manifest: Manifest, relative: string, ownId?: strin
   }
 }
 
+type Session = OpenedProject["session"] & { projectId: string };
+
 export class ProjectService {
   private creation = new Map<string, AbortController>();
   private queue: Promise<unknown> = Promise.resolve();
+  private sessions = new Map<string, Session | "opening" | "closing" | "closed">();
+  private closed = false;
 
   constructor(private configFile: string) {}
 
   async close() {
+    this.closed = true;
     for (const controller of this.creation.values()) controller.abort();
     await this.queue;
+    this.sessions.clear();
+  }
+
+  private async activeManifest(root: string) {
+    const session = this.sessions.get(root);
+    if (typeof session === "string") throw new Error("工程已关闭，请重新打开。");
+    const manifest = await this.manifest(root);
+    if (session && session.projectId !== manifest.id) throw new Error("工程身份已改变，请重新打开。");
+    return manifest;
+  }
+
+  admitCore<T extends CoreCommand>(command: T): Promise<T> {
+    return this.serialize(async () => {
+      if (!("root" in command)) return command;
+      const root = await canonicalRoot(command.root);
+      if (
+        command.type !== "coreOpen" &&
+        command.type !== "coreTranslationStop" &&
+        command.type !== "corePdfStop" &&
+        this.sessions.has(root)
+      )
+        await this.activeManifest(root);
+      return { ...command, root };
+    });
+  }
+
+  private async open(root: string): Promise<OpenedProject> {
+    const previous = this.sessions.get(root);
+    this.sessions.set(root, "opening");
+    try {
+      const manifest = await this.manifest(root);
+      const project = await this.snapshot(root, manifest);
+      const core = manifest.paper.path === "" ? await openProject(root).catch(() => null) : null;
+      if (core && core.manifest.id !== manifest.id) throw new Error("工程身份已改变，请重新打开。");
+      const session: OpenedProject["session"] = {
+        id: typeof previous === "object" && previous.projectId === manifest.id ? previous.id : randomUUID(),
+        state: manifest.paper.path === "" && !core?.currentRevision ? "recovery" : "ready",
+      };
+      await this.remember(project);
+      this.sessions.set(root, { ...session, projectId: manifest.id });
+      return { ...project, session, core };
+    } catch (error) {
+      this.sessions.set(root, "closed");
+      throw error;
+    }
+  }
+
+  private async closeProject(root: string) {
+    if (!this.sessions.has(root)) root = await canonicalRoot(root);
+    if (this.sessions.get(root) === "closed") return;
+    this.sessions.set(root, "closing");
+    await drainProjectWrites(root);
+    this.sessions.set(root, "closed");
   }
 
   dispatch(command: Exclude<Command, CoreCommand>, signal?: AbortSignal): Promise<unknown> {
@@ -225,6 +281,7 @@ export class ProjectService {
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error("工程服务已关闭。"));
     const result = this.queue.then(operation);
     this.queue = result.catch(() => undefined);
     return result;
@@ -237,11 +294,10 @@ export class ProjectService {
     return relative;
   }
 
-  private async writablePath(root: string, relative: string) {
+  private writablePath(manifest: Manifest, relative: string) {
     relativePath(relative);
     if (relative.split("/").some((part) => part.startsWith("."))) throw new Error("不能写入工程内部文件。");
     const lower = relative.toLowerCase();
-    const manifest = await this.manifest(root);
     if (
       (lower.startsWith("text/") && !/\.(md|markdown)$/.test(lower)) ||
       lower.startsWith("sources/") ||
@@ -284,7 +340,8 @@ export class ProjectService {
     return this.serialize(async () => {
       signal.throwIfAborted();
       const relative = this.agentPath(root, absolute);
-      await this.writablePath(root, relative);
+      root = await canonicalRoot(root);
+      this.writablePath(await this.activeManifest(root), relative);
       return this.saveText(root, relative, text, version, signal);
     });
   }
@@ -373,10 +430,15 @@ export class ProjectService {
       };
       signal.throwIfAborted();
       await atomicJson(path.join(root, manifestName), manifest);
-      const project = await this.snapshot(root);
+      const project = await this.snapshot(await canonicalRoot(root), manifest);
       signal.throwIfAborted();
       // Registration is the commit point. Late cancellation cannot undo a committed project.
       await this.remember(project, input.makeDefault ? input.parent : undefined);
+      this.sessions.set(project.root, {
+        id: randomUUID(),
+        projectId: manifest.id,
+        state: "ready",
+      });
       return project;
     } catch (error) {
       await fs.rm(root, { recursive: true, force: true });
@@ -386,10 +448,7 @@ export class ProjectService {
   }
 
   private async manifest(root: string) {
-    if (!path.isAbsolute(root)) throw new Error("需要完整工程路径。");
-    const file = path.join(root, manifestName);
-    if ((await fs.lstat(file)).isSymbolicLink()) throw new Error("工程清单不能是符号链接。");
-    return parseManifest(JSON.parse(await fs.readFile(file, "utf8")));
+    return parseManifest((await readManagedJson(root, manifestName, "工程清单")).value);
   }
 
   private async resolve(root: string, relative: string) {
@@ -404,9 +463,7 @@ export class ProjectService {
     return cursor;
   }
 
-  private async snapshot(root: string): Promise<Project> {
-    root = await fs.realpath(root);
-    const manifest = await this.manifest(root);
+  private async snapshot(root: string, manifest: Manifest): Promise<Project> {
     const files = await listProjectFiles(root, "workspace");
     // v2 虚拟论文入口没有文件路径；正文可用性由 coreOpen/current 决定。
     const missing = [manifest.paper]
@@ -447,12 +504,6 @@ export class ProjectService {
     } finally {
       await handle.close();
     }
-  }
-
-  private async saveMarkdown(root: string, relative: string, text: string, version: string): Promise<MarkdownSave> {
-    if (!/\.(md|markdown)$/i.test(relative)) throw new Error("请选择 Markdown 文档。");
-    await this.writablePath(root, relative);
-    return this.saveText(root, relative, text, version);
   }
 
   private async saveText(
@@ -541,8 +592,10 @@ export class ProjectService {
       await this.savePreferences(p);
       return p;
     }
-    const root = await fs.realpath(command.root);
-    const m = await this.manifest(root);
+    if (command.type === "closeProject") return this.closeProject(command.root);
+    const root = await canonicalRoot(command.root);
+    if (command.type === "open") return this.open(root);
+    const m = await this.activeManifest(root);
     if (
       command.type === "saveWorkspace" ||
       command.type === "savePdfPosition" ||
@@ -562,7 +615,11 @@ export class ProjectService {
       return;
     }
     if (command.type === "readMarkdown") return this.markdown(root, command.path);
-    if (command.type === "saveMarkdown") return this.saveMarkdown(root, command.path, command.text, command.version);
+    if (command.type === "saveMarkdown") {
+      if (!/\.(md|markdown)$/i.test(command.path)) throw new Error("请选择 Markdown 文档。");
+      this.writablePath(m, command.path);
+      return this.saveText(root, command.path, command.text, command.version);
+    }
     if (command.type === "createNote") {
       validName(command.name);
       const name = /\.(md|markdown)$/i.test(command.name) ? command.name : command.name + ".md";
@@ -625,12 +682,7 @@ export class ProjectService {
         await handle.close();
       }
     }
-    if (command.type === "open") {
-      const project = await this.snapshot(root);
-      await this.remember(project);
-      return project;
-    }
-    if (command.type === "refresh") return this.snapshot(root);
+    if (command.type === "refresh") return this.snapshot(root, m);
     if (command.type === "resolveFile" || command.type === "read") {
       const file = await this.resolve(root, command.path);
       if (!(await fs.stat(file)).isFile()) throw new Error("请选择文件。");
@@ -643,7 +695,7 @@ export class ProjectService {
       const source = await this.resolve(root, command.path);
       if (!(await fs.stat(source)).isFile()) throw new Error("请选择需要改名或移动的文件。");
       relativePath(command.destination);
-      if (command.path === command.destination) return this.snapshot(root);
+      if (command.path === command.destination) return this.snapshot(root, m);
       // v2 受管正文与来源不可改名移动；revision 身份由 project-core 命令推进。
       if (
         command.path.startsWith("paper/revisions/") ||
@@ -675,6 +727,6 @@ export class ProjectService {
         }
       }
     }
-    return this.snapshot(root);
+    return this.snapshot(root, m);
   }
 }

@@ -148,6 +148,7 @@ async function dispatchPdfCloud(command: PdfImportWorkerCommand): Promise<unknow
   }
 }
 const service = new ProjectService(process.argv[2]);
+let shuttingDown = false;
 const agent = new AgentService(
   (state) => port.postMessage({ agentState: state }),
   service,
@@ -193,9 +194,10 @@ port.on(
       return;
     }
     try {
-      const command = data.command;
+      let command = data.command;
       let value: unknown;
       if (data.shutdown) {
+        shuttingDown = true;
         // 先以拒绝解决全部未决确认并中止全部操作，等待落定后再关服务，
         // 保证退出时任务现场完整、无新增 POST。
         for (const entry of Array.from(pdfConfirmations.values())) entry.resolve(false);
@@ -208,7 +210,12 @@ port.on(
         // 不再依赖恒等 2s 强杀收尾中的进程。
         port.postMessage({ id: data.id, value: null });
         process.exit(0);
-      } else if (command?.type === "agent") {
+      }
+      if (command?.type === "pdfImport" || command?.type === "translationStart")
+        command.command = await service.admitCore(command.command);
+      else if (command && isCoreCommand(command)) command = await service.admitCore(command);
+      if (shuttingDown) throw new Error("工程服务正在关闭。");
+      if (command?.type === "agent") {
         if (
           command.command.type === "settings" ||
           command.command.type === "saveSettings" ||
@@ -223,6 +230,7 @@ port.on(
                 type: "refresh",
                 root: command.command.root,
               })) as { root: string });
+        if (shuttingDown) throw new Error("工程服务正在关闭。");
         value = await agent.dispatch(
           project ? ({ ...command.command, root: project.root } as typeof command.command) : command.command,
           command.config,
@@ -239,11 +247,12 @@ port.on(
         const arxivResult = (await dispatchCoreCommand(command)) as { cancelled: boolean };
         value = { cancelled: arxivResult.cancelled || pdfOperation !== undefined };
       } else if (command?.type === "translationStart") {
-        value = await dispatchCoreCommand(command.command, undefined, {
+        const inner = command.command;
+        value = await dispatchCoreCommand(inner, undefined, {
           config: command.config,
           onCommitted: () =>
             port.postMessage({
-              translationCommitted: { root: command.command.root, language: command.command.language },
+              translationCommitted: { root: inner.root, language: inner.language },
             }),
         });
       } else if (command && isCoreCommand(command)) {

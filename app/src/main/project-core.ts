@@ -114,7 +114,7 @@ function exactKeys(value: Record<string, unknown>, expected: string[]) {
     throw new Error("工程清单包含缺失或不受支持的字段。");
 }
 
-function parseManifest(value: unknown): ProjectManifest {
+export function parseProjectIdentity(value: unknown) {
   const manifest = objectValue(value);
   if (manifest.formatVersion === 1) throw new Error("这是 formatVersion: 1 旧格式工程，需要由旧格式处理流程打开。");
   if (manifest.formatVersion !== 2) throw new Error("工程清单格式不支持或已损坏。");
@@ -123,8 +123,13 @@ function parseManifest(value: unknown): ProjectManifest {
   if (typeof manifest.name !== "string") throw new Error("工程名称无效。");
   validName(manifest.name);
   const paper = objectValue(manifest.paper);
-  exactKeys(paper, ["currentRevision", "id"]);
   if (typeof paper.id !== "string" || !uuid.test(paper.id)) throw new Error("主论文身份无效。");
+  return { id: manifest.id, name: manifest.name, paperId: paper.id, paper };
+}
+
+function parseManifest(value: unknown): ProjectManifest {
+  const { id, name, paperId, paper } = parseProjectIdentity(value);
+  exactKeys(paper, ["currentRevision", "id"]);
   if (
     paper.currentRevision !== null &&
     (typeof paper.currentRevision !== "string" || !uuid.test(paper.currentRevision))
@@ -133,10 +138,10 @@ function parseManifest(value: unknown): ProjectManifest {
   }
   return {
     formatVersion: 2,
-    id: manifest.id,
-    name: manifest.name,
+    id,
+    name,
     paper: {
-      id: paper.id,
+      id: paperId,
       currentRevision: paper.currentRevision,
     },
   };
@@ -587,7 +592,7 @@ async function readManifest(root: string) {
   }
 }
 
-async function canonicalRoot(root: string) {
+export async function canonicalRoot(root: string) {
   if (!path.isAbsolute(root)) throw new Error("需要完整工程路径。");
   try {
     return await fs.realpath(root);
@@ -775,6 +780,10 @@ async function serialized<T>(root: string, operation: () => Promise<T>): Promise
  * 侧车等受管旁路写入必须经此与 current 推进互斥；root 需为规范路径。 */
 export function withProjectWriteLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
   return serialized(root, operation);
+}
+
+export async function drainProjectWrites(root: string) {
+  await writeQueues.get(root);
 }
 
 async function writableParent(parent: string) {
