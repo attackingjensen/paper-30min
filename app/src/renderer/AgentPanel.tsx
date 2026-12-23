@@ -244,12 +244,12 @@ export function AgentPanel({
         <IconButton
           label="新会话"
           disabled={pending}
-          onClick={() => {
+          onClick={async () => {
+            if (!(await command({ type: "create", root }, true))) return;
             setText("");
             setAttachments([]);
             setPreview(undefined);
             setMention(undefined);
-            void command({ type: "create", root }, true);
           }}
         >
           <Plus />

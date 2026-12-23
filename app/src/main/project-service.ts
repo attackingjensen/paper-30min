@@ -4,11 +4,11 @@ import { createReadStream, createWriteStream, constants } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
+import { releaseProjectWriter, retainProjectWriter, withProjectWriteLock } from "./project-writer.js";
 import { renameManaged } from "./managed-rename.js";
 import { listProjectFiles, manifestName } from "./project-files.js";
 import {
   canonicalRoot,
-  drainProjectWrites,
   openProject,
   parseProjectIdentity,
   readManagedJson,
@@ -194,7 +194,17 @@ function ensureAvailablePath(manifest: Manifest, relative: string, ownId?: strin
   }
 }
 
+type WorkspaceCommand = Exclude<
+  Extract<Exclude<Command, CoreCommand>, { root: string }>,
+  { type: "open" | "closeProject" }
+>;
 type Session = OpenedProject["session"] & { projectId: string };
+class EditConflict extends Error {
+  constructor(readonly file: MarkdownFile | null) {
+    super("文件已被修改。");
+  }
+}
+
 export interface AgentProject {
   root: string;
   sessionId: string;
@@ -212,6 +222,7 @@ export class ProjectService {
     this.closed = true;
     for (const controller of this.creation.values()) controller.abort();
     await this.queue;
+    await Promise.all(Array.from(this.sessions.keys(), releaseProjectWriter));
     this.sessions.clear();
   }
 
@@ -236,6 +247,13 @@ export class ProjectService {
     });
   }
 
+  retainAgentWriter({ root, sessionId }: AgentProject) {
+    return this.serialize(async () => {
+      await this.activeManifest(root, sessionId);
+      return retainProjectWriter(root);
+    });
+  }
+
   admitCore<T extends CoreCommand>(command: T): Promise<T> {
     return this.serialize(async () => {
       if (!("root" in command)) return command;
@@ -249,6 +267,23 @@ export class ProjectService {
         await this.activeManifest(root);
       return { ...command, root };
     });
+  }
+
+  async runCore<T extends CoreCommand, R>(command: T, operation: (admitted: T) => Promise<R>): Promise<R> {
+    const admitted = await this.admitCore(command);
+    try {
+      if (this.closed) throw new Error("工程服务已关闭。");
+      return await operation(admitted);
+    } finally {
+      // 已受理的任务可能在工程关闭后写入恢复记录。若已重新打开，写入权归新会话保留。
+      if ("root" in admitted) {
+        if (this.closed) await releaseProjectWriter(admitted.root);
+        else
+          await this.serialize(async () => {
+            if (this.sessions.get(admitted.root) === "closed") await releaseProjectWriter(admitted.root);
+          });
+      }
+    }
   }
 
   private async open(root: string): Promise<OpenedProject> {
@@ -267,7 +302,7 @@ export class ProjectService {
       this.sessions.set(root, { ...session, projectId: manifest.id });
       opened = { ...project, session, core };
     } catch (error) {
-      this.sessions.set(root, "closed");
+      await this.closeProject(root);
       throw error;
     }
     try {
@@ -282,7 +317,7 @@ export class ProjectService {
     if (!this.sessions.has(root)) root = await canonicalRoot(root);
     if (this.sessions.get(root) === "closed") return;
     this.sessions.set(root, "closing");
-    await drainProjectWrites(root);
+    await releaseProjectWriter(root);
     this.sessions.set(root, "closed");
   }
 
@@ -366,8 +401,14 @@ export class ProjectService {
       signal.throwIfAborted();
       const relative = this.agentPath(root, absolute);
       root = await canonicalRoot(root);
-      this.writablePath(await this.activeManifest(root, sessionId), relative);
-      return this.saveText(root, relative, text, version, signal);
+      return this.write(
+        root,
+        async (manifest) => {
+          this.writablePath(manifest, relative);
+          return this.saveText(root, relative, text, version, signal);
+        },
+        sessionId,
+      );
     });
   }
 
@@ -431,7 +472,7 @@ export class ProjectService {
     await this.writableFolder(input.parent);
     await checkPdf(input.source);
     signal.throwIfAborted();
-    const root = path.join(input.parent, input.name);
+    const root = path.join(await fs.realpath(input.parent), input.name);
     // An exclusive mkdir establishes ownership: cleanup can never delete an existing project.
     try {
       await fs.mkdir(root);
@@ -440,36 +481,38 @@ export class ProjectService {
         throw new Error("同名工程文件夹已存在，请修改名称或位置。");
       throw error;
     }
-    try {
-      for (const directory of directories) await fs.mkdir(path.join(root, directory));
-      await fs.mkdir(path.join(root, ".pi", "sessions"), { recursive: true });
-      const paperPath = "text/paper.pdf";
-      const target = path.join(root, paperPath);
-      await pipeline(createReadStream(input.source), createWriteStream(target, { flags: "wx" }), { signal });
-      const sha256 = await digest(target, signal);
-      const manifest: Manifest = {
-        formatVersion: 1,
-        id: randomUUID(),
-        name: input.name,
-        paper: { id: randomUUID(), path: paperPath, sha256 },
-      };
-      signal.throwIfAborted();
-      await atomicJson(path.join(root, manifestName), manifest);
-      const project = await this.snapshot(await canonicalRoot(root), manifest);
-      signal.throwIfAborted();
-      // Registration is the commit point. Late cancellation cannot undo a committed project.
-      await this.remember(project, input.makeDefault ? input.parent : undefined);
-      this.sessions.set(project.root, {
-        id: randomUUID(),
-        projectId: manifest.id,
-        state: "ready",
-      });
-      return project;
-    } catch (error) {
-      await fs.rm(root, { recursive: true, force: true });
-      if (signal.aborted) throw new Error("已取消创建工程。");
-      throw error;
-    }
+    return withProjectWriteLock(root, async () => {
+      try {
+        for (const directory of directories) await fs.mkdir(path.join(root, directory));
+        await fs.mkdir(path.join(root, ".pi", "sessions"), { recursive: true });
+        const paperPath = "text/paper.pdf";
+        const target = path.join(root, paperPath);
+        await pipeline(createReadStream(input.source), createWriteStream(target, { flags: "wx" }), { signal });
+        const sha256 = await digest(target, signal);
+        const manifest: Manifest = {
+          formatVersion: 1,
+          id: randomUUID(),
+          name: input.name,
+          paper: { id: randomUUID(), path: paperPath, sha256 },
+        };
+        signal.throwIfAborted();
+        await atomicJson(path.join(root, manifestName), manifest);
+        const project = await this.snapshot(await canonicalRoot(root), manifest);
+        signal.throwIfAborted();
+        // Registration is the commit point. Late cancellation cannot undo a committed project.
+        await this.remember(project, input.makeDefault ? input.parent : undefined);
+        this.sessions.set(project.root, {
+          id: randomUUID(),
+          projectId: manifest.id,
+          state: "ready",
+        });
+        return project;
+      } catch (error) {
+        await fs.rm(root, { recursive: true, force: true });
+        if (signal.aborted) throw new Error("已取消创建工程。");
+        throw error;
+      }
+    });
   }
 
   private async manifest(root: string) {
@@ -578,13 +621,21 @@ export class ProjectService {
       } finally {
         await handle.close();
       }
-      const latest = await readCurrent();
-      if ((latest?.version ?? null) !== version) return { saved: false, file: latest };
-      // Recheck the path after staging; ordinary external edits are detected before replacement.
-      if (current) await this.resolve(root, relative);
-      signal?.throwIfAborted();
-      if (current) await renameManaged(temporary, file);
-      else {
+      if (current) {
+        try {
+          await renameManaged(temporary, file, {
+            beforeReplace: async () => {
+              const latest = await readCurrent();
+              if (latest?.version !== version) throw new EditConflict(latest);
+              signal?.throwIfAborted();
+            },
+          });
+        } catch (error) {
+          if (error instanceof EditConflict) return { saved: false, file: error.file };
+          throw error;
+        }
+      } else {
+        signal?.throwIfAborted();
         try {
           await fs.link(temporary, file);
         } catch (error) {
@@ -604,6 +655,16 @@ export class ProjectService {
     }
   }
 
+  private async write<T>(root: string, operation: (manifest: Manifest) => Promise<T>, sessionId?: string) {
+    if (typeof this.sessions.get(root) === "string") throw new Error("工程已关闭，请重新打开。");
+    return withProjectWriteLock(root, async () => {
+      const manifest = await this.activeManifest(root, sessionId);
+      if (!this.sessions.has(root))
+        this.sessions.set(root, { id: randomUUID(), projectId: manifest.id, state: "ready" });
+      return operation(manifest);
+    });
+  }
+
   private async execute(
     command: Exclude<Command, CoreCommand | { type: "create" | "cancelCreate" }>,
     signal?: AbortSignal,
@@ -620,7 +681,19 @@ export class ProjectService {
     if (command.type === "closeProject") return this.closeProject(command.root);
     const root = await canonicalRoot(command.root);
     if (command.type === "open") return this.open(root);
-    const m = await this.activeManifest(root);
+    if (
+      command.type === "saveWorkspace" ||
+      command.type === "savePdfPosition" ||
+      command.type === "saveReaderPosition" ||
+      command.type === "saveMarkdown" ||
+      command.type === "createNote" ||
+      command.type === "move"
+    )
+      return this.write(root, (manifest) => this.executeAtRoot(command, root, manifest));
+    return this.executeAtRoot(command, root, await this.activeManifest(root));
+  }
+
+  private async executeAtRoot(command: WorkspaceCommand, root: string, m: Manifest): Promise<unknown> {
     if (
       command.type === "saveWorkspace" ||
       command.type === "savePdfPosition" ||

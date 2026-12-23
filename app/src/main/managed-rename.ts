@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
  * （3 次，20/40/80ms 退避），其余错误原样抛出，不掩盖真实故障。
  */
 export interface RenameHooks {
+  beforeReplace?: (() => void | Promise<void>) | undefined;
   rename?: (from: string, to: string) => Promise<void>;
   delay?: (ms: number) => Promise<void>;
 }
@@ -15,6 +16,7 @@ export async function renameManaged(from: string, to: string, hooks: RenameHooks
   const rename = hooks.rename ?? fs.rename;
   const wait = hooks.delay ?? delay;
   for (let attempt = 0; ; attempt += 1) {
+    await hooks.beforeReplace?.();
     try {
       await rename(from, to);
       return;

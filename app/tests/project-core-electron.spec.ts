@@ -3,6 +3,9 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
+import { ProjectService } from "../src/main/project-service";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { ChatSession } from "../src/shared/contracts";
 import type {
   CoreCommand,
   ProjectCoreSnapshot,
@@ -182,6 +185,57 @@ async function treeSnapshot(root: string): Promise<Record<string, string>> {
   await walk("");
   return entries;
 }
+
+test("project-core 重开工程后能看到接管者追加的 Agent 消息", async () => {
+  const { root } = await create("接管会话");
+  const dir = path.join(root, ".pi", "sessions");
+  const manager = SessionManager.create(root, dir);
+  const append = (text: string) => manager.appendMessage({ role: "user", content: text, timestamp: Date.now() });
+  const list = () => page.evaluate((root) => window.desktop.agent<ChatSession[]>({ type: "list", root }), root);
+  append("原消息");
+  expect((await list())[0].messages.map((m) => m.text)).toEqual(["原消息"]);
+  await page.evaluate((root) => window.desktop.invoke({ type: "closeProject", root }), root);
+  append("接管消息");
+  await page.evaluate((root) => window.desktop.invoke({ type: "open", root }), root);
+  expect((await list())[0].messages.map((m) => m.text)).toEqual(["原消息", "接管消息"]);
+});
+
+test("project-core 另一进程占用时提示并保留笔记名称，释放后可重试", async () => {
+  const {
+    created: { root },
+  } = await committedProject("双实例");
+  const other = new ProjectService(path.join(sandbox, "other.json"));
+  try {
+    await other.dispatch({ type: "open", root });
+    const note = path.join(root, "notes", "草稿.md");
+    await expect(other.writeAgentFile(root, note, "内容", null, new AbortController().signal)).rejects.toThrow(/占用/);
+    await page.evaluate((root) => window.desktop.invoke({ type: "closeProject", root }), root);
+    await other.dispatch({ type: "createNote", root, name: "持有者" });
+    await desktop.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+    }, root);
+    await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
+    const draft = page.getByLabel("Agent 消息");
+    await draft.fill("保留草稿");
+    await page.getByRole("button", { name: "新会话", exact: true }).click();
+    await expect(page.locator(".agent-error")).toContainText("占用");
+    await expect(draft).toHaveValue("保留草稿");
+    await page.getByRole("button", { name: "笔记", exact: true }).click();
+    await page.getByRole("button", { name: "新建笔记", exact: true }).click();
+    await page.getByLabel("笔记名称").fill("草稿.md");
+    const submit = page.getByRole("button", { name: "创建笔记", exact: true });
+    await submit.click();
+    await expect(page.getByRole("dialog").getByRole("note")).toContainText("占用");
+    await expect(page.getByLabel("笔记名称")).toHaveValue("草稿.md");
+    await expect(fs.stat(note)).rejects.toMatchObject({ code: "ENOENT" });
+    await other.dispatch({ type: "closeProject", root });
+    await submit.click();
+    await expect(page.getByLabel("笔记名称")).toHaveCount(0);
+    expect(await fs.readFile(note, "utf8")).toBe("");
+  } finally {
+    await other.close();
+  }
+});
 
 test("project-core 真实 Electron 创建无 PDF 工程，首次提交后才正文可读", async () => {
   const created = await create("无 PDF 工程");

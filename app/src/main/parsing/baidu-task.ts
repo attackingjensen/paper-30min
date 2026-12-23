@@ -12,7 +12,7 @@ import type {
   PdfParseTaskPhase,
   PdfParseTaskRecord,
 } from "../../shared/parsing.js";
-import { listSourceSnapshots, openProject, readSourceSnapshot } from "../project-core.js";
+import { listSourceSnapshots, openProject, readSourceSnapshot, withProjectWriteLock } from "../project-core.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -272,25 +272,28 @@ async function managedDirectory(root: string, relative: string, create: boolean)
 }
 
 export async function saveTask(root: string, task: PdfParseTaskRecord) {
-  const directory = await managedDirectory(root, `.paper30min/parsing/${task.parseBatchId}`, true);
-  if (!directory) throw new Error("PDF 任务目录不可用。");
-  const bytes = Buffer.from(JSON.stringify(task, null, 2) + "\n");
-  if (bytes.byteLength > TASK_BUDGET) throw new Error("PDF 任务记录超过 1 MiB 预算。");
-  task.updatedAt = new Date().toISOString();
-  const destination = path.join(directory, "task.json");
-  const temporary = path.join(directory, `.paper30min-${randomUUID()}.tmp`);
-  try {
-    const handle = await fs.open(temporary, "wx");
+  root = await fs.realpath(root);
+  return withProjectWriteLock(root, async () => {
+    const directory = await managedDirectory(root, `.paper30min/parsing/${task.parseBatchId}`, true);
+    if (!directory) throw new Error("PDF 任务目录不可用。");
+    const bytes = Buffer.from(JSON.stringify(task, null, 2) + "\n");
+    if (bytes.byteLength > TASK_BUDGET) throw new Error("PDF 任务记录超过 1 MiB 预算。");
+    task.updatedAt = new Date().toISOString();
+    const destination = path.join(directory, "task.json");
+    const temporary = path.join(directory, `.paper30min-${randomUUID()}.tmp`);
     try {
-      await handle.writeFile(Buffer.from(JSON.stringify(task, null, 2) + "\n"));
-      await handle.sync();
+      const handle = await fs.open(temporary, "wx");
+      try {
+        await handle.writeFile(Buffer.from(JSON.stringify(task, null, 2) + "\n"));
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await renameManaged(temporary, destination);
     } finally {
-      await handle.close();
+      await fs.rm(temporary, { force: true });
     }
-    await renameManaged(temporary, destination);
-  } finally {
-    await fs.rm(temporary, { force: true });
-  }
+  });
 }
 
 async function readTask(root: string, parseBatchId: string, projectId: string, paperId: string) {

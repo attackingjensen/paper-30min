@@ -155,6 +155,13 @@ const agent = new AgentService(
   new ProductSkills(path.join(path.dirname(process.argv[2]), "product-skills")),
 );
 
+function runCore<T extends CoreCommand>(command: T, operation: (admitted: T) => Promise<unknown>) {
+  return service.runCore(command, async (admitted) => {
+    if (shuttingDown) throw new Error("工程服务正在关闭。");
+    return operation(admitted);
+  });
+}
+
 port.on(
   "message",
   async ({
@@ -194,7 +201,7 @@ port.on(
       return;
     }
     try {
-      let command = data.command;
+      const command = data.command;
       let value: unknown;
       if (data.shutdown) {
         shuttingDown = true;
@@ -211,9 +218,6 @@ port.on(
         port.postMessage({ id: data.id, value: null });
         process.exit(0);
       }
-      if (command?.type === "pdfImport" || command?.type === "translationStart")
-        command.command = await service.admitCore(command.command);
-      else if (command && isCoreCommand(command)) command = await service.admitCore(command);
       if (shuttingDown) throw new Error("工程服务正在关闭。");
       if (command?.type === "agent") {
         if (
@@ -224,27 +228,31 @@ port.on(
           throw new Error("无效的模型命令。");
         value = await agent.dispatch(command.command, command.config);
       } else if (command?.type === "pdfImport") {
-        value = await dispatchPdfCloud(command);
+        value = await runCore(command.command, (inner) => dispatchPdfCloud({ ...command, command: inner }));
       } else if (command?.type === "move") {
         value = await agent.withFileMove(command.root, () => service.dispatch(command));
-      } else if (command && (command.type === "corePdfReconvert" || command.type === "corePdfPublishCandidate")) {
-        value = await dispatchPdfOffline(command);
-      } else if (command?.type === "coreArxivCancel") {
-        const pdfOperation = pdfOperations.get(command.operationId);
-        pdfOperation?.controller.abort();
-        const arxivResult = (await dispatchCoreCommand(command)) as { cancelled: boolean };
-        value = { cancelled: arxivResult.cancelled || pdfOperation !== undefined };
       } else if (command?.type === "translationStart") {
-        const inner = command.command;
-        value = await dispatchCoreCommand(inner, undefined, {
-          config: command.config,
-          onCommitted: () =>
-            port.postMessage({
-              translationCommitted: { root: inner.root, language: inner.language },
-            }),
-        });
+        value = await runCore(command.command, (inner) =>
+          dispatchCoreCommand(inner, undefined, {
+            config: command.config,
+            onCommitted: () =>
+              port.postMessage({
+                translationCommitted: { root: inner.root, language: inner.language },
+              }),
+          }),
+        );
       } else if (command && isCoreCommand(command)) {
-        value = await dispatchCoreCommand(command);
+        value = await runCore(command, async (inner) => {
+          if (inner.type === "corePdfReconvert" || inner.type === "corePdfPublishCandidate")
+            return dispatchPdfOffline(inner);
+          if (inner.type === "coreArxivCancel") {
+            const pdfOperation = pdfOperations.get(inner.operationId);
+            pdfOperation?.controller.abort();
+            const arxivResult = (await dispatchCoreCommand(inner)) as { cancelled: boolean };
+            return { cancelled: arxivResult.cancelled || pdfOperation !== undefined };
+          }
+          return dispatchCoreCommand(inner);
+        });
       } else value = await service.dispatch(command!);
       port.postMessage({
         id: data.id,

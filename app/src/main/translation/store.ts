@@ -659,20 +659,23 @@ export async function writeTranslationTaskRecord(
   record: Pick<TranslationTaskRecord, "status" | "gaps"> & { autoAttemptFingerprint?: string },
 ): Promise<void> {
   if (!uuid.test(baseRevision)) throw new Error("baseRevision 必须是 revision ID。");
-  const directory = await managedDirectory(
-    await fs.realpath(root),
-    `.paper30min/revisions/${baseRevision}/translations/${language}`,
-    true,
-  );
-  if (!directory) throw new Error("译文侧车目录不可用。");
-  const value: TranslationTaskRecord = {
-    formatVersion: 1,
-    baseRevision,
-    language,
-    updatedAt: new Date().toISOString(),
-    ...record,
-  };
-  await atomicWriteJson(path.join(directory, "task.json"), value, indexBudget, "翻译任务记录");
+  root = await fs.realpath(root);
+  return withProjectWriteLock(root, async () => {
+    const directory = await managedDirectory(
+      root,
+      `.paper30min/revisions/${baseRevision}/translations/${language}`,
+      true,
+    );
+    if (!directory) throw new Error("译文侧车目录不可用。");
+    const value: TranslationTaskRecord = {
+      formatVersion: 1,
+      baseRevision,
+      language,
+      updatedAt: new Date().toISOString(),
+      ...record,
+    };
+    await atomicWriteJson(path.join(directory, "task.json"), value, indexBudget, "翻译任务记录");
+  });
 }
 
 export async function readTranslationTaskRecord(
