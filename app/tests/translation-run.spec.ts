@@ -476,6 +476,66 @@ test.describe("translation 任务编排", () => {
     }
   });
 
+  test("准备中停止只影响目标工程，重开不请求标题或正文，手动补译可继续", async () => {
+    const a = await projectWithTree("准备停止", englishTree(randomUUID()).tree);
+    const b = await projectWithTree("独立工程", englishTree(randomUUID()).tree);
+    const first = controlledModelServer();
+    const other = controlledModelServer();
+    let requests = 0;
+    first.server.on("request", () => requests++);
+    const input = {
+      root: a.created.root,
+      language: "zh" as const,
+      config: modelConfig(await startServer(first.server)),
+    };
+    const second = {
+      root: b.created.root,
+      language: "zh" as const,
+      config: modelConfig(await startServer(other.server)),
+    };
+    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+    try {
+      const running = runProjectTranslation(input);
+      const independent = runProjectTranslation(second);
+      await stopTranslationTasks(a.created.root, "zh");
+      await running;
+      expect(await runProjectTranslation(input)).toMatchObject({ status: "skipped", reason: "already-generated" });
+      expect(requests).toBe(0);
+      expect(await independent).toMatchObject({ status: "finished" });
+      expect(other.calls).toHaveLength(2);
+      expect(await runProjectTranslation({ ...input, mode: "fill-gaps" })).toMatchObject({ status: "finished" });
+      expect(first.calls).toHaveLength(2);
+    } finally {
+      delete process.env.PAPER30MIN_TEST_WINDOW;
+      await stopServer(first.server);
+      await stopServer(other.server);
+    }
+  });
+
+  test("用户在提交时停止，已进入提交的标题仍可读，后续正文不发送", async () => {
+    const { created, revision } = await projectWithTree("提交中停止", englishTree(randomUUID()).tree);
+    const { server, calls } = controlledModelServer();
+    const input = { root: created.root, language: "zh" as const, config: modelConfig(await startServer(server)) };
+    const controller = new AbortController();
+    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+    try {
+      await runProjectTranslation({
+        ...input,
+        signal: controller.signal,
+        onPhase: (phase) => {
+          if (phase === "committing") controller.abort("user-stop");
+        },
+      });
+      const projection = await readTranslationProjection(created.root, revision.revisionId, "zh");
+      expect(projection.sections?.[0].status).toBe("ready");
+      expect(await runProjectTranslation(input)).toMatchObject({ status: "skipped", reason: "already-generated" });
+      expect(calls).toHaveLength(0);
+    } finally {
+      delete process.env.PAPER30MIN_TEST_WINDOW;
+      await stopServer(server);
+    }
+  });
+
   if (process.env.PAPER30MIN_AUDIT === "1") {
     for (const action of ["立即停止", "准备期间关闭"] as const) {
       test(`R0 audit 翻译${action}不会发送请求`, async () => {
