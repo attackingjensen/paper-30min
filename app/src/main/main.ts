@@ -83,6 +83,10 @@ async function start() {
   /** 未决上传确认：confirmationId → 请求。renderer 重载／窗口关闭时按拒绝应答
    * 全部未决项，避免 worker 等待确认永久挂起。 */
   const pendingUploadConfirms = new Map<string, { operationId: string }>();
+  const dismissUploadConfirm = (confirmationId: string) => {
+    if (pendingUploadConfirms.delete(confirmationId) && window && !window.isDestroyed())
+      window.webContents.send("pdf:dismissUploadConfirm", confirmationId);
+  };
   const rejectUploadConfirm = (confirmationId: string) => {
     const entry = pendingUploadConfirms.get(confirmationId);
     if (!entry) return;
@@ -148,7 +152,7 @@ async function start() {
       return;
     }
     if (message.dismissUploadConfirm) {
-      pendingUploadConfirms.delete(message.dismissUploadConfirm);
+      dismissUploadConfirm(message.dismissUploadConfirm);
       return;
     }
     if (message.pdfUploadConfirm) {
@@ -170,6 +174,7 @@ async function start() {
   });
   worker.on("exit", () => {
     workerExited = true;
+    for (const id of pendingUploadConfirms.keys()) dismissUploadConfirm(id);
     for (const state of running.values()) {
       if (window && !window.isDestroyed())
         window.webContents.send("agent:changed", {

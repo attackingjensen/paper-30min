@@ -650,7 +650,10 @@ export interface Desktop {
   openLink(url: string): Promise<void>;
   openFile(root: string, path: string): Promise<void>;
   /** 订阅 worker 发起的上传确认请求；返回取消订阅函数。 */
-  watchPdfUploadConfirm(listener: (confirmation: PdfUploadConfirmation) => void): () => void;
+  watchPdfUploadConfirm(
+    listener: (confirmation: PdfUploadConfirmation) => void,
+    dismiss: (confirmationId: string) => void,
+  ): () => void;
   /** renderer 显式确认或拒绝上传；未应答前 worker 不发起 POST。 */
   replyPdfUploadConfirm(reply: PdfUploadConfirmationReply): Promise<void>;
 }

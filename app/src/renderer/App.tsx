@@ -142,23 +142,28 @@ export function App() {
   const pdfRecovery = pdf && "root" in pdf ? pdf : null;
   const [creating, setCreating] = useState<string | null>(null);
   const [uploadConfirms, setUploadConfirms] = useState<PdfUploadConfirmation[]>([]);
+  const dismissUpload = useCallback((confirmationId: string) => {
+    setUploadConfirms((queue) => queue.filter((entry) => entry.confirmationId !== confirmationId));
+  }, []);
   useEffect(
     () =>
-      desktop.watchPdfUploadConfirm((confirmation) =>
-        // 按 confirmationId 排队，不覆盖并发请求；重复投递去重。
-        setUploadConfirms((queue) =>
-          queue.some((entry) => entry.confirmationId === confirmation.confirmationId)
-            ? queue
-            : [...queue, confirmation],
-        ),
+      desktop.watchPdfUploadConfirm(
+        (confirmation) =>
+          // 按 confirmationId 排队，不覆盖并发请求；重复投递去重。
+          setUploadConfirms((queue) =>
+            queue.some((entry) => entry.confirmationId === confirmation.confirmationId)
+              ? queue
+              : [...queue, confirmation],
+          ),
+        dismissUpload,
       ),
-    [],
+    [dismissUpload],
   );
   const uploadConfirm = uploadConfirms[0] ?? null;
   const replyUpload = (confirmed: boolean) => {
     if (!uploadConfirm) return;
     const { operationId, confirmationId } = uploadConfirm;
-    setUploadConfirms((queue) => queue.filter((entry) => entry.confirmationId !== confirmationId));
+    dismissUpload(confirmationId);
     void desktop
       .replyPdfUploadConfirm({ operationId, confirmationId, confirmed })
       .catch((e) => setError((e as Error).message));
@@ -1121,6 +1126,7 @@ export function App() {
       {uploadConfirm && (
         <Modal
           open
+          key={uploadConfirm.confirmationId}
           title="确认上传 PDF"
           ariaLabel="确认上传 PDF 到云端解析"
           className="pdf-upload-confirm"

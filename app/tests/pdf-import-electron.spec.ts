@@ -521,6 +521,7 @@ test("pdf-import 真实 Electron 显式确认上传，全文发布后断网重�
 });
 
 test("pdf-import 确认中按操作身份停止，迟到同意也不上传", async () => {
+  await captureConfirmations();
   const root = await createCoreProject("停止确认");
   const snapshot = await snapshotPdf(root);
   const alias = path.join(path.dirname(root), "确认别名");
@@ -537,7 +538,9 @@ test("pdf-import 确认中按操作身份停止，迟到同意也不上传", asy
   ).rejects.toThrow();
   expect(await invoke({ type: "coreTaskCancel", operationId })).toEqual({ cancelled: true });
   expect(await run).toMatchObject({ outcome: "cancelled" });
-  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(confirmDialog()).toHaveCount(0);
+  const [late] = await readCapturedConfirmations();
+  await replyConfirmation(operationId, late.confirmationId, true);
   expect(await status()).toMatchObject({ phase: "cancelled" });
   expect(await invoke({ type: "corePdfTasks", root })).toEqual([]);
   expect(counts.posts).toBe(0);
@@ -1270,4 +1273,22 @@ test("pdf-import R3 close 等待确认时关闭工程，迟到同意不上传，
   expect(phase).toBe("cancelled");
   expect(parsed).toEqual([]);
   expect(counts.posts).toBe(0);
+});
+
+test("pdf-import 关闭队首工程只撤销它的上传确认，第二个工程仍可单独同意", async () => {
+  await captureConfirmations();
+  const a = await createCoreProject("关闭甲");
+  const b = await createCoreProject("保留乙");
+  const first = startImport(a, (await snapshotPdf(a)).sourceSnapshotId);
+  await expect(confirmDialog()).toBeVisible();
+  const second = startImport(b, (await snapshotPdf(b)).sourceSnapshotId);
+  await expect.poll(async () => (await readCapturedConfirmations()).length).toBe(2);
+  await invoke({ type: "closeProject", root: a });
+  expect((await first.run).outcome).toBe("cancelled");
+  expect(counts.posts).toBe(0);
+  await expect(confirmDialog()).toBeVisible();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(confirmDialog()).toHaveCount(0);
+  expect((await second.run).outcome).toBe("published");
+  expect(counts.posts).toBe(1);
 });
