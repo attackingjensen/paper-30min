@@ -32,6 +32,9 @@ import type { ChatAttachment } from "../shared/chat-input.js";
 import { ProductSkills } from "./product-skills.js";
 import type { ProductSkill } from "../shared/product-skills.js";
 
+type SessionCommand = Exclude<AgentCommand, { type: "settings" | "saveSettings" | "selectModel" }>;
+type Settings = ModelConfig | (() => Promise<ModelConfig>);
+
 interface Conversation {
   projectSessionId: string;
   manager: SessionManager;
@@ -44,6 +47,7 @@ interface Conversation {
   activeModelId?: string;
   stopRevision?: number;
   runController?: AbortController;
+  unsent?: string[];
 }
 
 function textOf(message: { content: unknown }) {
@@ -78,6 +82,7 @@ function guardedStream(
   stream: StreamFunction,
   config: { apiKey: string; maxTokens: number; secrets: string[] },
   network: Dispatcher,
+  runSignal: AbortSignal,
 ): StreamFunction {
   return (model, context, options) => {
     const output = new AssistantMessageEventStream();
@@ -113,9 +118,11 @@ function guardedStream(
       });
       output.end();
     };
-    options?.signal?.addEventListener("abort", finish, { once: true });
-    if (options?.signal?.aborted) finish();
+    const signal = options?.signal ? AbortSignal.any([options.signal, runSignal]) : runSignal;
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
     const fetch: typeof globalThis.fetch = async (input, init) => {
+      signal.throwIfAborted();
       try {
         return (await httpFetch(
           input as string,
@@ -130,6 +137,7 @@ function guardedStream(
         if (terminal) return;
         const source = stream(model, context, {
           ...options,
+          signal,
           apiKey: config.apiKey,
           fetch,
           env: {
@@ -166,7 +174,7 @@ function guardedStream(
           });
         }
       } finally {
-        options?.signal?.removeEventListener("abort", finish);
+        signal.removeEventListener("abort", finish);
         output.end();
       }
     })();
@@ -182,6 +190,7 @@ function openSession(root: string, file: string) {
 export class AgentService {
   private conversations = new Map<string, Conversation>();
   private closing = false;
+  private pending = new Set<Promise<unknown>>();
   private movingFiles = new Set<string>();
   constructor(
     private publish: (state: ChatSession) => void,
@@ -372,6 +381,7 @@ export class AgentService {
           secrets,
         },
         network,
+        c.runController!.signal,
       ),
       models: [
         {
@@ -549,27 +559,27 @@ export class AgentService {
         c.state.error = failure(event.message.errorMessage);
     });
   }
-  async dispatch(
-    command: Exclude<AgentCommand, { type: "settings" | "saveSettings" | "selectModel" }>,
-    config: ModelConfig,
-  ): Promise<ChatSession | ChatSession[] | ChatAttachment[] | ProductSkill | ProductSkill[]> {
+  async dispatch(command: SessionCommand, config: Settings) {
     if (this.closing) throw new Error("应用正在退出。");
+    const request = this.handle(command, config);
+    this.pending.add(request);
+    try {
+      return await request;
+    } finally {
+      this.pending.delete(request);
+    }
+  }
+
+  private async handle(
+    command: SessionCommand,
+    config: Settings,
+  ): Promise<ChatSession | ChatSession[] | ChatAttachment[] | ProductSkill | ProductSkill[]> {
     if (command.type === "listSkills") return this.skills.list();
     if (command.type === "saveSkill") return this.skills.save(command.id, command.content, command.version);
     if (command.type === "stop") {
       const c = this.conversations.get(this.key(command.root, command.id));
       if (!c) throw new Error("找不到此会话。");
-      c.stopRevision = (c.stopRevision ?? 0) + 1;
-      if (c.state.busy) {
-        c.state.stopping = true;
-        c.runController?.abort();
-        c.state.queued = [];
-        this.emit(c);
-        const queued = c.session?.clearQueue().followUp ?? [];
-        await c.session?.abort();
-        await c.run;
-        await this.preserveQueued(c, queued);
-      }
+      await this.stop(c);
       return c.state;
     }
     const project = await this.projects.agentProject(command.root);
@@ -577,15 +587,30 @@ export class AgentService {
     if (this.closing) throw new Error("应用正在退出。");
     if (this.movingFiles.has(root)) throw new Error("工程正在移动文件，请稍后再操作会话。");
     if (command.type === "materials") return chatMaterials(this.projects, root, this.skills);
+    const model = typeof config === "function" ? await config() : config;
+    if (this.closing) throw new Error("应用正在退出。");
     const release =
       command.type === "list" || command.type === "open" ? undefined : await this.projects.retainAgentWriter(project);
     try {
-      return await this.dispatchSession(command, project, config);
+      if (this.closing) throw new Error("应用正在退出。");
+      return await this.dispatchSession(command, project, model);
     } finally {
-      const run = command.type === "send" && this.conversations.get(this.key(root, command.id))?.run;
-      if (release && run) void run.then(release, release);
+      const c = command.type === "send" ? this.conversations.get(this.key(root, command.id)) : undefined;
+      if (release && c?.run) c.run = c.run.finally(release);
       else await release?.();
     }
+  }
+
+  private async stop(c: Conversation) {
+    c.stopRevision = (c.stopRevision ?? 0) + 1;
+    if (!c.state.busy || c.state.stopping) return c.run;
+    c.state.stopping = true;
+    c.state.queued = [];
+    this.emit(c);
+    c.unsent = c.session?.clearQueue().followUp;
+    c.runController?.abort();
+    await c.session?.abort();
+    await c.run;
   }
 
   private async dispatchSession(
@@ -690,12 +715,14 @@ export class AgentService {
           previousUser
         )
           c.manager.appendMessage({ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() });
-        await this.preserveQueued(c, c.session?.clearQueue().followUp ?? []);
+        c.state.stopping = true;
+        await this.preserveQueued(c, [...(c.unsent ?? []), ...(c.session?.clearQueue().followUp ?? [])]);
+        c.unsent = undefined;
         c.unsubscribe?.();
         c.unsubscribe = undefined;
         c.session?.dispose();
         c.session = undefined;
-        void c.network?.destroy();
+        await c.network?.destroy();
         c.network = undefined;
         c.initializing = false;
         c.activeModelId = undefined;
@@ -711,18 +738,9 @@ export class AgentService {
   }
   async close() {
     this.closing = true;
-    await Promise.all(
-      [...this.conversations.values()].map(async (c) => {
-        c.runController?.abort();
-        c.unsubscribe?.();
-        const queued = c.session?.clearQueue().followUp ?? [];
-        await c.session?.abort();
-        await c.run;
-        await this.preserveQueued(c, queued);
-        c.session?.dispose();
-        await c.network?.destroy();
-      }),
-    );
+    const stopping = [...this.conversations.values()].map((c) => this.stop(c));
+    await Promise.all([Promise.allSettled(this.pending), ...stopping]);
+    await Promise.all([...this.conversations.values()].flatMap((c) => (c.run ? [c.run] : [])));
   }
   private async preserveQueued(c: Conversation, messages: string[]) {
     if (!messages.length) return;
