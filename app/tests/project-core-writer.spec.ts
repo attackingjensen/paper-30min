@@ -36,6 +36,32 @@ async function seed(parent: string, name: string) {
   return { root, sourceSnapshotId, baseRevision, paperId };
 }
 
+test("project-core 创建期间改指父目录别名不能覆盖另一个工程", async () => {
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-parent-"));
+  try {
+    const parent = path.join(sandbox, "original");
+    const link = path.join(sandbox, "alias");
+    await fs.mkdir(parent);
+    const other = await createProject({ parent: sandbox, name: "paper" });
+    const type = process.platform === "win32" ? "junction" : "dir";
+    await fs.symlink(parent, link, type);
+    const created = await createProject(
+      { parent: link, name: "paper" },
+      {
+        async onCommitPoint(point) {
+          if (point !== "project-manifest") return;
+          await fs.unlink(link);
+          await fs.symlink(sandbox, link, type);
+        },
+      },
+    );
+    expect((await openProject(other.root)).manifest).toEqual(other.manifest);
+    expect((await openProject(path.join(parent, "paper"))).manifest).toEqual(created.manifest);
+  } finally {
+    await fs.rm(sandbox, { recursive: true, force: true });
+  }
+});
+
 function writer(root: string, config: string) {
   const child = fork("tests/fixtures/project-core-writer.mjs", [root, config], {
     serialization: "advanced",

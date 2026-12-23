@@ -19,7 +19,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 let sandbox: string;
 
 test.beforeEach(async () => {
-  sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-project-core-"));
+  sandbox = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "paper30min-project-core-"));
 });
 
 test.afterEach(async () => {
@@ -287,6 +287,30 @@ for (const point of ["revision-content", "revision-metadata", "before-current-re
     expect((await fs.readdir(created.root)).some((name) => name.endsWith(".tmp"))).toBe(false);
   });
 }
+
+test("project-core 发布前来源身份被替换时拒绝推进 current", async () => {
+  const { created, source, revision } = await committedProject();
+  const { root, manifest } = created;
+  await expect(
+    commitRevision(
+      {
+        root,
+        sourceSnapshotId: source.sourceSnapshotId,
+        baseRevision: revision.revisionId,
+        files: testRevisionFiles(manifest.paper.id, "新版本", revision.revisionId, "第一版"),
+      },
+      {
+        async onCommitPoint(point, { revisionId }) {
+          if (point !== "before-current-replace") return;
+          const file = path.join(root, ".paper30min", "revisions", revisionId!, "revision.json");
+          const record = JSON.parse(await fs.readFile(file, "utf8"));
+          await fs.writeFile(file, JSON.stringify({ ...record, sourceSnapshotId: manifest.paper.id }));
+        },
+      },
+    ),
+  ).rejects.toThrow(/候选.*元数据/);
+  expect((await openProject(root)).currentRevision).toEqual(revision);
+});
 
 for (const stage of ["revision-metadata", "before-current-replace"] as const) {
   test(`project-core 在 ${stage} 时 current 被外部推进，拒绝覆盖并保留候选`, async () => {

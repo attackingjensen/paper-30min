@@ -763,11 +763,13 @@ async function inspectProject(root: string) {
 
 async function writableParent(parent: string) {
   try {
-    if (!path.isAbsolute(parent) || !(await fs.stat(parent)).isDirectory()) throw new Error();
+    if (!path.isAbsolute(parent)) throw new Error();
+    parent = await fs.realpath(parent);
     await fs.access(parent, constants.W_OK);
     const probe = path.join(parent, `.paper30min-${randomUUID()}.tmp`);
     await fs.writeFile(probe, "", { flag: "wx" });
     await fs.unlink(probe);
+    return parent;
   } catch {
     throw new Error("工程文件夹不存在或不可写，请重新选择保存位置。");
   }
@@ -778,8 +780,7 @@ export async function createProject(
   hooks: ProjectCommitHooks = {},
 ): Promise<ProjectCoreSnapshot> {
   validName(input.name);
-  await writableParent(input.parent);
-  const root = path.join(input.parent, input.name);
+  const root = path.join(await writableParent(input.parent), input.name);
   try {
     await fs.mkdir(root);
   } catch (error) {
@@ -787,7 +788,7 @@ export async function createProject(
     throw error;
   }
 
-  return withProjectWriteLock(await canonicalRoot(root), async () => {
+  return withProjectWriteLock(root, async () => {
     await hooks.onCommitPoint?.("project-manifest", {});
     const manifest: ProjectManifest = {
       formatVersion: 2,
@@ -1031,7 +1032,9 @@ export async function commitRevision(
     await atomicJson(path.join(root, manifestName), nextManifest, async () => {
       await loadSourceSnapshot(root, manifest, input.sourceSnapshotId);
       if (input.baseRevision) await loadRevision(root, manifest, input.baseRevision);
-      await loadRevision(root, manifest, revisionId);
+      const candidate = await loadRevision(root, manifest, revisionId);
+      if (!isDeepStrictEqual(candidate, revision))
+        throw new Error("候选 revision 元数据在提交期间发生变化，拒绝推进 current。");
       const latest = await readManifest(root);
       if (!latest.bytes.equals(initial.manifestBytes))
         throw new Error("工程清单在提交期间发生变化，拒绝覆盖 current；候选已保留。");

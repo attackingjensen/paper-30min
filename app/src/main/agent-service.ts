@@ -33,6 +33,7 @@ import { ProductSkills } from "./product-skills.js";
 import type { ProductSkill } from "../shared/product-skills.js";
 
 interface Conversation {
+  projectSessionId: string;
   manager: SessionManager;
   state: ChatSession;
   session?: AgentSession;
@@ -277,8 +278,9 @@ export class AgentService {
     c.state.messages = messages;
     c.state.title = c.state.messages.find((m) => m.role === "user")?.text.slice(0, 40) || "新会话";
   }
-  private add(root: string, manager: SessionManager) {
+  private add({ root, sessionId }: AgentProject, manager: SessionManager) {
     const c: Conversation = {
+      projectSessionId: sessionId,
       manager,
       state: {
         root,
@@ -310,7 +312,8 @@ export class AgentService {
     }
     return path.join(root, ".pi", "sessions");
   }
-  private async get(root: string, id: string) {
+  private async get(project: AgentProject, id: string) {
+    const { root } = project;
     if (typeof id !== "string" || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error("会话身份无效。");
     const known = this.conversations.get(this.key(root, id));
     if (known) return known;
@@ -318,7 +321,7 @@ export class AgentService {
     // list(cwd, dir) filters the stored cwd; listAll(dir) keeps portable project sessions visible after a move.
     const file = (await SessionManager.listAll(dir)).find((info) => info.id === id)?.path;
     if (!file || (await fs.lstat(file)).isSymbolicLink()) throw new Error("找不到此会话。");
-    return this.add(root, await openSession(root, file));
+    return this.add(project, await openSession(root, file));
   }
   private async prepare(c: Conversation, config: ModelConfig, project: AgentProject) {
     const selected = config.models.find((m) => m.id === config.selectedModelId);
@@ -591,21 +594,26 @@ export class AgentService {
     config: ModelConfig,
   ) {
     const { root } = project;
+    for (const [key, c] of this.conversations) {
+      if (c.state.root !== root || c.projectSessionId === project.sessionId) continue;
+      if (c.state.busy) c.projectSessionId = project.sessionId;
+      else this.conversations.delete(key);
+    }
     const dir = await this.directory(root, command.type === "create");
     if (command.type === "list") {
       const saved = await SessionManager.listAll(dir);
       for (const info of saved) {
         if (this.conversations.has(this.key(root, info.id))) continue;
         if ((await fs.lstat(info.path)).isSymbolicLink()) throw new Error("会话文件不能为符号链接。");
-        this.add(root, await openSession(root, info.path));
+        this.add(project, await openSession(root, info.path));
       }
       return [...this.conversations.values()]
         .filter((c) => c.state.root === root)
         .sort((a, b) => (b.manager.getHeader()?.timestamp ?? "").localeCompare(a.manager.getHeader()?.timestamp ?? ""))
         .map((c) => c.state);
     }
-    if (command.type === "create") return this.add(root, SessionManager.create(root, dir)).state;
-    const c = await this.get(root, command.id);
+    if (command.type === "create") return this.add(project, SessionManager.create(root, dir)).state;
+    const c = await this.get(project, command.id);
     if (command.type === "open") return c.state;
     if (command.type === "branch") {
       if (c.state.busy) throw new Error("请先停止此会话再分支。");
@@ -614,7 +622,7 @@ export class AgentService {
       const original = c.manager.getSessionFile()!;
       const branched = c.manager.createBranchedSession(entry.id);
       if (!branched) throw new Error("请先发送消息再分支。");
-      const next = this.add(root, SessionManager.open(branched, dir, root));
+      const next = this.add(project, SessionManager.open(branched, dir, root));
       // Pi changes the manager to the branch file; preserve the original conversation's event revision.
       c.manager = SessionManager.open(original, dir, root);
       this.sync(c);
