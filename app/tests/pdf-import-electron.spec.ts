@@ -519,6 +519,24 @@ test("pdf-import 真实 Electron 显式确认上传，全文发布后断网重�
   expect(counts.posts + counts.queries + counts.downloads).toBe(requestsBefore);
 });
 
+test("pdf-import 确认中按操作身份停止，迟到同意也不上传", async () => {
+  const root = await createCoreProject("停止确认");
+  const snapshot = await snapshotPdf(root);
+  const { run, operationId } = startImport(root, snapshot.sourceSnapshotId);
+  await expect(confirmDialog()).toBeVisible();
+  const status = () => invoke({ type: "coreTaskStatus", operationId });
+  expect(await status()).toMatchObject({ operationId, phase: "confirming" });
+  await expect(
+    invoke({ type: "corePdfImport", root, operationId, sourceSnapshotId: snapshot.sourceSnapshotId }),
+  ).rejects.toThrow();
+  expect(await invoke({ type: "coreTaskCancel", operationId })).toEqual({ cancelled: true });
+  expect(await run).toMatchObject({ outcome: "cancelled" });
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  expect(await status()).toMatchObject({ phase: "cancelled" });
+  expect(await invoke({ type: "corePdfTasks", root })).toEqual([]);
+  expect(counts.posts).toBe(0);
+});
+
 test("pdf-import 真实 Electron 拒绝上传确认：零 POST、零任务记录", async () => {
   const root = await createCoreProject("拒绝上传");
   const snapshot = await snapshotPdf(root);
@@ -576,7 +594,7 @@ test("pdf-import 真实 Electron 受理后停止，重开应用恢复沿用原�
   expect(resumed.task.jobId).toBe(first.task.jobId);
   const tree = await readTree(root, resumed.revision.revisionId);
   expect(projectSentenceText(tree, firstSentence(tree))).toBe("First page paragraph");
-  void operationId;
+  expect(await invoke({ type: "coreTaskStatus", operationId })).toBeNull();
 });
 
 test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任务号恢复，绝不重传", async () => {
@@ -592,12 +610,13 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   // 重解析：受控服务返回无 jobId 回执，任务进入 unknown；首次导入任务已结束不阻塞。
   failReceipt = true;
   results.push(() => parseResponse("Second page text v2"));
+  const operationId = nextOperation();
   const reparse = invoke<PdfReparseCommandResult>({
     type: "corePdfReparse",
     root,
     sourceSnapshotId: snapshot.sourceSnapshotId,
     baseRevision: published.revision.revisionId,
-    operationId: nextOperation(),
+    operationId,
   });
   await expect(confirmDialog()).toBeVisible();
   await page.getByRole("button", { name: "确认上传并解析" }).click();
@@ -605,6 +624,7 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   expect(unknown.outcome).toBe("incomplete");
   if (unknown.outcome !== "incomplete") throw new Error("expected unknown submission");
   expect(unknown.task.phase).toBe("unknown");
+  expect(await invoke({ type: "coreTaskStatus", operationId })).toMatchObject({ phase: "recovery-required" });
   expect(unknown.diagnostic.code).toBe("baidu-submit-receipt-invalid");
   const postsBefore = counts.posts;
 

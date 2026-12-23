@@ -9,6 +9,7 @@ import { buildReaderProjection } from "../../shared/reader/projection.js";
 import { readerProjectionUnits } from "../../shared/reader/translation-view.js";
 import type { DocumentTree } from "../../shared/document/tree.js";
 import { createHash } from "node:crypto";
+import { tasks, type TaskContext } from "../task-registry.js";
 import * as fs from "node:fs/promises";
 import type { TranslationRetranslateScope, TranslationStartCommandResult } from "../../shared/contracts.js";
 import {
@@ -71,20 +72,9 @@ function committedSentenceMap(projection: TranslationProjection): Map<string, Se
   return map;
 }
 
-interface ActiveTranslationTask {
-  root: string;
-  language: TranslationLanguage;
-  baseRevision?: string;
-  controller: AbortController;
-  done: Promise<void>;
-}
-
-const activeTasks = new Set<ActiveTranslationTask>();
-
-function isRunning(root: string, baseRevision: string, language: TranslationLanguage) {
-  return Array.from(activeTasks).some(
-    (task) => task.root === root && task.baseRevision === baseRevision && task.language === language,
-  );
+const running = new Set<string>();
+function translationKey(root: string, revision: string, language: TranslationLanguage) {
+  return JSON.stringify([root, revision, language]);
 }
 
 /** 在途任务事实（renderer busy 的权威来源）：停止等待落定后即为 false。
@@ -95,7 +85,7 @@ export async function hasActiveTranslationTask(
   language: TranslationLanguage,
 ): Promise<boolean> {
   const canonical = await fs.realpath(root).catch(() => root);
-  return isRunning(canonical, baseRevision, language);
+  return running.has(translationKey(canonical, baseRevision, language));
 }
 
 /** 自动尝试指纹唯一构造口径（启动／停止／持久化共用）：正文 gap＋meta 目标。 */
@@ -115,47 +105,23 @@ function autoAttemptFingerprint(input: {
  * 用户停止同样登记。手动补译与显式 stale 更新不受此限制。 */
 const autoFillFingerprints = new Set<string>();
 
-/** 退出和用户停止只等待命令接受时已存在的任务，避免误停随后发起的手动补译。 */
-export async function settleTranslationTasks(): Promise<void> {
-  const tasks = Array.from(activeTasks);
-  for (const task of tasks) task.controller.abort();
-  await Promise.all(tasks.map((task) => task.done));
+export function settleTranslationTasks() {
+  return tasks.settleTranslations();
 }
 
-export async function stopTranslationTasks(root: string, language: TranslationLanguage): Promise<void> {
-  const tasks = Array.from(activeTasks).filter((task) => task.language === language);
-  const canonical = fs.realpath(root);
-  const stopping = tasks.map(async (task) => {
-    if (task.root !== root) {
-      const target = await canonical;
-      const taskRoot = task.baseRevision ? task.root : await fs.realpath(task.root).catch(() => task.root);
-      if (taskRoot !== target) return;
-    }
-    task.controller.abort("user-stop");
-    await task.done;
-  });
-  await Promise.all([canonical, ...stopping]);
+export function stopTranslationTasks(root: string, language: TranslationLanguage) {
+  return tasks.stopTranslation(root, language);
 }
 
-export async function runProjectTranslation(input: TranslationRunInput): Promise<TranslationRunResult> {
-  const { promise: done, resolve } = Promise.withResolvers<void>();
-  const controller = new AbortController();
-  const signal = input.signal ? AbortSignal.any([controller.signal, input.signal]) : controller.signal;
-  const task: ActiveTranslationTask = { root: input.root, language: input.language, controller, done };
-  activeTasks.add(task);
-  try {
-    return await executeTranslation(input, task, signal);
-  } finally {
-    activeTasks.delete(task);
-    resolve();
-  }
-}
-
-async function executeTranslation(
+export async function runProjectTranslation(
   input: TranslationRunInput,
-  task: ActiveTranslationTask,
-  signal: AbortSignal,
+  task?: TaskContext,
 ): Promise<TranslationRunResult> {
+  if (!task) {
+    return tasks.run({ type: "coreTranslationStart", root: input.root, language: input.language }, (context) =>
+      runProjectTranslation(input, context),
+    );
+  }
   const opened = await openProject(input.root);
   if (!opened.currentRevision) return { status: "skipped", reason: "no-current", projection: null };
   const baseRevision = opened.currentRevision.revisionId;
@@ -167,16 +133,33 @@ async function executeTranslation(
   }
   if (input.mode === "retranslate" && input.expectedBaseRevision === undefined)
     throw new Error("强制重译必须携带确认时的 expectedBaseRevision。");
-  if (isRunning(opened.root, baseRevision, input.language)) {
+  const key = translationKey(opened.root, baseRevision, input.language);
+  if (running.has(key)) {
     // 已有任务在途：返回当前投影（running=true），renderer 据此保持 busy 与
     // 渐进刷新，不得把显式动作悬挂在无投影的 skipped 上。
     const projection = await readTranslationProjection(opened.root, baseRevision, input.language);
     return { status: "skipped", reason: "busy", projection: { ...projection, running: true } };
   }
 
-  task.root = opened.root;
-  task.baseRevision = baseRevision;
-  const root = opened.root;
+  running.add(key);
+  try {
+    return await execute(input, task, opened.root, baseRevision);
+  } finally {
+    running.delete(key);
+  }
+}
+async function execute(
+  input: TranslationRunInput,
+  task: TaskContext,
+  root: string,
+  baseRevision: string,
+): Promise<TranslationRunResult> {
+  const stale = new AbortController();
+  const signal = AbortSignal.any([task.signal, stale.signal, ...(input.signal ? [input.signal] : [])]);
+  const report = (phase: "running" | "committing") => {
+    task.phase(phase);
+    input.onPhase?.(phase);
+  };
   const mode = input.mode ?? "generate";
   // 重译必须携带显式合法范围：缺失或未知判别字段一律拒绝，不退化为其他语义。
   if (
@@ -299,18 +282,18 @@ async function executeTranslation(
     if (signal.aborted) return false;
     const opened = await openProject(root);
     if (opened.currentRevision?.revisionId !== baseRevision) {
-      task.controller.abort();
+      stale.abort();
       return false;
     }
     return !signal.aborted;
   };
   const commit = async (write: () => Promise<unknown>) => {
-    input.onPhase?.("committing");
+    report("committing");
     try {
       await write();
       input.onCommitted?.();
     } finally {
-      input.onPhase?.("running");
+      report("running");
     }
   };
   try {
@@ -323,7 +306,7 @@ async function executeTranslation(
       // 在实际开始自动网络尝试时登记指纹：全失败（无 index）与用户停止同样受限。
       autoFillFingerprints.add(fingerprint);
     }
-    if (!signal.aborted) input.onPhase?.("running");
+    if (!signal.aborted) report("running");
     const options = {
       baseRevision,
       modelBudget,
@@ -469,7 +452,6 @@ async function executeTranslation(
       ...(attempt ? { autoAttemptFingerprint: attempt } : {}),
     });
     const projection = await readTranslationProjection(root, baseRevision, input.language);
-    // 停止指纹覆盖尚未提交的元数据，避免在首个请求前停止后重开仍发出标题翻译。
     if (mode === "generate" && signal.reason === "user-stop") {
       const ready = committedSentenceMap(projection);
       const remaining = targets

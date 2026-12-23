@@ -139,7 +139,23 @@ export type ManagedFileContent = Uint8Array | { bytes: Uint8Array; mime?: string
  * full 覆盖全部单元与元数据。full 可能产生较高费用，renderer 必须单独确认后才发起。 */
 export type TranslationRetranslateScope = { kind: "unit"; unitId: string } | { kind: "full" };
 
+export type TaskPhase = "preparing" | "confirming" | "running" | "committing" | "cancelling" | "recovering";
+export interface TaskStatus {
+  operationId: string;
+  command: TaskCommand["type"];
+  root?: string;
+  language?: "zh" | "en";
+  phase: TaskPhase | "completed" | "skipped" | "cancelled" | "failed" | "recovery-required";
+}
+export type TaskCommand = Exclude<
+  Extract<CoreCommand, { operationId?: string }>,
+  { type: "coreArxivCancel" | "coreTaskStatus" | "coreTaskCancel" }
+>;
+
 export type CoreCommand =
+  | { type: "coreTasks"; root: string }
+  | { type: "coreTaskStatus"; operationId: string }
+  | { type: "coreTaskCancel"; operationId: string }
   | { type: "coreAnnotationRead"; root: string; revisionId: string }
   | {
       type: "coreAnnotationMutate";
@@ -205,12 +221,14 @@ export type CoreCommand =
   | { type: "corePdfStop"; root: string; parseBatchId: string }
   | {
       type: "corePdfReconvert";
+      operationId?: string;
       root: string;
       parseBatchId: string;
       baseRevision: string;
     }
   | {
       type: "corePdfPublishCandidate";
+      operationId?: string;
       root: string;
       parseBatchId: string;
       /** 发布前复核的基线；重解析任务必须等于任务记录的 baseRevision。 */
@@ -291,12 +309,14 @@ export type CoreCommand =
     }
   | {
       type: "coreArxivReconvert";
+      operationId?: string;
       root: string;
       sourceSnapshotId: string;
       baseRevision: string;
     }
   | {
       type: "coreArxivPublishCandidate";
+      operationId?: string;
       root: string;
       /** 用户确认的候选身份（构建结果携带）；主进程复核来源与基线。 */
       revisionId: string;
@@ -343,6 +363,7 @@ export type CoreCommand =
     }
   | {
       type: "coreTranslationStart";
+      operationId?: string;
       root: string;
       language: "zh" | "en";
       /** 发起时看到的 current（可选）：执行前复核，正文已推进则拒绝，
@@ -351,18 +372,21 @@ export type CoreCommand =
     }
   | {
       type: "coreTranslationFillGaps";
+      operationId?: string;
       root: string;
       language: "zh" | "en";
       expectedBaseRevision?: string;
     }
   | {
       type: "coreTranslationUpdateStale";
+      operationId?: string;
       root: string;
       language: "zh" | "en";
       expectedBaseRevision?: string;
     }
   | {
       type: "coreTranslationRetranslate";
+      operationId?: string;
       root: string;
       language: "zh" | "en";
       scope: TranslationRetranslateScope;
@@ -457,23 +481,6 @@ export type PdfImportMachineConfig = {
   apiKey: string;
 } & ({ proxy?: "direct" | "environment"; proxyUrl?: never } | { proxy: "custom"; proxyUrl: string });
 
-/** worker 命令包装：与 agent／parsing 先例一致，config 由主进程附加。 */
-export type PdfImportWorkerCommand = {
-  type: "pdfImport";
-  command: Extract<
-    CoreCommand,
-    | { type: "corePdfImport" }
-    | { type: "corePdfResume" }
-    | { type: "corePdfReparse" }
-    | { type: "corePdfResumeReparse" }
-    | { type: "coreArxivPdfFallbackImport" }
-  >;
-  config: PdfImportMachineConfig;
-  /** 主进程配置读取期间已收到取消；worker 注册控制器后立即中止，避免丢取消。 */
-  cancelBeforeStart?: boolean;
-};
-
-/** 经生产 IPC 的候选摘要：树、changeset 与冲突可序列化；资产字节留在工程进程。 */
 type PdfMergeCandidateSummary = DocumentMergeResult & {
   root: string;
   sourceSnapshotId: string;

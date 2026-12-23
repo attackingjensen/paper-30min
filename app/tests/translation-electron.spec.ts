@@ -1658,3 +1658,37 @@ test("R0 control 无刷新切换中文", async () => checkLanguageSwitch(false))
 if (process.env.PAPER30MIN_AUDIT === "1") {
   test("R0 audit 工程刷新与切换中文重叠", async () => checkLanguageSwitch(true));
 }
+
+test("translation 按操作身份停止一个工程，另一个工程继续生成", async () => {
+  const a = await englishProject("停止目标");
+  const b = await englishProject("继续翻译");
+  const hold = Promise.withResolvers<void>();
+  const { server, calls } = controlledServer({
+    holdUnit: new Map([
+      [a.ids.abstract, hold.promise],
+      [b.ids.abstract, hold.promise],
+    ]),
+  });
+  try {
+    await configureModel(await startServer(server));
+    const start = (root: string) => invoke({ type: "coreTranslationStart", root, language: "zh" });
+    const first = start(a.created.root);
+    const second = start(b.created.root);
+    await expect.poll(() => calls.slice().sort()).toEqual([a.ids.abstract, b.ids.abstract].sort());
+    const list = (root: string) => invoke<Array<{ operationId: string; phase: string }>>({ type: "coreTasks", root });
+    const [target] = await list(a.created.root);
+    expect(target.phase).toBe("running");
+    expect(await invoke({ type: "coreTaskCancel", operationId: target.operationId })).toEqual({ cancelled: true });
+    await first;
+    expect(await list(a.created.root)).toMatchObject([{ phase: "cancelled" }]);
+    expect(await list(b.created.root)).toMatchObject([{ phase: "running" }]);
+    hold.resolve();
+    await second;
+    expect(await list(b.created.root)).toMatchObject([{ phase: "completed" }]);
+    expect(calls).toContain(b.ids.body);
+    expect(calls).not.toContain(a.ids.body);
+  } finally {
+    hold.resolve();
+    await stopServer(server);
+  }
+});

@@ -6,7 +6,7 @@ import type {
   AgentCommand,
   ChatSession,
   Command,
-  PdfImportWorkerCommand,
+  PdfImportMachineConfig,
   PdfUploadConfirmationReply,
   Project,
   ProjectAsset,
@@ -34,25 +34,7 @@ let workerExited = false;
 let nextId = 0;
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 function request(
-  command:
-    | Command
-    | { type: "agent"; command: AgentCommand; config: ModelConfig }
-    | {
-        type: "translationStart";
-        command: Extract<
-          Command,
-          {
-            type:
-              | "coreTranslationStart"
-              | "coreTranslationFillGaps"
-              | "coreTranslationUpdateStale"
-              | "coreTranslationRetranslate";
-          }
-        >;
-        config: ModelConfig;
-      }
-    | PdfImportWorkerCommand
-    | null,
+  command: Command | { type: "agent"; command: AgentCommand; config: ModelConfig } | null,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     if (workerExited || !worker?.pid) {
@@ -104,8 +86,6 @@ async function start() {
   /** 未决上传确认：confirmationId → 请求。renderer 重载／窗口关闭时按拒绝应答
    * 全部未决项，避免 worker 等待确认永久挂起。 */
   const pendingUploadConfirms = new Map<string, { operationId: string }>();
-  const startingPdfOperations = new Set<string>();
-  const cancelledStartingPdfOperations = new Set<string>();
   const rejectUploadConfirm = (confirmationId: string) => {
     const entry = pendingUploadConfirms.get(confirmationId);
     if (!entry) return;
@@ -133,6 +113,30 @@ async function start() {
   });
   worker.on("message", async (message) => {
     if (message.ready) return;
+    if (message.taskConfig) {
+      const { id, taskConfig } = message;
+      try {
+        if (taskConfig === "translation") {
+          await settingsWrite;
+          const model = await agentSettings.read();
+          if (!workerExited) worker.postMessage({ id, settings: { model } });
+        } else {
+          await parsingSettingsWrite;
+          const config = await parsingSettings.read();
+          const { proxy, proxyUrl } = await agentSettings.read();
+          const pdf: PdfImportMachineConfig = {
+            endpoint: config.endpoint,
+            model: "PaddleOCR-VL-1.6",
+            apiKey: config.apiKey,
+            ...(proxy === "custom" ? { proxy, proxyUrl } : { proxy }),
+          };
+          if (!workerExited) worker.postMessage({ id, settings: { pdf } });
+        }
+      } catch (error) {
+        if (!workerExited) worker.postMessage({ id, settings: { error: (error as Error).message } });
+      }
+      return;
+    }
     if (message.agentState) {
       const state: ChatSession = message.agentState;
       const key = state.root + "\0" + state.id;
@@ -144,6 +148,10 @@ async function start() {
     if (message.translationCommitted) {
       const { root, language } = message.translationCommitted as { root: string; language: "zh" | "en" };
       if (window && !window.isDestroyed()) window.webContents.send("translation:changed", root, language);
+      return;
+    }
+    if (message.dismissUploadConfirm) {
+      pendingUploadConfirms.delete(message.dismissUploadConfirm);
       return;
     }
     if (message.pdfUploadConfirm) {
@@ -224,13 +232,6 @@ async function start() {
     if (!/^https?:\/\//i.test(url)) throw new Error("仅支持打开 HTTP/HTTPS 链接。");
     await shell.openExternal(url);
   });
-  const pdfCloudTypes: Partial<Record<Command["type"], true>> = {
-    corePdfImport: true,
-    corePdfResume: true,
-    corePdfReparse: true,
-    corePdfResumeReparse: true,
-    coreArxivPdfFallbackImport: true,
-  };
   ipcMain.handle("project:command", async (event, command: Command) => {
     trusted(event);
     command = withArxivFixtureEndpoint(command, {
@@ -238,48 +239,6 @@ async function start() {
       testWindow: process.env.PAPER30MIN_TEST_WINDOW,
       isPackaged: app.isPackaged,
     });
-    if (pdfCloudTypes[command.type]) {
-      const operationId = (command as PdfImportWorkerCommand["command"]).operationId;
-      startingPdfOperations.add(operationId);
-      try {
-        // 本机配置与代理只从主进程设置读取；renderer 命令不携带 Token。
-        await parsingSettingsWrite;
-        const config = await parsingSettings.read();
-        const { proxy, proxyUrl } = await agentSettings.read();
-        const cancelBeforeStart = cancelledStartingPdfOperations.delete(operationId);
-        return request({
-          type: "pdfImport",
-          command: command as PdfImportWorkerCommand["command"],
-          config: {
-            endpoint: config.endpoint,
-            model: "PaddleOCR-VL-1.6",
-            apiKey: config.apiKey,
-            // custom 代理必须携带 proxyUrl；其余模式不携带（可辨识联合）。
-            ...(proxy === "custom" ? { proxy, proxyUrl } : { proxy }),
-          },
-          ...(cancelBeforeStart ? { cancelBeforeStart: true } : {}),
-        });
-      } finally {
-        startingPdfOperations.delete(operationId);
-        cancelledStartingPdfOperations.delete(operationId);
-      }
-    }
-    if (command.type === "coreArxivCancel") {
-      const starting = startingPdfOperations.has(command.operationId);
-      if (starting) cancelledStartingPdfOperations.add(command.operationId);
-      const result = (await request(command)) as { cancelled: boolean };
-      return { cancelled: result.cancelled || starting };
-    }
-    if (
-      command.type === "coreTranslationStart" ||
-      command.type === "coreTranslationFillGaps" ||
-      command.type === "coreTranslationUpdateStale" ||
-      command.type === "coreTranslationRetranslate"
-    ) {
-      // 翻译模型配置与凭据只从主进程设置读取；renderer 命令不携带 Token。
-      await settingsWrite;
-      return request({ type: "translationStart", command, config: await agentSettings.read() });
-    }
     return request(command);
   });
   ipcMain.handle("pdf:uploadConfirmReply", (event, reply: PdfUploadConfirmationReply) => {
