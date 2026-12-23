@@ -37,6 +37,17 @@ test("Pi 回首页仍能接收回复，应用退出时停止准备和流式，�
   try {
     const a = await create("A");
     const b = await create("B");
+    const waiting = Promise.withResolvers<void>();
+    const settings = Promise.withResolvers<typeof config>();
+    const delayed = agent.dispatch({ type: "send", root: a.root, id: a.id, text: "已撤销的消息" }, () => {
+      waiting.resolve();
+      return settings.promise;
+    });
+    await waiting.promise;
+    await agent.dispatch({ type: "stop", root: a.root, id: a.id }, config);
+    settings.resolve(config);
+    await expect(delayed).rejects.toThrow();
+    expect(requests).toHaveLength(0);
     await send(a, "后台运行");
     await expect.poll(() => updates.findLast((state) => state.root === a.root)?.messages.at(-1)?.text).toBe("已收到");
     await projects.dispatch({ type: "closeProject", root: a.root });

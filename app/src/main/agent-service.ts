@@ -190,6 +190,7 @@ function openSession(root: string, file: string) {
 export class AgentService {
   private conversations = new Map<string, Conversation>();
   private closing = false;
+  private stopRevision = 0;
   private pending = new Set<Promise<unknown>>();
   private movingFiles = new Set<string>();
   constructor(
@@ -582,6 +583,7 @@ export class AgentService {
       await this.stop(c);
       return c.state;
     }
+    const acceptedAt = this.stopRevision;
     const project = await this.projects.agentProject(command.root);
     const { root } = project;
     if (this.closing) throw new Error("应用正在退出。");
@@ -593,7 +595,7 @@ export class AgentService {
       command.type === "list" || command.type === "open" ? undefined : await this.projects.retainAgentWriter(project);
     try {
       if (this.closing) throw new Error("应用正在退出。");
-      return await this.dispatchSession(command, project, model);
+      return await this.dispatchSession(command, project, model, acceptedAt);
     } finally {
       const c = command.type === "send" ? this.conversations.get(this.key(root, command.id)) : undefined;
       if (release && c?.run) c.run = c.run.finally(release);
@@ -602,7 +604,7 @@ export class AgentService {
   }
 
   private async stop(c: Conversation) {
-    c.stopRevision = (c.stopRevision ?? 0) + 1;
+    c.stopRevision = ++this.stopRevision;
     if (!c.state.busy || c.state.stopping) return c.run;
     c.state.stopping = true;
     c.state.queued = [];
@@ -617,6 +619,7 @@ export class AgentService {
     command: Extract<AgentCommand, { type: "create" | "list" | "open" | "branch" | "send" }>,
     project: AgentProject,
     config: ModelConfig,
+    acceptedAt: number,
   ) {
     const { root } = project;
     for (const [key, c] of this.conversations) {
@@ -661,14 +664,13 @@ export class AgentService {
     )
       throw new Error("消息不能为空或超过 100,000 字符。");
     if (c.state.stopping || c.initializing) throw new Error("会话正在准备或停止，请稍后再试。");
-    const stopRevision = c.stopRevision;
     const prompt = await prepareChatInput(this.projects, root, command.text, command.attachments, this.skills);
     if (
       this.closing ||
       this.movingFiles.has(root) ||
       c.state.stopping ||
       c.initializing ||
-      c.stopRevision !== stopRevision
+      (c.stopRevision ?? 0) > acceptedAt
     )
       throw new Error("会话正在准备、停止或退出，请稍后再试。");
     if (c.state.busy) {
