@@ -10,6 +10,7 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import type { ReaderUnitContent } from "../../shared/reader/projection.js";
 import type { TranslationGenerator } from "../../shared/translation/contracts.js";
+import { withProjectWriteLock } from "../project-writer.js";
 import { renameManaged } from "../managed-rename.js";
 import { maximumUnitBytes, type TranslationMetaInput, type TranslationModelInput } from "./model-io.js";
 
@@ -95,7 +96,7 @@ export function createTranslationResponseCache(root: string): TranslationRespons
         value = undefined;
       }
       if (value === undefined || !cacheEntrySchema.Check(value) || value.key !== key) {
-        await fs.rm(file, { force: true }).catch(() => undefined);
+        await withProjectWriteLock(root, () => fs.rm(file, { force: true })).catch(() => undefined);
         return undefined;
       }
       return value.response;
@@ -103,22 +104,25 @@ export function createTranslationResponseCache(root: string): TranslationRespons
     put: async (key, response) => {
       if (Buffer.byteLength(response, "utf8") > maximumUnitBytes) return;
       const bytes = Buffer.from(JSON.stringify({ version: cacheEntryVersion, key, response }) + "\n");
-      let temporary: string | undefined;
       try {
-        await fs.mkdir(directory, { recursive: true });
-        temporary = path.join(directory, `.paper30min-${randomUUID()}.tmp`);
-        const handle = await fs.open(temporary, "wx");
-        try {
-          await handle.writeFile(bytes);
-          await handle.sync();
-        } finally {
-          await handle.close();
-        }
-        await renameManaged(temporary, entryFile(key));
+        await withProjectWriteLock(root, async () => {
+          await fs.mkdir(directory, { recursive: true });
+          const temporary = path.join(directory, `.paper30min-${randomUUID()}.tmp`);
+          try {
+            const handle = await fs.open(temporary, "wx");
+            try {
+              await handle.writeFile(bytes);
+              await handle.sync();
+            } finally {
+              await handle.close();
+            }
+            await renameManaged(temporary, entryFile(key));
+          } finally {
+            await fs.rm(temporary, { force: true });
+          }
+        });
       } catch {
         // 缓存写入失败只是失去优化：任务继续按在线请求路径执行。
-      } finally {
-        if (temporary !== undefined) await fs.rm(temporary, { force: true }).catch(() => undefined);
       }
     },
   };

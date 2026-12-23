@@ -10,6 +10,31 @@ function errno(code: string): NodeJS.ErrnoException {
   return error;
 }
 
+test("managed-rename 退避期间基线改变，重试不能覆盖外部修改", async () => {
+  const directory = await realFs.mkdtemp(path.join(os.tmpdir(), "managed-rename-"));
+  try {
+    const source = path.join(directory, "next.tmp");
+    const target = path.join(directory, "current.json");
+    await realFs.writeFile(source, "新版本");
+    await realFs.writeFile(target, "基线");
+    await expect(
+      renameManaged(source, target, {
+        async beforeReplace() {
+          if ((await realFs.readFile(target, "utf8")) !== "基线") throw new Error("基线已变化");
+        },
+        async rename(from, to) {
+          if ((await realFs.readFile(to, "utf8")) === "基线") throw errno("EBUSY");
+          await realFs.rename(from, to);
+        },
+        delay: () => realFs.writeFile(target, "外部修改"),
+      }),
+    ).rejects.toThrow("基线已变化");
+    expect(await realFs.readFile(target, "utf8")).toBe("外部修改");
+  } finally {
+    await realFs.rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("managed-rename 瞬时 EPERM/EBUSY 有界重试后成功", async () => {
   const directory = await realFs.mkdtemp(path.join(os.tmpdir(), "managed-rename-"));
   try {

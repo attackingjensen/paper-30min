@@ -288,45 +288,47 @@ for (const point of ["revision-content", "revision-metadata", "before-current-re
   });
 }
 
-test("project-core 发布前 current 被外部推进时拒绝覆盖并保留候选", async () => {
-  const { created, source, revision: first } = await committedProject("基线竞争");
-  const second = await commitRevision({
-    root: created.root,
-    baseRevision: first.revisionId,
-    sourceSnapshotId: source.sourceSnapshotId,
-    files: testRevisionFiles(created.manifest.paper.id, "第二版", first.revisionId, "第一版"),
-  });
-  const manifestFile = path.join(created.root, "paper30min.json");
-  const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
-  manifest.paper.currentRevision = first.revisionId;
-  await fs.writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
-  let candidateId = "";
+for (const stage of ["revision-metadata", "before-current-replace"] as const) {
+  test(`project-core 在 ${stage} 时 current 被外部推进，拒绝覆盖并保留候选`, async () => {
+    const { created, source, revision: first } = await committedProject("基线竞争");
+    const second = await commitRevision({
+      root: created.root,
+      baseRevision: first.revisionId,
+      sourceSnapshotId: source.sourceSnapshotId,
+      files: testRevisionFiles(created.manifest.paper.id, "第二版", first.revisionId, "第一版"),
+    });
+    const manifestFile = path.join(created.root, "paper30min.json");
+    const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+    manifest.paper.currentRevision = first.revisionId;
+    await fs.writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
+    let candidateId = "";
 
-  await expect(
-    commitRevision(
-      {
-        root: created.root,
-        baseRevision: first.revisionId,
-        sourceSnapshotId: source.sourceSnapshotId,
-        files: testRevisionFiles(created.manifest.paper.id, "过期候选", first.revisionId, "第一版"),
-      },
-      {
-        async onCommitPoint(point, context) {
-          if (point === "revision-metadata") {
-            candidateId = context.revisionId!;
-            const changed = JSON.parse(await fs.readFile(manifestFile, "utf8"));
-            changed.paper.currentRevision = second.revisionId;
-            await fs.writeFile(manifestFile, JSON.stringify(changed, null, 2) + "\n");
-          }
+    await expect(
+      commitRevision(
+        {
+          root: created.root,
+          baseRevision: first.revisionId,
+          sourceSnapshotId: source.sourceSnapshotId,
+          files: testRevisionFiles(created.manifest.paper.id, "过期候选", first.revisionId, "第一版"),
         },
-      },
-    ),
-  ).rejects.toThrow(/清单|基线|current/);
+        {
+          async onCommitPoint(point, context) {
+            if (point === stage) {
+              candidateId = context.revisionId!;
+              const changed = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+              changed.paper.currentRevision = second.revisionId;
+              await fs.writeFile(manifestFile, JSON.stringify(changed, null, 2) + "\n");
+            }
+          },
+        },
+      ),
+    ).rejects.toThrow(/清单|基线|current/);
 
-  expect(JSON.parse(await fs.readFile(manifestFile, "utf8")).paper.currentRevision).toBe(second.revisionId);
-  expect((await openProject(created.root)).currentRevision).toEqual(second);
-  expect((await readRevision(created.root, candidateId)).baseRevision).toBe(first.revisionId);
-});
+    expect(JSON.parse(await fs.readFile(manifestFile, "utf8")).paper.currentRevision).toBe(second.revisionId);
+    expect((await openProject(created.root)).currentRevision).toEqual(second);
+    expect((await readRevision(created.root, candidateId)).baseRevision).toBe(first.revisionId);
+  });
+}
 
 test("project-core 整体搬迁后保持身份、current 和来源相对引用", async () => {
   const { created, source, revision } = await committedProject("搬迁前");

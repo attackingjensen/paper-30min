@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { constants, createReadStream } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
+import { withProjectWriteLock } from "./project-writer.js";
 import { renameManaged } from "./managed-rename.js";
 import type {
   ArxivImportProgress,
@@ -31,7 +32,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const sha256 = /^[a-f0-9]{64}$/;
 const jsonBudget = 1024 * 1024;
 const documentJsonBudget = 64 * 1024 * 1024;
-const writeQueues = new Map<string, Promise<void>>();
+export { withProjectWriteLock };
 
 export interface CreateProjectInput {
   parent: string;
@@ -216,7 +217,7 @@ function parseArxivImportProgress(value: unknown): ArxivImportProgress {
 /** 原子更新首次导入记录的 arXiv 进度；身份字段由 project-core 保持权威。 */
 export async function updateArxivImportProgress(root: string, progress: ArxivImportProgress): Promise<void> {
   const canonical = await canonicalRoot(root);
-  return serialized(canonical, async () => {
+  return withProjectWriteLock(canonical, async () => {
     const { manifest } = await readManifest(canonical);
     if (manifest.paper.currentRevision !== null) throw new Error("current 已存在，首次导入进度不再可写。");
     const record = parseImportRecord(
@@ -515,8 +516,7 @@ export async function atomicJson(file: string, value: unknown, beforeReplace?: (
     } finally {
       await handle.close();
     }
-    await beforeReplace?.();
-    await renameManaged(temporary, file);
+    await renameManaged(temporary, file, { beforeReplace });
   } finally {
     await fs.rm(temporary, { force: true });
   }
@@ -761,31 +761,6 @@ async function inspectProject(root: string) {
   };
 }
 
-async function serialized<T>(root: string, operation: () => Promise<T>): Promise<T> {
-  const previous = writeQueues.get(root) ?? Promise.resolve();
-  const result = previous.then(operation);
-  const tail = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  writeQueues.set(root, tail);
-  try {
-    return await result;
-  } finally {
-    if (writeQueues.get(root) === tail) writeQueues.delete(root);
-  }
-}
-
-/** 工程级写锁：与 commitRevision 等提交路径共用同一 per-root 串行队列。
- * 侧车等受管旁路写入必须经此与 current 推进互斥；root 需为规范路径。 */
-export function withProjectWriteLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
-  return serialized(root, operation);
-}
-
-export async function drainProjectWrites(root: string) {
-  await writeQueues.get(root);
-}
-
 async function writableParent(parent: string) {
   try {
     if (!path.isAbsolute(parent) || !(await fs.stat(parent)).isDirectory()) throw new Error();
@@ -812,25 +787,27 @@ export async function createProject(
     throw error;
   }
 
-  await hooks.onCommitPoint?.("project-manifest", {});
-  const manifest: ProjectManifest = {
-    formatVersion: 2,
-    id: randomUUID(),
-    name: input.name,
-    paper: { id: randomUUID(), currentRevision: null },
-  };
-  const importRecord: ProjectImportRecord = {
-    formatVersion: 1,
-    id: randomUUID(),
-    projectId: manifest.id,
-    paperId: manifest.paper.id,
-  };
-  const importFile = path.join(root, initialImportName);
-  await fs.mkdir(path.dirname(importFile), { recursive: true });
-  await atomicJson(path.join(root, manifestName), manifest);
-  await hooks.onCommitPoint?.("import-record", {});
-  await atomicJson(importFile, importRecord);
-  return { root, manifest, importRecord, currentRevision: null };
+  return withProjectWriteLock(await canonicalRoot(root), async () => {
+    await hooks.onCommitPoint?.("project-manifest", {});
+    const manifest: ProjectManifest = {
+      formatVersion: 2,
+      id: randomUUID(),
+      name: input.name,
+      paper: { id: randomUUID(), currentRevision: null },
+    };
+    const importRecord: ProjectImportRecord = {
+      formatVersion: 1,
+      id: randomUUID(),
+      projectId: manifest.id,
+      paperId: manifest.paper.id,
+    };
+    const importFile = path.join(root, initialImportName);
+    await fs.mkdir(path.dirname(importFile), { recursive: true });
+    await atomicJson(path.join(root, manifestName), manifest);
+    await hooks.onCommitPoint?.("import-record", {});
+    await atomicJson(importFile, importRecord);
+    return { root, manifest, importRecord, currentRevision: null };
+  });
 }
 
 export async function openProject(root: string): Promise<ProjectCoreSnapshot> {
@@ -937,7 +914,7 @@ export async function publishSourceSnapshot(
     "createdAt",
   ]);
   const root = await canonicalRoot(input.root);
-  return serialized(root, async () => {
+  return withProjectWriteLock(root, async () => {
     const { manifest } = await readManifest(root);
     const sourceSnapshotId = randomUUID();
     const staged = await stageFiles(root, "source", files);
@@ -987,7 +964,7 @@ export async function commitRevision(
     "committedAt",
   ]);
   const root = await canonicalRoot(input.root);
-  return serialized(root, async () => {
+  return withProjectWriteLock(root, async () => {
     const initial = await inspectProject(root);
     const manifest = initial.snapshot.manifest;
     const current = manifest.paper.currentRevision;
@@ -1050,16 +1027,16 @@ export async function commitRevision(
       ...manifest,
       paper: { ...manifest.paper, currentRevision: revisionId },
     };
+    await hooks.onCommitPoint?.("before-current-replace", { revisionId });
     await atomicJson(path.join(root, manifestName), nextManifest, async () => {
+      await loadSourceSnapshot(root, manifest, input.sourceSnapshotId);
+      if (input.baseRevision) await loadRevision(root, manifest, input.baseRevision);
+      await loadRevision(root, manifest, revisionId);
       const latest = await readManifest(root);
       if (!latest.bytes.equals(initial.manifestBytes))
         throw new Error("工程清单在提交期间发生变化，拒绝覆盖 current；候选已保留。");
       if (latest.manifest.paper.currentRevision !== input.baseRevision)
         throw new Error("current 基线在提交期间发生变化，拒绝发布；候选已保留。");
-      await loadSourceSnapshot(root, latest.manifest, input.sourceSnapshotId);
-      if (input.baseRevision) await loadRevision(root, latest.manifest, input.baseRevision);
-      await loadRevision(root, latest.manifest, revisionId);
-      await hooks.onCommitPoint?.("before-current-replace", { revisionId });
     });
     return revision;
   });
@@ -1080,7 +1057,7 @@ export async function completePublishedRevision(
   validateMetadata?: (revision: ProjectRevisionRecord) => void,
 ): Promise<ProjectRevisionRecord> {
   root = await canonicalRoot(root);
-  return serialized(root, async () => {
+  return withProjectWriteLock(root, async () => {
     const initial = await readManifest(root);
     const { manifest } = initial;
     if (manifest.paper.currentRevision !== null) throw new Error("current 已存在，不能按首次导入候选推进。");
@@ -1093,26 +1070,20 @@ export async function completePublishedRevision(
       ...manifest,
       paper: { ...manifest.paper, currentRevision: revisionId },
     };
+    await hooks.onCommitPoint?.("before-current-replace", { revisionId });
     await atomicJson(path.join(root, manifestName), nextManifest, async () => {
+      const current = await loadRevision(root, manifest, revisionId);
+      // 重载记录必须与初始记录完全一致：换源、改警告/版本/时间都拒绝。
+      if (!isDeepStrictEqual(current, revision))
+        throw new Error("候选 revision 元数据在提交期间发生变化，拒绝推进 current。");
+      if (current.baseRevision !== null) throw new Error("候选基线在提交期间发生变化，拒绝推进 current。");
+      await loadSourceSnapshot(root, manifest, current.sourceSnapshotId);
+      validateMetadata?.(current);
       const latest = await readManifest(root);
       if (!latest.bytes.equals(initial.bytes))
         throw new Error("工程清单在提交期间发生变化，拒绝覆盖 current；候选已保留。");
       if (latest.manifest.paper.currentRevision !== null)
         throw new Error("current 基线在提交期间发生变化，拒绝发布；候选已保留。");
-      // 与 commitRevision 同序复核：来源快照与候选内容在提交窗口内未被外部篡改。
-      const recheck = async (): Promise<void> => {
-        const current = await loadRevision(root, latest.manifest, revisionId);
-        // 重载记录必须与初始记录完全一致：换源、改警告/版本/时间都拒绝。
-        if (!isDeepStrictEqual(current, revision))
-          throw new Error("候选 revision 元数据在提交期间发生变化，拒绝推进 current。");
-        if (current.baseRevision !== null) throw new Error("候选基线在提交期间发生变化，拒绝推进 current。");
-        await loadSourceSnapshot(root, latest.manifest, current.sourceSnapshotId);
-        validateMetadata?.(current);
-      };
-      await recheck();
-      await hooks.onCommitPoint?.("before-current-replace", { revisionId });
-      // 注入点/外部写入可能发生在复核之后：替换前再核验一次。
-      await recheck();
     });
     return revision;
   });
@@ -1131,7 +1102,7 @@ export async function inspectImportCandidate(
   revisionId: string,
 ): Promise<"published" | "residual" | "absent"> {
   root = await canonicalRoot(root);
-  return serialized(root, async () => {
+  return withProjectWriteLock(root, async () => {
     const { manifest } = await readManifest(root);
     if (manifest.paper.currentRevision !== null) throw new Error("current 已存在，首次导入候选不再可探测或清理。");
     if (!uuid.test(revisionId)) throw new Error("candidateRevisionId 无效。");

@@ -22,6 +22,7 @@ import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as httpFetch, type Dispatch
 import type { AgentCommand, ChatMessage, ChatSession, ThinkingLevel } from "../shared/contracts.js";
 import type { ModelConfig } from "./agent-settings.js";
 import { ProjectService, type AgentProject } from "./project-service.js";
+import { withProjectWriteLock } from "./project-writer.js";
 import { createProjectTools, redactData } from "./agent-tools.js";
 import type { ChatTool } from "../shared/contracts.js";
 import { createWebTools } from "./web-tools.js";
@@ -172,6 +173,11 @@ function guardedStream(
   };
 }
 
+// Pi 打开旧会话时会原地迁移记录。只查看历史时，不应因此长期占用工程。
+function openSession(root: string, file: string) {
+  return withProjectWriteLock(root, async () => SessionManager.open(file, path.dirname(file), root), "operation");
+}
+
 export class AgentService {
   private conversations = new Map<string, Conversation>();
   private closing = false;
@@ -205,7 +211,7 @@ export class AgentService {
           c.session = undefined;
           await c.network?.destroy();
           c.network = undefined;
-          c.manager = SessionManager.open(file, path.dirname(file), root);
+          c.manager = await openSession(root, file);
           this.sync(c);
           this.emit(c);
         }
@@ -289,12 +295,17 @@ export class AgentService {
     this.conversations.set(this.key(root, c.state.id), c);
     return c;
   }
-  private async directory(root: string) {
+  private async directory(root: string, create = false) {
     // Do not let hidden session paths escape the already validated project root.
     for (const dir of [".pi", ".pi/sessions"]) {
       const target = path.join(root, dir);
-      await fs.mkdir(target, { recursive: true });
-      if ((await fs.lstat(target)).isSymbolicLink() || (await fs.realpath(target)) !== path.resolve(target))
+      if (create) await fs.mkdir(target, { recursive: true });
+      const entry = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
+        if (!create && error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (!entry) break;
+      if (entry.isSymbolicLink() || (await fs.realpath(target)) !== path.resolve(target))
         throw new Error("会话目录不能链接到工程外。");
     }
     return path.join(root, ".pi", "sessions");
@@ -307,7 +318,7 @@ export class AgentService {
     // list(cwd, dir) filters the stored cwd; listAll(dir) keeps portable project sessions visible after a move.
     const file = (await SessionManager.listAll(dir)).find((info) => info.id === id)?.path;
     if (!file || (await fs.lstat(file)).isSymbolicLink()) throw new Error("找不到此会话。");
-    return this.add(root, SessionManager.open(file, dir, root));
+    return this.add(root, await openSession(root, file));
   }
   private async prepare(c: Conversation, config: ModelConfig, project: AgentProject) {
     const selected = config.models.find((m) => m.id === config.selectedModelId);
@@ -554,7 +565,7 @@ export class AgentService {
         const queued = c.session?.clearQueue().followUp ?? [];
         await c.session?.abort();
         await c.run;
-        this.preserveQueued(c, queued);
+        await this.preserveQueued(c, queued);
       }
       return c.state;
     }
@@ -563,13 +574,30 @@ export class AgentService {
     if (this.closing) throw new Error("应用正在退出。");
     if (this.movingFiles.has(root)) throw new Error("工程正在移动文件，请稍后再操作会话。");
     if (command.type === "materials") return chatMaterials(this.projects, root, this.skills);
-    const dir = await this.directory(root);
+    const release =
+      command.type === "list" || command.type === "open" ? undefined : await this.projects.retainAgentWriter(project);
+    try {
+      return await this.dispatchSession(command, project, config);
+    } finally {
+      const run = command.type === "send" && this.conversations.get(this.key(root, command.id))?.run;
+      if (release && run) void run.then(release, release);
+      else await release?.();
+    }
+  }
+
+  private async dispatchSession(
+    command: Extract<AgentCommand, { type: "create" | "list" | "open" | "branch" | "send" }>,
+    project: AgentProject,
+    config: ModelConfig,
+  ) {
+    const { root } = project;
+    const dir = await this.directory(root, command.type === "create");
     if (command.type === "list") {
       const saved = await SessionManager.listAll(dir);
       for (const info of saved) {
         if (this.conversations.has(this.key(root, info.id))) continue;
         if ((await fs.lstat(info.path)).isSymbolicLink()) throw new Error("会话文件不能为符号链接。");
-        this.add(root, SessionManager.open(info.path, dir, root));
+        this.add(root, await openSession(root, info.path));
       }
       return [...this.conversations.values()]
         .filter((c) => c.state.root === root)
@@ -654,7 +682,7 @@ export class AgentService {
           previousUser
         )
           c.manager.appendMessage({ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() });
-        this.preserveQueued(c, c.session?.clearQueue().followUp ?? []);
+        await this.preserveQueued(c, c.session?.clearQueue().followUp ?? []);
         c.unsubscribe?.();
         c.unsubscribe = undefined;
         c.session?.dispose();
@@ -682,20 +710,26 @@ export class AgentService {
         const queued = c.session?.clearQueue().followUp ?? [];
         await c.session?.abort();
         await c.run;
-        this.preserveQueued(c, queued);
+        await this.preserveQueued(c, queued);
         c.session?.dispose();
         await c.network?.destroy();
       }),
     );
   }
-  private preserveQueued(c: Conversation, messages: string[]) {
+  private async preserveQueued(c: Conversation, messages: string[]) {
     if (!messages.length) return;
-    for (const text of messages)
-      c.manager.appendMessage({
-        role: "user",
-        content: [{ type: "text", text: "本条排队消息尚未送达模型，未执行。保留提交时的材料：\n\n" + text }],
-        timestamp: Date.now(),
-      });
+    await withProjectWriteLock(
+      c.state.root,
+      async () => {
+        for (const text of messages)
+          c.manager.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "本条排队消息尚未送达模型，未执行。保留提交时的材料：\n\n" + text }],
+            timestamp: Date.now(),
+          });
+      },
+      "operation",
+    );
     this.sync(c);
     this.emit(c);
   }
