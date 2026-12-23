@@ -39,10 +39,15 @@ const desktop: Desktop = {
   openLink: (url) => ipcRenderer.invoke("project:openLink", url),
   choose: (kind) => ipcRenderer.invoke("project:choose", kind),
   openFile: (root, path) => ipcRenderer.invoke("project:openFile", root, path),
-  watchPdfUploadConfirm: (listener) => {
+  watchPdfUploadConfirm: (listener, dismiss) => {
     const changed = (_event: Electron.IpcRendererEvent, confirmation: PdfUploadConfirmation) => listener(confirmation);
     ipcRenderer.on("pdf:uploadConfirm", changed);
-    return () => ipcRenderer.removeListener("pdf:uploadConfirm", changed);
+    const dismissed = (_event: Electron.IpcRendererEvent, id: string) => dismiss(id);
+    ipcRenderer.on("pdf:dismissUploadConfirm", dismissed);
+    return () => {
+      ipcRenderer.removeListener("pdf:uploadConfirm", changed);
+      ipcRenderer.removeListener("pdf:dismissUploadConfirm", dismissed);
+    };
   },
   replyPdfUploadConfirm: (reply: PdfUploadConfirmationReply) =>
     ipcRenderer.invoke("pdf:uploadConfirmReply", reply) as Promise<void>,

@@ -16,6 +16,7 @@ import type {
   CoreCommand,
   ProjectCoreSnapshot,
 } from "../src/shared/contracts";
+import { withProjectWriteLock } from "../src/main/project-writer";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { absHtml } from "./fixtures/arxiv-abs";
 import { latexmlDocument, FIG2_SRC } from "./fixtures/arxiv-latexml";
@@ -37,7 +38,7 @@ let remotePageRequests: string[];
 let server: Server | null = null;
 let baseUrl = "";
 let requests: string[] = [];
-let routes: Map<string, { bytes: Buffer; mime: string }>;
+let routes: Map<string, { bytes: Buffer; mime: string; partial?: boolean }>;
 
 function fullRoutes(): Map<string, { bytes: Buffer; mime: string }> {
   return new Map([
@@ -62,7 +63,8 @@ async function startServer() {
       return;
     }
     res.writeHead(200, { "content-type": route.mime });
-    res.end(route.bytes);
+    if (route.partial) res.write(route.bytes.subarray(0, 64));
+    else res.end(route.bytes);
   });
   await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
   const address = server!.address();
@@ -760,4 +762,57 @@ test("arxiv-import 真实 Electron 同版异字节新快照候选，撤稿新版
   if (!blocked.ok) expect(blocked.diagnostic.code).toBe("arxiv-version-withdrawn");
   expect(requests.some((url) => url === `/html/${ID}v2`)).toBe(false);
   expect((await open(imported.root)).manifest.paper.currentRevision).toBe(imported.revision.revisionId);
+});
+
+test("arxiv-import R3 close 下载中退出，重开保留未完成记录且不重试", async () => {
+  const name = "下载中退出";
+  const root = path.join(sandbox, name);
+  routes.set(HTML_PATH, { ...routes.get(HTML_PATH)!, partial: true });
+  let pending = 0;
+  let posts = 0;
+  server!.on("request", (request, response) => {
+    if (request.method === "POST") posts++;
+    if (request.url !== HTML_PATH) return;
+    pending++;
+    response.once("close", () => pending--);
+  });
+  const dialog = await openArxivCreation(ID, name);
+  await dialog.getByRole("button", { name: "创建工程", exact: true }).click();
+  await expect.poll(() => pending).toBe(1);
+  const claim = () => withProjectWriteLock(root, async () => true, "operation");
+  await expect(claim()).rejects.toThrow(/占用/);
+  const before = requests.length;
+  const started = performance.now();
+  await desktop.close();
+  const elapsedMs = performance.now() - started;
+  expect(desktopProcess.exitCode).toBe(0);
+  await expect.poll(() => pending).toBe(0);
+  await expect(claim()).resolves.toBe(true);
+  const postsAtExit = posts;
+  await launch();
+  await desktop.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+  }, root);
+  await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
+  const recovery = page.getByRole("dialog", { name: "从 arXiv 新建工程", exact: true });
+  await expect(recovery.getByRole("button", { name: "恢复导入", exact: true })).toBeVisible();
+  const opened = await open(root);
+  console.log(
+    "R3_CLOSE",
+    JSON.stringify({
+      scenario: "arxiv",
+      elapsedMs,
+      pending,
+      reopenPosts: posts - postsAtExit,
+      addedRequests: requests.length - before,
+    }),
+  );
+  expect(opened.manifest.paper.currentRevision).toBeNull();
+  expect(opened.importRecord?.arxiv).toMatchObject({
+    reference: { version: 1 },
+    nextAction: "fetch-snapshot",
+    diagnostic: { code: "arxiv-fetch-cancelled" },
+  });
+  expect(requests).toHaveLength(before);
+  expect(posts).toBe(0);
 });

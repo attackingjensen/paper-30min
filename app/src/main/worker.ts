@@ -7,23 +7,36 @@ import type {
   Command,
   CoreCommand,
   PdfImportMachineConfig,
-  PdfImportWorkerCommand,
+  TaskCommand,
   PdfUploadConfirmationReply,
 } from "../shared/contracts.js";
+import { defaultAgentSettings } from "../shared/contracts.js";
 import type { BaiduUploadConfirmationRequest } from "../shared/parsing.js";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, type Dispatcher } from "undici";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { ProductSkills } from "./product-skills.js";
-import { reconvertParseCandidate, publishParseCandidate } from "./parsing/pdf-import.js";
-import { listBaiduPdfParseTasks } from "./parsing/baidu-task.js";
-import type { PdfReparseCommandResult } from "../shared/contracts.js";
-import { settleTranslationTasks } from "./translation/run.js";
+import { tasks, isTask, type TaskContext } from "./task-registry.js";
 
 const port = process.parentPort!;
-/** 进行中的 PDF 操作：operationId → 取消控制器与完成信号（worker 进程内权威）。
- * shutdown 必须先 abort 再等待 done 全部落定，才能关闭工程服务。 */
-const pdfOperations = new Map<string, { controller: AbortController; done: Promise<void> }>();
+type Settings = { model: ModelConfig } | { pdf: PdfImportMachineConfig } | { error: string };
+const settingsRequests = new Map<number, (settings: Settings) => void>();
+
+async function settingsFor(id: number, taskConfig: "model" | "pdf") {
+  const { promise, resolve } = Promise.withResolvers<Settings>();
+  settingsRequests.set(id, resolve);
+  port.postMessage({ id, taskConfig });
+  const settings = await promise.finally(() => settingsRequests.delete(id));
+  if ("error" in settings) throw new Error(settings.error);
+  return settings;
+}
+
+async function modelFor(id: number) {
+  const settings = await settingsFor(id, "model");
+  if (!("model" in settings)) throw new Error("缺少模型配置。");
+  return settings.model;
+}
+
 /** 上传确认往返：confirmationId → resolver；应答须同时匹配 operationId 与 confirmationId，
  * 只有 confirmed === true 才发起上传；未应答前不发起 POST。 */
 const pdfConfirmations = new Map<string, { operationId: string; resolve: (confirmed: boolean) => void }>();
@@ -45,7 +58,10 @@ function requestUploadConfirmation(
     pdfConfirmations.delete(confirmationId);
     resolve(confirmed);
   };
-  const abort = () => settle(false);
+  const abort = () => {
+    port.postMessage({ dismissUploadConfirm: confirmationId });
+    settle(false);
+  };
   signal.addEventListener("abort", abort, { once: true });
   pdfConfirmations.set(confirmationId, { operationId, resolve: settle });
   port.postMessage({ pdfUploadConfirm: { operationId, confirmationId, request } });
@@ -58,95 +74,70 @@ function pdfDispatcher(config: PdfImportMachineConfig): Dispatcher {
   return new Agent();
 }
 
-/** 离线重转换／候选发布的取消包装：core-commands 的无配置路径不携带信号，
- * worker 侧注入取消并注册完成信号供 shutdown 等待；中止时不推进 current。 */
-async function dispatchPdfOffline(
-  command: Extract<CoreCommand, { type: "corePdfReconvert" | "corePdfPublishCandidate" }>,
-): Promise<unknown> {
-  const controller = new AbortController();
-  let done: Promise<void>;
-  const run = (async () => {
-    if (command.type === "corePdfPublishCandidate") {
-      controller.signal.throwIfAborted();
-      return publishParseCandidate({
-        root: command.root,
-        parseBatchId: command.parseBatchId,
-        baseRevision: command.baseRevision,
-        ...(command.resolutions === undefined ? {} : { resolutions: command.resolutions }),
-        signal: controller.signal,
-      });
+async function executeTask(id: number, command: TaskCommand, task: TaskContext) {
+  const { signal, phase } = task;
+  if ("root" in command) task.bindRoot(command.root);
+  switch (command.type) {
+    case "coreTranslationStart":
+    case "coreTranslationFillGaps":
+    case "coreTranslationUpdateStale":
+    case "coreTranslationRetranslate": {
+      const config = await modelFor(id);
+      return dispatchCoreCommand(
+        command,
+        undefined,
+        {
+          config,
+          onCommitted: () =>
+            port.postMessage({ translationCommitted: { root: command.root, language: command.language } }),
+        },
+        task,
+      );
     }
-    const candidate = await reconvertParseCandidate({
-      root: command.root,
-      parseBatchId: command.parseBatchId,
-      baseRevision: command.baseRevision,
-      signal: controller.signal,
-    });
-    const tasks = await listBaiduPdfParseTasks(command.root);
-    const task = tasks.find((entry) => entry.parseBatchId === command.parseBatchId);
-    if (!task) throw new Error("PDF 云端任务不存在。");
-    controller.signal.throwIfAborted();
-    const metadata = candidate.metadata?.pdfParse;
-    const warnings =
-      metadata !== null && typeof metadata === "object" && "warnings" in metadata ? metadata.warnings : undefined;
-    const { assets: _assets, metadata: _metadata, ...summary } = candidate;
-    return {
-      outcome: "candidate",
-      task,
-      candidate: summary,
-      warnings: Array.isArray(warnings) ? warnings : [],
-    } satisfies PdfReparseCommandResult;
-  })();
-  done = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  const key = randomUUID();
-  pdfOperations.set(key, { controller, done });
-  try {
-    return await run;
-  } finally {
-    pdfOperations.delete(key);
+    case "corePdfImport":
+    case "corePdfResume":
+    case "corePdfReparse":
+    case "corePdfResumeReparse":
+    case "coreArxivPdfFallbackImport": {
+      const settings = await settingsFor(id, "pdf");
+      if (!("pdf" in settings)) throw new Error("缺少解析配置。");
+      if (signal.aborted) return { outcome: "cancelled" };
+      const config = settings.pdf;
+      const network = pdfDispatcher(config);
+      try {
+        phase(command.type === "corePdfResume" || command.type === "corePdfResumeReparse" ? "recovering" : "running");
+        return await dispatchCoreCommand(
+          command,
+          {
+            config: { endpoint: config.endpoint, model: config.model, apiKey: config.apiKey, dispatcher: network },
+            confirmUpload: async (request) => {
+              phase("confirming");
+              const confirmed = await requestUploadConfirmation(command.operationId, request, signal);
+              if (confirmed) phase("running");
+              return confirmed;
+            },
+            signal,
+          },
+          undefined,
+          task,
+        );
+      } finally {
+        await network.destroy();
+      }
+    }
+    default:
+      signal.throwIfAborted();
+      phase(
+        command.type === "corePdfPublishCandidate" || command.type === "coreArxivPublishCandidate"
+          ? "committing"
+          : command.type === "coreArxivResume"
+            ? "recovering"
+            : "running",
+      );
+      return dispatchCoreCommand(command, undefined, undefined, task);
   }
 }
 
-async function dispatchPdfCloud(command: PdfImportWorkerCommand): Promise<unknown> {
-  const inner = command.command;
-  if (pdfOperations.has(inner.operationId)) throw new Error(`PDF 操作已在进行中：${inner.operationId}`);
-  const controller = new AbortController();
-  if (command.cancelBeforeStart) controller.abort();
-  let network: Dispatcher;
-  let run: Promise<unknown>;
-  try {
-    // 构造失败不得占用 operationId：network 构造纳入同一清理路径。
-    network = pdfDispatcher(command.config);
-    run = dispatchCoreCommand(inner, {
-      config: {
-        endpoint: command.config.endpoint,
-        model: command.config.model,
-        apiKey: command.config.apiKey,
-        dispatcher: network,
-      },
-      confirmUpload: (request) => requestUploadConfirmation(inner.operationId, request, controller.signal),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    controller.abort();
-    throw error;
-  }
-  const done = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  pdfOperations.set(inner.operationId, { controller, done });
-  try {
-    return await run;
-  } finally {
-    for (const entry of pdfConfirmations.values()) if (entry.operationId === inner.operationId) entry.resolve(false);
-    if (pdfOperations.get(inner.operationId)?.controller === controller) pdfOperations.delete(inner.operationId);
-    await network.destroy();
-  }
-}
 const service = new ProjectService(process.argv[2]);
 let shuttingDown = false;
 const agent = new AgentService(
@@ -169,29 +160,17 @@ port.on(
   }: {
     data: {
       id: number;
-      command?:
-        | Command
-        | { type: "agent"; command: AgentCommand; config: ModelConfig }
-        | {
-            type: "translationStart";
-            command: Extract<
-              CoreCommand,
-              {
-                type:
-                  | "coreTranslationStart"
-                  | "coreTranslationFillGaps"
-                  | "coreTranslationUpdateStale"
-                  | "coreTranslationRetranslate";
-              }
-            >;
-            config: ModelConfig;
-          }
-        | PdfImportWorkerCommand;
+      command?: Command | { type: "agent"; command: AgentCommand };
+      settings?: Settings;
       shutdown?: boolean;
       pdfUploadConfirmReply?: PdfUploadConfirmationReply;
       error?: string;
     };
   }) => {
+    if (data.settings) {
+      settingsRequests.get(data.id)?.(data.settings);
+      return;
+    }
     if (data.pdfUploadConfirmReply !== undefined) {
       const reply = data.pdfUploadConfirmReply;
       const entry = pdfConfirmations.get(reply.confirmationId);
@@ -209,10 +188,7 @@ port.on(
         // 先以拒绝解决全部未决确认并中止全部操作，等待落定后再关服务，
         // 保证退出时任务现场完整、无新增 POST。
         for (const entry of Array.from(pdfConfirmations.values())) entry.resolve(false);
-        for (const operation of Array.from(pdfOperations.values())) operation.controller.abort();
-        await Promise.allSettled([...pdfOperations.values()].map((operation) => operation.done));
-        await settleTranslationTasks();
-        await agent.close();
+        await Promise.all([tasks.shutdown(), agent.close()]);
         await service.close();
         // 落定应答发出后主动退出：主进程等 exit 事件再 app.exit，
         // 不再依赖恒等 2s 强杀收尾中的进程。
@@ -227,40 +203,35 @@ port.on(
           command.command.type === "selectModel"
         )
           throw new Error("无效的模型命令。");
-        value = await agent.dispatch(command.command, command.config);
-      } else if (command?.type === "pdfImport") {
-        value = await runCore(command.command, (inner) => dispatchPdfCloud({ ...command, command: inner }));
+        value = await agent.dispatch(
+          command.command,
+          command.command.type === "send"
+            ? () => modelFor(data.id)
+            : { ...defaultAgentSettings, keys: {}, unreadableKeys: [] },
+        );
+      } else if (command?.type === "closeProject") {
+        value = await service.drainProject(command.root, (root) => tasks.stopProject(root));
       } else if (command?.type === "move") {
         value = await agent.withFileMove(command.root, () => service.dispatch(command));
-      } else if (command?.type === "translationStart") {
-        value = await runCore(command.command, (inner) =>
-          dispatchCoreCommand(inner, undefined, {
-            config: command.config,
-            onCommitted: () =>
-              port.postMessage({
-                translationCommitted: { root: inner.root, language: inner.language },
-              }),
-          }),
-        );
       } else if (command && isCoreCommand(command)) {
-        value = await runCore(command, async (inner) => {
-          if (inner.type === "corePdfReconvert" || inner.type === "corePdfPublishCandidate")
-            return dispatchPdfOffline(inner);
-          if (inner.type === "coreArxivCancel") {
-            const pdfOperation = pdfOperations.get(inner.operationId);
-            pdfOperation?.controller.abort();
-            const arxivResult = (await dispatchCoreCommand(inner)) as { cancelled: boolean };
-            return { cancelled: arxivResult.cancelled || pdfOperation !== undefined };
-          }
-          return dispatchCoreCommand(inner);
-        });
+        if (isTask(command))
+          value = await tasks.run(command, (task) => runCore(command, (inner) => executeTask(data.id, inner, task)));
+        else if (
+          command.type === "coreTasks" ||
+          command.type === "coreTranslationStop" ||
+          command.type === "coreTaskStatus" ||
+          command.type === "coreTaskCancel" ||
+          command.type === "coreArxivCancel"
+        )
+          value = await dispatchCoreCommand(command);
+        else value = await runCore(command, (inner) => dispatchCoreCommand(inner));
       } else value = await service.dispatch(command!);
       port.postMessage({
         id: data.id,
         value,
       });
     } catch (error) {
-      port.postMessage({ id: data.id, error: (error as Error).message });
+      port.postMessage({ id: data.id, error: error instanceof Error ? error.message : String(error) });
     }
   },
 );

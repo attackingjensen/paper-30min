@@ -17,6 +17,7 @@ import type {
   ProjectRevisionRecord,
 } from "../src/shared/contracts";
 import type { PdfParseTaskRecord } from "../src/shared/parsing";
+import { withProjectWriteLock } from "../src/main/project-writer";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { projectSentenceText } from "../src/shared/document/anchor";
 import type { VerificationRecord } from "../src/shared/verification";
@@ -519,6 +520,32 @@ test("pdf-import 真实 Electron 显式确认上传，全文发布后断网重�
   expect(counts.posts + counts.queries + counts.downloads).toBe(requestsBefore);
 });
 
+test("pdf-import 确认中按操作身份停止，迟到同意也不上传", async () => {
+  await captureConfirmations();
+  const root = await createCoreProject("停止确认");
+  const snapshot = await snapshotPdf(root);
+  const alias = path.join(path.dirname(root), "确认别名");
+  await fs.symlink(root, alias, process.platform === "win32" ? "junction" : "dir");
+  const { run, operationId } = startImport(alias, snapshot.sourceSnapshotId);
+  await expect(confirmDialog()).toBeVisible();
+  const status = () => invoke({ type: "coreTaskStatus", operationId });
+  expect(await invoke({ type: "coreTasks", root: alias })).toMatchObject([{ operationId, root, phase: "confirming" }]);
+  await fs.unlink(alias);
+  expect(await invoke({ type: "coreTasks", root })).toMatchObject([{ operationId, phase: "confirming" }]);
+  expect(await status()).toMatchObject({ operationId, phase: "confirming" });
+  await expect(
+    invoke({ type: "corePdfImport", root, operationId, sourceSnapshotId: snapshot.sourceSnapshotId }),
+  ).rejects.toThrow();
+  expect(await invoke({ type: "coreTaskCancel", operationId })).toEqual({ cancelled: true });
+  expect(await run).toMatchObject({ outcome: "cancelled" });
+  await expect(confirmDialog()).toHaveCount(0);
+  const [late] = await readCapturedConfirmations();
+  await replyConfirmation(operationId, late.confirmationId, true);
+  expect(await status()).toMatchObject({ phase: "cancelled" });
+  expect(await invoke({ type: "corePdfTasks", root })).toEqual([]);
+  expect(counts.posts).toBe(0);
+});
+
 test("pdf-import 真实 Electron 拒绝上传确认：零 POST、零任务记录", async () => {
   const root = await createCoreProject("拒绝上传");
   const snapshot = await snapshotPdf(root);
@@ -576,7 +603,7 @@ test("pdf-import 真实 Electron 受理后停止，重开应用恢复沿用原�
   expect(resumed.task.jobId).toBe(first.task.jobId);
   const tree = await readTree(root, resumed.revision.revisionId);
   expect(projectSentenceText(tree, firstSentence(tree))).toBe("First page paragraph");
-  void operationId;
+  expect(await invoke({ type: "coreTaskStatus", operationId })).toBeNull();
 });
 
 test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任务号恢复，绝不重传", async () => {
@@ -592,12 +619,13 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   // 重解析：受控服务返回无 jobId 回执，任务进入 unknown；首次导入任务已结束不阻塞。
   failReceipt = true;
   results.push(() => parseResponse("Second page text v2"));
+  const operationId = nextOperation();
   const reparse = invoke<PdfReparseCommandResult>({
     type: "corePdfReparse",
     root,
     sourceSnapshotId: snapshot.sourceSnapshotId,
     baseRevision: published.revision.revisionId,
-    operationId: nextOperation(),
+    operationId,
   });
   await expect(confirmDialog()).toBeVisible();
   await page.getByRole("button", { name: "确认上传并解析" }).click();
@@ -605,6 +633,7 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   expect(unknown.outcome).toBe("incomplete");
   if (unknown.outcome !== "incomplete") throw new Error("expected unknown submission");
   expect(unknown.task.phase).toBe("unknown");
+  expect(await invoke({ type: "coreTaskStatus", operationId })).toMatchObject({ phase: "recovery-required" });
   expect(unknown.diagnostic.code).toBe("baidu-submit-receipt-invalid");
   const postsBefore = counts.posts;
 
@@ -1214,4 +1243,52 @@ test("pdf-import 真实 Electron 用户核验：未确认拒绝，显式确认�
   });
   expect(records).toHaveLength(1);
   expect(records[0].verificationId).toBe(record.verificationId);
+});
+
+test("pdf-import R3 close 等待确认时关闭工程，迟到同意不上传，重开仍可恢复", async () => {
+  await captureConfirmations();
+  const root = await createFromHome();
+  const [{ operationId, confirmationId }] = await readCapturedConfirmations();
+  const status = () => invoke<{ phase: string }>({ type: "coreTaskStatus", operationId });
+  expect(await status()).toMatchObject({ phase: "confirming" });
+  const claim = () => withProjectWriteLock(root, async () => true, "operation");
+  await expect(claim()).rejects.toThrow(/占用/);
+  const started = performance.now();
+  await invoke({ type: "closeProject", root });
+  const elapsedMs = performance.now() - started;
+  const phase = (await status()).phase;
+  const pending = Number(
+    ["preparing", "confirming", "running", "committing", "cancelling", "recovering"].includes(phase),
+  );
+  await expect(claim()).resolves.toBe(true);
+  const postsAtClose = counts.posts;
+  const reopened = await invoke({ type: "open", root });
+  expect(reopened).toMatchObject({ session: { state: "recovery" }, pdfSourceSnapshotId: expect.any(String) });
+  await replyConfirmation(operationId, confirmationId, true);
+  const parsed = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  console.log(
+    "R3_CLOSE",
+    JSON.stringify({ scenario: "pdf", elapsedMs, pending, reopenPosts: counts.posts - postsAtClose, phase }),
+  );
+  expect(phase).toBe("cancelled");
+  expect(parsed).toEqual([]);
+  expect(counts.posts).toBe(0);
+});
+
+test("pdf-import 关闭队首工程只撤销它的上传确认，第二个工程仍可单独同意", async () => {
+  await captureConfirmations();
+  const a = await createCoreProject("关闭甲");
+  const b = await createCoreProject("保留乙");
+  const first = startImport(a, (await snapshotPdf(a)).sourceSnapshotId);
+  await expect(confirmDialog()).toBeVisible();
+  const second = startImport(b, (await snapshotPdf(b)).sourceSnapshotId);
+  await expect.poll(async () => (await readCapturedConfirmations()).length).toBe(2);
+  await invoke({ type: "closeProject", root: a });
+  expect((await first.run).outcome).toBe("cancelled");
+  expect(counts.posts).toBe(0);
+  await expect(confirmDialog()).toBeVisible();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(confirmDialog()).toHaveCount(0);
+  expect((await second.run).outcome).toBe("published");
+  expect(counts.posts).toBe(1);
 });

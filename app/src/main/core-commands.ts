@@ -1,6 +1,7 @@
 import { publishRevision } from "./revision-publication.js";
 import type { CoreCommand } from "../shared/contracts.js";
 import {
+  canonicalRoot,
   createProject,
   openProject,
   publishSourceSnapshot,
@@ -56,8 +57,7 @@ import { hasActiveTranslationTask, runProjectTranslation, stopTranslationTasks }
 import { mutateAnnotation } from "./annotations/commands.js";
 import { readAnnotationStore } from "./annotations/store.js";
 
-/** 进行中的 arXiv 导入/恢复：operationId → 取消控制器（worker 进程内权威）。 */
-const arxivOperations = new Map<string, AbortController>();
+import { tasks, isTask, type TaskContext } from "./task-registry.js";
 
 /** 受控 fixture 端点门控：仅测试环境 + 回环 baseUrl 才允许回环 http；
  * 生产命令即使携带 baseUrl 也无法访问本机/私网服务。 */
@@ -86,6 +86,9 @@ function arxivTransportFor(baseUrl: string | undefined, signal: AbortSignal): Ar
 }
 
 const coreCommandTypes: Record<CoreCommand["type"], true> = {
+  coreTasks: true,
+  coreTaskStatus: true,
+  coreTaskCancel: true,
   coreAnnotationRead: true,
   coreAnnotationMutate: true,
   coreCreate: true,
@@ -145,8 +148,17 @@ export async function dispatchCoreCommand(
   command: CoreCommand,
   pdf?: PdfCommandContext,
   translation?: { config: ModelConfig; onCommitted?: () => void },
+  task?: TaskContext,
 ): Promise<unknown> {
+  if (!task && isTask(command))
+    return tasks.run(command, (context) => dispatchCoreCommand(command, pdf, translation, context));
   switch (command.type) {
+    case "coreTasks":
+      return tasks.list(await canonicalRoot(command.root));
+    case "coreTaskStatus":
+      return tasks.status(command.operationId);
+    case "coreTaskCancel":
+      return tasks.cancel(command.operationId);
     case "coreAnnotationRead":
       return readAnnotationStore(command.root, command.revisionId);
     case "coreAnnotationMutate":
@@ -175,22 +187,25 @@ export async function dispatchCoreCommand(
         if (typeof command.expectedBaseRevision !== "string" || command.expectedBaseRevision.length === 0)
           throw new Error("重译必须携带确认时的 expectedBaseRevision。");
       }
-      return runProjectTranslation({
-        root: command.root,
-        language: command.language,
-        config: translation.config,
-        mode:
-          command.type === "coreTranslationFillGaps"
-            ? "fill-gaps"
-            : command.type === "coreTranslationUpdateStale"
-              ? "update-stale"
-              : command.type === "coreTranslationRetranslate"
-                ? "retranslate"
-                : "generate",
-        ...(command.type === "coreTranslationRetranslate" ? { scope: command.scope } : {}),
-        ...(command.expectedBaseRevision !== undefined ? { expectedBaseRevision: command.expectedBaseRevision } : {}),
-        ...(translation.onCommitted ? { onCommitted: translation.onCommitted } : {}),
-      });
+      return runProjectTranslation(
+        {
+          root: command.root,
+          language: command.language,
+          config: translation.config,
+          mode:
+            command.type === "coreTranslationFillGaps"
+              ? "fill-gaps"
+              : command.type === "coreTranslationUpdateStale"
+                ? "update-stale"
+                : command.type === "coreTranslationRetranslate"
+                  ? "retranslate"
+                  : "generate",
+          ...(command.type === "coreTranslationRetranslate" ? { scope: command.scope } : {}),
+          ...(command.expectedBaseRevision !== undefined ? { expectedBaseRevision: command.expectedBaseRevision } : {}),
+          ...(translation.onCommitted ? { onCommitted: translation.onCommitted } : {}),
+        },
+        task,
+      );
     case "coreTranslationStop":
       // 用户停止：取消未发送批次并等待在途落定；合法完成项已保存，
       // 不谎称撤回模型费用。停止后同指纹不再自动启动（run 层登记）。
@@ -254,9 +269,10 @@ export async function dispatchCoreCommand(
     case "corePdfStop":
       return { stopped: stopBaiduPdfParse(command.root, command.parseBatchId) };
     case "corePdfReconvert":
-      return pdfReconvert(command);
+      return pdfReconvert(command, task?.signal);
     case "corePdfPublishCandidate":
       return publishParseCandidate({
+        signal: task?.signal,
         root: command.root,
         parseBatchId: command.parseBatchId,
         baseRevision: command.baseRevision,
@@ -279,43 +295,35 @@ export async function dispatchCoreCommand(
       return pdfCloudCommand(command, pdf);
     case "coreArxivImport":
     case "coreArxivResume": {
-      if (arxivOperations.has(command.operationId))
-        return Promise.reject(new Error(`arXiv 操作已在进行中：${command.operationId}`));
-      const controller = new AbortController();
-      arxivOperations.set(command.operationId, controller);
-      const transport = arxivTransportFor(command.baseUrl, controller.signal);
+      const signal = task!.signal;
+      const transport = arxivTransportFor(command.baseUrl, signal);
       const run =
         command.type === "coreArxivImport"
           ? importArxivPaper({
+              onCreated: task?.bindRoot,
               parent: command.parent,
               name: command.name,
               input: command.input,
               transport,
-              signal: controller.signal,
+              signal,
               ...(command.baseUrl === undefined ? {} : { baseUrl: command.baseUrl }),
               ...(fixtureGate(command.baseUrl) ? { allowFixtureLoopback: true } : {}),
             })
           : resumeArxivImport({
               root: command.root,
               transport,
-              signal: controller.signal,
+              signal,
               ...(command.baseUrl === undefined ? {} : { baseUrl: command.baseUrl }),
               ...(fixtureGate(command.baseUrl) ? { allowFixtureLoopback: true } : {}),
             });
-      return run.finally(() => {
-        // 仅删除本次注册的控制器，避免误删同 ID 的后续操作。
-        if (arxivOperations.get(command.operationId) === controller) arxivOperations.delete(command.operationId);
-      });
+      return run;
     }
-    case "coreArxivCancel": {
-      const controller = arxivOperations.get(command.operationId);
-      controller?.abort();
-      return Promise.resolve({ cancelled: controller !== undefined });
-    }
+    case "coreArxivCancel":
+      return tasks.cancel(command.operationId, true);
     case "coreArxivCheckUpdate":
     case "coreArxivUpdateCandidate":
     case "coreArxivRefetch":
-      return arxivUpdateNetworkCommand(command);
+      return arxivUpdateNetworkCommand(command, task!.signal);
     case "coreArxivReconvert":
       return arxivCandidateCommand(
         reconvertArxivCandidate({
@@ -366,17 +374,13 @@ function candidateSummary(candidate: DocumentMergeCandidate) {
   return summary;
 }
 
-/** §8 网络动作（检查新版／更新候选／同版重取）：与首次导入共用 operationId
- * 取消注册与受控 transport 门控；coreArxivCancel 可取消进行中的动作。 */
 async function arxivUpdateNetworkCommand(
   command: Extract<CoreCommand, { type: "coreArxivCheckUpdate" | "coreArxivUpdateCandidate" | "coreArxivRefetch" }>,
+  signal: AbortSignal,
 ): Promise<ArxivUpdateCheckCommandResult | ArxivUpdateCandidateCommandResult> {
-  if (arxivOperations.has(command.operationId)) throw new Error(`arXiv 操作已在进行中：${command.operationId}`);
-  const controller = new AbortController();
-  arxivOperations.set(command.operationId, controller);
   const network = {
-    transport: arxivTransportFor(command.baseUrl, controller.signal),
-    signal: controller.signal,
+    transport: arxivTransportFor(command.baseUrl, signal),
+    signal,
     ...(command.baseUrl === undefined ? {} : { baseUrl: command.baseUrl }),
     ...(fixtureGate(command.baseUrl) ? { allowFixtureLoopback: true } : {}),
   };
@@ -393,11 +397,7 @@ async function arxivUpdateNetworkCommand(
               })
             : refetchArxivSnapshot({ root: command.root, baseRevision: command.baseRevision, ...network }),
         );
-  try {
-    return await run;
-  } finally {
-    if (arxivOperations.get(command.operationId) === controller) arxivOperations.delete(command.operationId);
-  }
+  return run;
 }
 
 /** 候选结果经 IPC：剥离资产字节，保留树、changeset、冲突与警告。 */
@@ -417,8 +417,10 @@ async function arxivCandidateCommand(
 
 async function pdfReconvert(
   command: Extract<CoreCommand, { type: "corePdfReconvert" }>,
+  signal?: AbortSignal,
 ): Promise<PdfReparseCommandResult> {
   const candidate = await reconvertParseCandidate({
+    signal,
     root: command.root,
     parseBatchId: command.parseBatchId,
     baseRevision: command.baseRevision,
@@ -426,6 +428,7 @@ async function pdfReconvert(
   const tasks = await listBaiduPdfParseTasks(command.root);
   const task = tasks.find((entry) => entry.parseBatchId === command.parseBatchId);
   if (!task) throw new Error("PDF 云端任务不存在。");
+  signal?.throwIfAborted();
   const metadata = candidate.metadata?.pdfParse;
   return {
     outcome: "candidate",

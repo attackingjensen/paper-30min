@@ -53,6 +53,7 @@ export interface ArxivImportProgressHooks {
 }
 
 export interface ImportArxivPaperInput {
+  onCreated?: (root: string) => void;
   parent: string;
   name: string;
   /** 用户输入的裸 ID、arXiv: 前缀或官方 URL；可无版本。 */
@@ -315,6 +316,7 @@ export async function importArxivPaper(input: ImportArxivPaperInput): Promise<Ar
     };
   }
   const root = created.root;
+  input.onCreated?.(root);
   const resolved = await resolveImportProgress(root, parsed.reference, input);
   if (!resolved.ok) return { ok: false, root, diagnostic: resolved.diagnostic };
   return fetchConvertPipeline(root, resolved.progress, input);

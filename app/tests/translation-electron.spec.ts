@@ -15,9 +15,12 @@ import type {
   ProjectCoreSnapshot,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
+  TaskStatus,
+  TranslationReadCommandResult,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { unitEditText } from "../src/shared/document/correction";
+import { withProjectWriteLock } from "../src/main/project-writer";
 
 let sandbox: string;
 let desktop: ElectronApplication;
@@ -152,10 +155,22 @@ function englishTree(paperId: string, options: { long?: boolean } = {}) {
   return { tree, ids };
 }
 
-async function englishProject(name: string, options: { long?: boolean } = {}) {
+async function englishProject(name: string, options: { long?: boolean; extraParagraph?: boolean } = {}) {
   const created = await invoke<ProjectCoreSnapshot>({ type: "coreCreate", parent: sandbox, name });
   const paperId = created.manifest.paper.id;
   const { tree, ids } = englishTree(paperId, options);
+  if (options.extraParagraph) {
+    const unitId = randomUUID();
+    const sentenceId = randomUUID();
+    tree.sections[ids.section].unitIds.push(unitId);
+    tree.units[unitId] = { id: unitId, sectionId: ids.section, kind: "paragraph", sentenceIds: [sentenceId] };
+    tree.sentences[sentenceId] = {
+      id: sentenceId,
+      unitId,
+      content: [{ kind: "text", text: "This paragraph is still queued." }],
+    };
+    tree.blocks.push({ id: randomUUID(), sectionId: ids.section, kind: "unit", unitId });
+  }
   const source = await page.evaluate(
     ({ root }) =>
       window.desktop.invoke<SourceSnapshotRecord>({
@@ -880,6 +895,134 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
   }
 });
 
+test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
+  const { created, revision } = await englishProject("准备中关工程");
+  const root = created.root;
+  const { server } = controlledServer({});
+  let posts = 0;
+  server.on("request", (request) => {
+    if (request.method === "POST") posts++;
+  });
+  try {
+    await configureModel(await startServer(server));
+    const sample = await page.evaluate(
+      async ({ root, operationId, revisionId }) => {
+        await window.desktop.invoke({ type: "open", root });
+        const status = () => window.desktop.invoke<TaskStatus>({ type: "coreTaskStatus", operationId });
+        const run = window.desktop
+          .invoke({ type: "coreTranslationStart", root, language: "zh", operationId, expectedBaseRevision: revisionId })
+          .then(
+            () => true,
+            () => false,
+          );
+        const accepted = status();
+        const start = performance.now();
+        await window.desktop.invoke({ type: "closeProject", root });
+        const closeMs = performance.now() - start;
+        const { phase } = await status();
+        return {
+          closeMs,
+          accepted: (await accepted).phase,
+          phase,
+          startResolved: await run,
+          pending: Number(!["cancelled", "completed", "failed", "skipped", "recovery-required"].includes(phase)),
+        };
+      },
+      { root, operationId: randomUUID(), revisionId: revision.revisionId },
+    );
+    const released = await withProjectWriteLock(root, async () => true, "operation").catch(() => false);
+    const before = posts;
+    await openFolder(root);
+    await expect(page.locator(".full-reader")).toBeVisible();
+    const read = await invoke<TranslationReadCommandResult>({
+      type: "coreTranslationRead",
+      root,
+      language: "zh",
+      revisionId: revision.revisionId,
+    });
+    console.log(
+      "R3_CLOSE",
+      JSON.stringify({ kind: "translation", ...sample, released, before, added: posts - before }),
+    );
+    expect(sample).toMatchObject({ accepted: "preparing", phase: "cancelled", pending: 0 });
+    expect(released).toBe(true);
+    expect(before).toBe(0);
+    expect(posts).toBe(0);
+    expect(read.running).toBe(false);
+    expect(read.units).toEqual([]);
+  } finally {
+    await stopServer(server);
+  }
+});
+
+for (const stage of ["preparing", "running"] as const) {
+  test(`translation R3 任务停止 ${stage}：按操作身份核对落定与模型请求`, async () => {
+    const { created, ids, revision } = await englishProject("任务停止", { extraParagraph: true });
+    const operationId = randomUUID();
+    const target = { root: created.root, language: "zh" as const };
+    const read = () =>
+      invoke<TranslationReadCommandResult>({ type: "coreTranslationRead", ...target, revisionId: revision.revisionId });
+    const hold = Promise.withResolvers<void>();
+    const { server, calls, metaCalls } = controlledServer({
+      holdUnit: stage === "running" ? new Map([[ids.body, hold.promise]]) : new Map(),
+    });
+    const count = () => calls.length + metaCalls.length;
+    try {
+      await configureModel(await startServer(server));
+      const task = await page.evaluateHandle(
+        ({ target, operationId, revisionId, stage }) => {
+          const status = () => window.desktop.invoke<{ phase: string } | null>({ type: "coreTaskStatus", operationId });
+          const sent = performance.now();
+          const started = window.desktop.invoke({
+            type: "coreTranslationStart",
+            ...target,
+            expectedBaseRevision: revisionId,
+            operationId,
+          });
+          const accepted = status().then((state) => ({ phase: state?.phase, elapsed: performance.now() - sent }));
+          async function stop() {
+            const stopping = performance.now();
+            await Promise.all([started, window.desktop.invoke({ type: "coreTranslationStop", ...target })]);
+            const settledMs = performance.now() - stopping;
+            return { accepted: await accepted, settledMs, terminal: await status() };
+          }
+          const immediate = stage === "preparing" ? stop() : null;
+          return { finish: () => immediate ?? stop() };
+        },
+        { target, operationId, revisionId: revision.revisionId, stage },
+      );
+      if (stage === "running") {
+        await expect.poll(() => calls.includes(ids.body)).toBe(true);
+        await expect
+          .poll(async () => (await read()).units.find((unit) => unit.unitId === ids.abstract)?.sentences[0].status)
+          .toBe("ready");
+      }
+      const before = stage === "running" ? count() : 0;
+      const sample = await task.evaluate((state) => state.finish());
+      await task.dispose();
+      hold.resolve();
+      const projection = await read();
+      const added = count() - before;
+      console.log("R3_STOP", JSON.stringify({ stage, operationId, ...sample, before, added }));
+      expect(projection.running).toBe(false);
+      expect(["preparing", "running"]).toContain(sample.accepted.phase);
+      expect(sample.terminal).toMatchObject({ operationId, phase: "cancelled" });
+      expect(added).toBe(0);
+      if (stage === "running") {
+        expect(calls).toEqual([ids.abstract, ids.body]);
+        expect(projection.units.find((unit) => unit.unitId === ids.abstract)?.sentences[0]).toMatchObject({
+          status: "ready",
+          content: [{ kind: "text", text: "译文：We study progressive reading of scientific papers." }],
+        });
+        expect(projection.units.map((unit) => unit.unitId)).toEqual([ids.abstract]);
+      }
+    } finally {
+      hold.resolve();
+      await stopServer(server);
+    }
+  });
+}
+
 test("translation 用户停止：未发送批次取消，合法完成项保留，同指纹不再自动请求", async () => {
   const { created, ids, revision } = await englishProject("停止工程");
   const abstractHold = Promise.withResolvers<void>();
@@ -1577,3 +1720,37 @@ test("R0 control 无刷新切换中文", async () => checkLanguageSwitch(false))
 if (process.env.PAPER30MIN_AUDIT === "1") {
   test("R0 audit 工程刷新与切换中文重叠", async () => checkLanguageSwitch(true));
 }
+
+test("translation 按操作身份停止一个工程，另一个工程继续生成", async () => {
+  const a = await englishProject("停止目标");
+  const b = await englishProject("继续翻译");
+  const hold = Promise.withResolvers<void>();
+  const { server, calls } = controlledServer({
+    holdUnit: new Map([
+      [a.ids.abstract, hold.promise],
+      [b.ids.abstract, hold.promise],
+    ]),
+  });
+  try {
+    await configureModel(await startServer(server));
+    const start = (root: string) => invoke({ type: "coreTranslationStart", root, language: "zh" });
+    const first = start(a.created.root);
+    const second = start(b.created.root);
+    await expect.poll(() => calls.slice().sort()).toEqual([a.ids.abstract, b.ids.abstract].sort());
+    const list = (root: string) => invoke<Array<{ operationId: string; phase: string }>>({ type: "coreTasks", root });
+    const [target] = await list(a.created.root);
+    expect(target.phase).toBe("running");
+    expect(await invoke({ type: "coreTaskCancel", operationId: target.operationId })).toEqual({ cancelled: true });
+    await first;
+    expect(await list(a.created.root)).toMatchObject([{ phase: "cancelled" }]);
+    expect(await list(b.created.root)).toMatchObject([{ phase: "running" }]);
+    hold.resolve();
+    await second;
+    expect(await list(b.created.root)).toMatchObject([{ phase: "completed" }]);
+    expect(calls).toContain(b.ids.body);
+    expect(calls).not.toContain(a.ids.body);
+  } finally {
+    hold.resolve();
+    await stopServer(server);
+  }
+});
