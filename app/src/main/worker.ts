@@ -222,19 +222,7 @@ port.on(
           command.command.type === "selectModel"
         )
           throw new Error("无效的模型命令。");
-        const project = !("root" in command.command)
-          ? undefined
-          : command.command.type === "stop"
-            ? { root: command.command.root }
-            : ((await service.dispatch({
-                type: "refresh",
-                root: command.command.root,
-              })) as { root: string });
-        if (shuttingDown) throw new Error("工程服务正在关闭。");
-        value = await agent.dispatch(
-          project ? ({ ...command.command, root: project.root } as typeof command.command) : command.command,
-          command.config,
-        );
+        value = await agent.dispatch(command.command, command.config);
       } else if (command?.type === "pdfImport") {
         value = await dispatchPdfCloud(command);
       } else if (command?.type === "move") {

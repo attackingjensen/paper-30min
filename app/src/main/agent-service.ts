@@ -21,7 +21,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as httpFetch, type Dispatcher } from "undici";
 import type { AgentCommand, ChatMessage, ChatSession, ThinkingLevel } from "../shared/contracts.js";
 import type { ModelConfig } from "./agent-settings.js";
-import { ProjectService } from "./project-service.js";
+import { ProjectService, type AgentProject } from "./project-service.js";
 import { createProjectTools, redactData } from "./agent-tools.js";
 import type { ChatTool } from "../shared/contracts.js";
 import { createWebTools } from "./web-tools.js";
@@ -309,7 +309,7 @@ export class AgentService {
     if (!file || (await fs.lstat(file)).isSymbolicLink()) throw new Error("找不到此会话。");
     return this.add(root, SessionManager.open(file, dir, root));
   }
-  private async prepare(c: Conversation, config: ModelConfig) {
+  private async prepare(c: Conversation, config: ModelConfig, project: AgentProject) {
     const selected = config.models.find((m) => m.id === config.selectedModelId);
     const service = config.services.find((s) => s.id === selected?.serviceId);
     if (service && config.unreadableKeys.includes(service.id))
@@ -426,12 +426,7 @@ export class AgentService {
         () => c.state.busy && !c.state.stopping && !this.closing,
         { sessionId: c.state.id },
       ),
-      ...createProjectTools(
-        c.state.root,
-        this.projects,
-        () => c.state.busy && !c.state.stopping && !this.closing,
-        secrets,
-      ),
+      ...createProjectTools(project, this.projects, () => c.state.busy && !c.state.stopping && !this.closing, secrets),
       ...createWebTools(
         c.manager,
         (url, init) =>
@@ -547,11 +542,8 @@ export class AgentService {
     if (this.closing) throw new Error("应用正在退出。");
     if (command.type === "listSkills") return this.skills.list();
     if (command.type === "saveSkill") return this.skills.save(command.id, command.content, command.version);
-    const root = command.root;
-    if (this.movingFiles.has(root)) throw new Error("工程正在移动文件，请稍后再操作会话。");
-    if (command.type === "materials") return chatMaterials(this.projects, root, this.skills);
     if (command.type === "stop") {
-      const c = this.conversations.get(this.key(root, command.id));
+      const c = this.conversations.get(this.key(command.root, command.id));
       if (!c) throw new Error("找不到此会话。");
       c.stopRevision = (c.stopRevision ?? 0) + 1;
       if (c.state.busy) {
@@ -566,6 +558,11 @@ export class AgentService {
       }
       return c.state;
     }
+    const project = await this.projects.agentProject(command.root);
+    const { root } = project;
+    if (this.closing) throw new Error("应用正在退出。");
+    if (this.movingFiles.has(root)) throw new Error("工程正在移动文件，请稍后再操作会话。");
+    if (command.type === "materials") return chatMaterials(this.projects, root, this.skills);
     const dir = await this.directory(root);
     if (command.type === "list") {
       const saved = await SessionManager.listAll(dir);
@@ -642,7 +639,7 @@ export class AgentService {
       .getBranch()
       .findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
     c.run = (async () => {
-      await this.prepare(c, config);
+      await this.prepare(c, config, project);
       c.initializing = false;
       if (!this.closing && !c.state.stopping) await c.session!.prompt(prompt);
     })()

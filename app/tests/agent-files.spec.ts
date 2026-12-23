@@ -4,6 +4,41 @@ import path from "node:path";
 import os from "node:os";
 import { ProjectService } from "../src/main/project-service";
 import { createProjectTools } from "../src/main/agent-tools";
+import { createProject } from "../src/main/project-core";
+
+test("旧 Agent 的 write 在同一路径换工程后不得创建文件", async () => {
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-agent-session-"));
+  const service = new ProjectService(path.join(parent, "config.json"));
+  try {
+    const { root } = await createProject({ parent, name: "shared" });
+    await service.dispatch({ type: "open", root });
+    const writer = async () =>
+      createProjectTools(await service.agentProject(root), service, () => true, []).find(
+        (tool) => tool.name === "write",
+      )!;
+    const old = await writer();
+    await service.dispatch({ type: "closeProject", root });
+    await fs.rename(root, path.join(parent, "original"));
+    await createProject({ parent, name: "shared" });
+    await service.dispatch({ type: "open", root });
+    const write = (tool: typeof old, content: string) =>
+      tool.execute(
+        "call",
+        { path: "notes/result.md", content },
+        new AbortController().signal,
+        undefined,
+        undefined as any,
+      );
+    const file = path.join(root, "notes/result.md");
+    expect((await write(old, "A")).details).toMatchObject({ failed: true });
+    await expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    await write(await writer(), "B");
+    expect(await fs.readFile(file, "utf8")).toBe("B");
+  } finally {
+    await service.close();
+    await fs.rm(parent, { recursive: true, force: true });
+  }
+});
 
 test("公共工程写入保护基线、取消与所有权", async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-tool-files-"));
@@ -22,7 +57,7 @@ test("公共工程写入保护基线、取消与所有权", async () => {
     const root = project.root;
     const file = path.join(root, "notes", "note.md");
     await fs.writeFile(file, "Original\r\n");
-    const tools = createProjectTools(root, service, () => true, []);
+    const tools = createProjectTools(await service.agentProject(root), service, () => true, []);
     const run = (name: string, args: unknown, signal = new AbortController().signal) =>
       tools.find((tool) => tool.name === name)!.execute("call", args, signal, undefined, undefined as any);
     await run("read", { path: "notes/note.md" });

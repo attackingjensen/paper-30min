@@ -195,6 +195,10 @@ function ensureAvailablePath(manifest: Manifest, relative: string, ownId?: strin
 }
 
 type Session = OpenedProject["session"] & { projectId: string };
+export interface AgentProject {
+  root: string;
+  sessionId: string;
+}
 
 export class ProjectService {
   private creation = new Map<string, AbortController>();
@@ -211,12 +215,25 @@ export class ProjectService {
     this.sessions.clear();
   }
 
-  private async activeManifest(root: string) {
+  private async activeManifest(root: string, sessionId?: string) {
     const session = this.sessions.get(root);
     if (typeof session === "string") throw new Error("工程已关闭，请重新打开。");
+    if (sessionId !== undefined && session?.id !== sessionId) throw new Error("工程会话已更换，请重新发起任务。");
     const manifest = await this.manifest(root);
     if (session && session.projectId !== manifest.id) throw new Error("工程身份已改变，请重新打开。");
     return manifest;
+  }
+
+  agentProject(directory: string, sessionId?: string): Promise<AgentProject> {
+    return this.serialize(async () => {
+      const root = await canonicalRoot(directory);
+      const manifest = await this.activeManifest(root, sessionId);
+      const session = this.sessions.get(root);
+      if (typeof session === "object") return { root, sessionId: session.id };
+      const id = randomUUID();
+      this.sessions.set(root, { id, projectId: manifest.id, state: "ready" });
+      return { root, sessionId: id };
+    });
   }
 
   admitCore<T extends CoreCommand>(command: T): Promise<T> {
@@ -309,8 +326,9 @@ export class ProjectService {
       throw new Error("原始论文、图片和内部文件不能作为自由成果覆盖。");
   }
 
-  readAgentFile(root: string, absolute: string): Promise<AgentFile> {
+  readAgentFile(root: string, absolute: string, sessionId?: string): Promise<AgentFile> {
     return this.serialize(async () => {
+      if (sessionId !== undefined) await this.activeManifest(await canonicalRoot(root), sessionId);
       const relative = this.agentPath(root, absolute);
       const file = await this.resolve(root, relative);
       const handle = await fs.open(file, "r");
@@ -336,12 +354,13 @@ export class ProjectService {
     text: string,
     version: string | null,
     signal: AbortSignal,
+    sessionId?: string,
   ): Promise<MarkdownSave> {
     return this.serialize(async () => {
       signal.throwIfAborted();
       const relative = this.agentPath(root, absolute);
       root = await canonicalRoot(root);
-      this.writablePath(await this.activeManifest(root), relative);
+      this.writablePath(await this.activeManifest(root, sessionId), relative);
       return this.saveText(root, relative, text, version, signal);
     });
   }
