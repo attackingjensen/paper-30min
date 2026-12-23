@@ -17,6 +17,7 @@ export interface SnapshotLocalPdfInput {
   root: string;
   /** 用户显式选择的外部 PDF；只读取字节，不持久化其绝对路径。 */
   source: string;
+  signal?: AbortSignal;
   hooks?: ProjectCommitHooks;
 }
 
@@ -132,15 +133,18 @@ async function publishPdf(input: {
   root: string;
   bytes: Uint8Array;
   originalName: string;
+  signal?: AbortSignal;
   arxiv?: PdfArxivFacts;
   hooks?: ProjectCommitHooks;
 }): Promise<PdfSnapshotResult> {
   let pageCount: number;
+  input.signal?.throwIfAborted();
   try {
     pageCount = await inspectPdf(input.bytes);
   } catch (error) {
     return inspectionFailure(error);
   }
+  input.signal?.throwIfAborted();
   const sha256 = createHash("sha256").update(input.bytes).digest("hex");
   const files: Record<string, ManagedFileContent> = {
     "paper.pdf": { bytes: input.bytes, mime: "application/pdf" },
@@ -198,11 +202,12 @@ export async function snapshotLocalPdf(input: SnapshotLocalPdfInput): Promise<Pd
       const stat = await handle.stat();
       if (!stat.isFile()) return failure("pdf-read-failed", "pdf.read.failed", "snapshot");
       if (stat.size > MAX_PDF_BYTES) return failure("pdf-budget-exceeded", "pdf.budget.exceeded");
-      bytes = await handle.readFile();
+      bytes = await handle.readFile({ signal: input.signal });
     } finally {
       await handle.close();
     }
   } catch (error) {
+    input.signal?.throwIfAborted();
     if (error instanceof PdfInspectionError) return inspectionFailure(error);
     return failure("pdf-read-failed", "pdf.read.failed", "snapshot");
   }
@@ -210,6 +215,7 @@ export async function snapshotLocalPdf(input: SnapshotLocalPdfInput): Promise<Pd
     root: input.root,
     bytes,
     originalName: path.basename(input.source),
+    signal: input.signal,
     ...(input.hooks === undefined ? {} : { hooks: input.hooks }),
   });
 }

@@ -1,17 +1,9 @@
-// 正文更新后的译文迁移（SPEC-translation §7，paper-30min-crd.3）：
-// 新 current 发布前按 document-core changeset 继承已提交译文：
-// retained/moved 原样保留，changed 保留旧译文（读取路径推导 stale），added 为 gap，
-// removed/split/merge 的旧译文只进失效诊断，不自动重挂；不因 revisionId 改变清空全篇。
-// 仅经 translationInheritCommitHooks 注入 commitRevision 的 before-current-replace
-// 钩子调用：在串行临界区内、current 替换前执行，提交失败不产生孤儿侧车。
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { renameManaged } from "../managed-rename.js";
-import { openProject, readRevisionDocument, type ProjectCommitHooks } from "../project-core.js";
+import type { RevisionTransition } from "../project-core.js";
 import { documentNodeExcerpt } from "../../shared/document/changeset.js";
-import type { DocumentChangeset, Tombstone } from "../../shared/document/changeset.js";
-import type { DocumentTree } from "../../shared/document/tree.js";
 import type {
   TranslationIndex,
   TranslationLanguage,
@@ -67,16 +59,7 @@ async function readJsonFile(file: string, budget: number, description: string): 
 
 /** 迁移一种语言：旧 index 引用的单元逐句继承到新 revision 侧车。
  * 保留句的内容与摘要事实原样复制；新 index 原子推进后才可见。 */
-async function migrateLanguage(input: {
-  root: string;
-  baseRevision: string;
-  revisionId: string;
-  language: TranslationLanguage;
-  baseDocument: DocumentTree;
-  document: DocumentTree;
-  changeset: DocumentChangeset;
-  tombstones: Tombstone[];
-}): Promise<void> {
+async function migrateLanguage(input: RevisionTransition & { language: TranslationLanguage }): Promise<void> {
   const relative = `.paper30min/revisions/${input.baseRevision}/translations/${input.language}`;
   const source = await managedDirectory(input.root, relative, false);
   if (!source) return;
@@ -272,34 +255,6 @@ async function migrateLanguage(input: {
   }
 }
 
-/** 译文继承的 commit 钩子：由持有翻译语义的调用方注入通用提交路径
- * （coreCommit、修正发布、合并发布、来源更新与重解析候选发布）。
- * 无旧译文时零写入；迁移失败拒绝发布，不产生半篇可见的新侧车。 */
-export function translationInheritCommitHooks(input: {
-  root: string;
-  baseRevision: string | null;
-  revisionId: string;
-  document: DocumentTree;
-  changeset: DocumentChangeset;
-  tombstones: Tombstone[];
-}): ProjectCommitHooks {
-  return {
-    onCommitPoint: async (point) => {
-      if (point !== "before-current-replace" || input.baseRevision === null) return;
-      const opened = await openProject(input.root);
-      const baseDocument = await readRevisionDocument(opened.root, input.baseRevision, "document");
-      for (const language of languages) {
-        await migrateLanguage({
-          root: opened.root,
-          baseRevision: input.baseRevision,
-          revisionId: input.revisionId,
-          language,
-          baseDocument,
-          document: input.document,
-          changeset: input.changeset,
-          tombstones: input.tombstones,
-        });
-      }
-    },
-  };
+export async function inheritTranslations(input: RevisionTransition) {
+  for (const language of languages) await migrateLanguage({ ...input, language });
 }

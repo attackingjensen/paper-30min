@@ -22,6 +22,8 @@ import {
   createDocumentChangeset,
   parseDocumentChangeset,
   parseDocumentTombstones,
+  type DocumentChangeset,
+  type Tombstone,
 } from "../shared/document/changeset.js";
 
 const manifestName = "paper30min.json";
@@ -52,6 +54,17 @@ export interface CommitRevisionInput {
   revisionId?: string;
   files: Readonly<Record<string, ManagedFileContent>>;
   metadata?: Record<string, unknown>;
+}
+
+export interface RevisionTransition {
+  root: string;
+  baseRevision: string;
+  revisionId: string;
+  source: SourceSnapshotRecord;
+  baseDocument: DocumentTree;
+  document: DocumentTree;
+  changeset: DocumentChangeset;
+  tombstones: Tombstone[];
 }
 
 type ProjectCommitPoint =
@@ -155,7 +168,11 @@ function parseImportRecord(value: unknown, manifest: ProjectManifest): ProjectIm
     typeof record.id !== "string" ||
     !uuid.test(record.id) ||
     record.projectId !== manifest.id ||
-    record.paperId !== manifest.paper.id
+    record.paperId !== manifest.paper.id ||
+    (record.pdfSourceSnapshotId !== undefined &&
+      (typeof record.pdfSourceSnapshotId !== "string" ||
+        !uuid.test(record.pdfSourceSnapshotId) ||
+        record.arxiv !== undefined))
   ) {
     throw new Error("首次导入记录无效，或与工程及主论文身份不匹配。");
   }
@@ -164,6 +181,7 @@ function parseImportRecord(value: unknown, manifest: ProjectManifest): ProjectIm
     id: record.id,
     projectId: manifest.id,
     paperId: manifest.paper.id,
+    ...(record.pdfSourceSnapshotId === undefined ? {} : { pdfSourceSnapshotId: record.pdfSourceSnapshotId }),
     ...(record.arxiv === undefined ? {} : { arxiv: parseArxivImportProgress(record.arxiv) }),
   };
 }
@@ -214,8 +232,14 @@ function parseArxivImportProgress(value: unknown): ArxivImportProgress {
   };
 }
 
-/** 原子更新首次导入记录的 arXiv 进度；身份字段由 project-core 保持权威。 */
-export async function updateArxivImportProgress(root: string, progress: ArxivImportProgress): Promise<void> {
+export function updateArxivImportProgress(root: string, progress: ArxivImportProgress): Promise<void> {
+  return updateInitialImport(root, { arxiv: progress });
+}
+
+export async function updateInitialImport(
+  root: string,
+  progress: { arxiv: ArxivImportProgress } | { pdfSourceSnapshotId: string },
+): Promise<void> {
   const canonical = await canonicalRoot(root);
   return withProjectWriteLock(canonical, async () => {
     const { manifest } = await readManifest(canonical);
@@ -224,7 +248,9 @@ export async function updateArxivImportProgress(root: string, progress: ArxivImp
       (await readManagedJson(canonical, initialImportName, "首次导入记录")).value,
       manifest,
     );
-    await atomicJson(path.join(canonical, initialImportName), { ...record, arxiv: progress });
+    if (record.pdfSourceSnapshotId || (record.arxiv && "pdfSourceSnapshotId" in progress))
+      throw new Error("首次导入已有来源，不能替换。");
+    await atomicJson(path.join(canonical, initialImportName), { ...record, ...progress });
   });
 }
 
@@ -367,7 +393,8 @@ function validateBufferedRevisionTrees(files: NormalizedFile[], paperId: string)
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const read = (relative: string) =>
     JSON.parse(decoder.decode(files.find((file) => file.path === relative)!.bytes)) as unknown;
-  return validateRevisionDocumentTrees(read("document.json"), read("source-base.json"), files, paperId);
+  const { document } = validateRevisionDocumentTrees(read("document.json"), read("source-base.json"), files, paperId);
+  return { document, tombstones: parseDocumentTombstones(read("tombstones.json"), document) };
 }
 
 function materializeRevisionChangeset(
@@ -396,14 +423,12 @@ function materializeRevisionChangeset(
     const actual = parseDocumentChangeset(supplied);
     if (!isDeepStrictEqual(actual, expected))
       throw new Error("changeset 与 baseRevision、revisionId 或候选文档树不一致，拒绝发布。");
-    return files;
+    return expected;
   }
   const bytes = Buffer.from(JSON.stringify(expected));
-  return files.map((candidate) =>
-    candidate.path === "changeset.json"
-      ? { ...candidate, bytes, sha256: digest(bytes), size: bytes.byteLength }
-      : candidate,
-  );
+  if (bytes.byteLength > documentJsonBudget) throw new Error("revision JSON 超过 64 MiB 预算：changeset.json。");
+  Object.assign(file, { bytes, sha256: digest(bytes), size: bytes.byteLength });
+  return expected;
 }
 
 function normalizeMetadata(input: Record<string, unknown> | undefined, reserved: string[]): Record<string, unknown> {
@@ -683,13 +708,40 @@ async function assertMissing(file: string) {
   if (existing) throw new Error("受管快照或 revision 已存在，拒绝覆盖不可变内容。");
 }
 
-async function loadSourceSnapshot(root: string, manifest: ProjectManifest, sourceSnapshotId: string) {
+async function sourceMetadata(root: string, manifest: ProjectManifest, sourceSnapshotId: string) {
   if (!uuid.test(sourceSnapshotId)) throw new Error("sourceSnapshotId 无效。");
+  const { value } = await readManagedJson(root, `sources/${sourceSnapshotId}/snapshot.json`, "来源快照元数据");
+  return parseSourceSnapshot(value, manifest, sourceSnapshotId);
+}
+
+export async function verifyOriginalPdf(root: string, sourceSnapshotId: string, sha256: string, size: number) {
+  const { manifest } = await readManifest(root);
+  const source = await sourceMetadata(root, manifest, sourceSnapshotId);
+  const [file, ...rest] = source.files;
+  if (
+    source.kind !== "pdf" ||
+    source.sha256 !== sha256 ||
+    rest.length ||
+    file?.path !== "paper.pdf" ||
+    file.sha256 !== sha256 ||
+    file.size !== size
+  )
+    throw new Error("原始 PDF 与来源快照的登记或摘要不符。");
+}
+
+export async function originalPdfId(core: ProjectCoreSnapshot) {
+  if (!core.currentRevision) return core.importRecord?.pdfSourceSnapshotId;
+  const source = await sourceMetadata(core.root, core.manifest, core.currentRevision.sourceSnapshotId);
+  if (source.kind !== "pdf-parse") return undefined;
+  const id = source.parentSourceSnapshotId;
+  if (typeof id !== "string" || !uuid.test(id)) throw new Error("解析快照缺少原始 PDF 来源。");
+  return id;
+}
+
+async function loadSourceSnapshot(root: string, manifest: ProjectManifest, sourceSnapshotId: string) {
   try {
-    const relative = `sources/${sourceSnapshotId}`;
-    const { value } = await readManagedJson(root, `${relative}/snapshot.json`, "来源快照元数据");
-    const snapshot = parseSourceSnapshot(value, manifest, sourceSnapshotId);
-    await verifyDirectory(await managedPath(root, relative), snapshot.files, ["snapshot.json"]);
+    const snapshot = await sourceMetadata(root, manifest, sourceSnapshotId);
+    await verifyDirectory(await managedPath(root, snapshot.path), snapshot.files, ["snapshot.json"]);
     return snapshot;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT")
@@ -752,11 +804,17 @@ async function inspectProject(root: string) {
     }
     if (!importRecord) throw new Error("工程 currentRevision 为空，但缺少有效的首次导入记录，工程不完整。");
   }
-  const currentRevision = manifest.paper.currentRevision
-    ? await loadRevision(root, manifest, manifest.paper.currentRevision)
+  const content = manifest.paper.currentRevision
+    ? await loadRevisionContent(root, manifest, manifest.paper.currentRevision)
     : null;
   return {
-    snapshot: { root, manifest, importRecord, currentRevision } satisfies ProjectCoreSnapshot,
+    snapshot: {
+      root,
+      manifest,
+      importRecord,
+      currentRevision: content?.revision ?? null,
+    } satisfies ProjectCoreSnapshot,
+    content,
     manifestBytes: bytes,
   };
 }
@@ -813,6 +871,19 @@ export async function createProject(
 
 export async function openProject(root: string): Promise<ProjectCoreSnapshot> {
   return (await inspectProject(await canonicalRoot(root))).snapshot;
+}
+
+export async function readCurrentRevisionId(root: string) {
+  return (await readManifest(await canonicalRoot(root))).manifest.paper.currentRevision;
+}
+
+export async function readCurrentContent(root: string, baseRevision: string) {
+  const { snapshot, content } = await inspectProject(await canonicalRoot(root));
+  if (!content || content.revision.revisionId !== baseRevision)
+    throw new Error(
+      `baseRevision 已变化：读取基线为 ${baseRevision}，current 为 ${snapshot.manifest.paper.currentRevision}。`,
+    );
+  return { root: snapshot.root, ...content };
 }
 
 export async function readSourceSnapshot(root: string, sourceSnapshotId: string) {
@@ -948,11 +1019,12 @@ export async function publishSourceSnapshot(
 export async function commitRevision(
   input: CommitRevisionInput,
   hooks: ProjectCommitHooks = {},
+  prepare?: (transition: RevisionTransition) => Promise<void>,
 ): Promise<ProjectRevisionRecord> {
   if (input.baseRevision !== null && !uuid.test(input.baseRevision))
     throw new Error("baseRevision 必须是 revision ID 或 null。");
   if (input.revisionId !== undefined && !uuid.test(input.revisionId)) throw new Error("revisionId 必须是有效 UUID。");
-  let files = normalizeFiles(input.files, "revision");
+  const files = normalizeFiles(input.files, "revision");
   const metadata = normalizeMetadata(input.metadata, [
     "formatVersion",
     "revisionId",
@@ -971,14 +1043,11 @@ export async function commitRevision(
     const current = manifest.paper.currentRevision;
     if (current !== input.baseRevision)
       throw new Error(`baseRevision 已过期：读取基线为 ${input.baseRevision}，current 为 ${current}。`);
-    await loadSourceSnapshot(root, manifest, input.sourceSnapshotId);
-    const baseDocument = input.baseRevision
-      ? (await loadRevisionContent(root, manifest, input.baseRevision)).documents.document
-      : null;
-    const documents = validateBufferedRevisionTrees(files, manifest.paper.id);
-
+    const source = await loadSourceSnapshot(root, manifest, input.sourceSnapshotId);
+    const baseDocument = initial.content?.documents.document ?? null;
+    const { document, tombstones } = validateBufferedRevisionTrees(files, manifest.paper.id);
     const revisionId = input.revisionId ?? randomUUID();
-    files = materializeRevisionChangeset(files, revisionId, baseDocument, input.baseRevision, documents.document);
+    const changeset = materializeRevisionChangeset(files, revisionId, baseDocument, input.baseRevision, document);
     const staged = await stageFiles(root, "revision", files);
     const revisionPath = `paper/revisions/${revisionId}`;
     const revisions = await ensureManagedDirectory(root, "paper/revisions");
@@ -1024,25 +1093,83 @@ export async function commitRevision(
     if (!existingRevision) await atomicJson(path.join(metadataDirectory, "revision.json"), revision);
     await hooks.onCommitPoint?.("revision-metadata", { revisionId });
 
-    const nextManifest: ProjectManifest = {
-      ...manifest,
-      paper: { ...manifest.paper, currentRevision: revisionId },
-    };
-    await hooks.onCommitPoint?.("before-current-replace", { revisionId });
-    await atomicJson(path.join(root, manifestName), nextManifest, async () => {
-      await loadSourceSnapshot(root, manifest, input.sourceSnapshotId);
-      if (input.baseRevision) await loadRevision(root, manifest, input.baseRevision);
-      const candidate = await loadRevision(root, manifest, revisionId);
-      if (!isDeepStrictEqual(candidate, revision))
-        throw new Error("候选 revision 元数据在提交期间发生变化，拒绝推进 current。");
-      const latest = await readManifest(root);
-      if (!latest.bytes.equals(initial.manifestBytes))
-        throw new Error("工程清单在提交期间发生变化，拒绝覆盖 current；候选已保留。");
-      if (latest.manifest.paper.currentRevision !== input.baseRevision)
-        throw new Error("current 基线在提交期间发生变化，拒绝发布；候选已保留。");
-    });
+    const transition =
+      current && baseDocument
+        ? {
+            root,
+            baseRevision: current,
+            revisionId,
+            source,
+            baseDocument,
+            document,
+            changeset,
+            tombstones,
+          }
+        : null;
+    if (transition && prepare && existingRevision) await setAsideMigration(root, revision);
+    try {
+      if (transition) await prepare?.(transition);
+      await hooks.onCommitPoint?.("before-current-replace", { revisionId });
+      await replaceCurrent({
+        root,
+        manifest,
+        manifestBytes: initial.manifestBytes,
+        source,
+        revision,
+        base: initial.snapshot.currentRevision,
+      });
+    } catch (error) {
+      if (transition && prepare) await setAsideMigration(root, revision);
+      throw error;
+    }
     return revision;
   });
+}
+
+async function replaceCurrent(input: {
+  root: string;
+  manifest: ProjectManifest;
+  manifestBytes: Uint8Array;
+  source: SourceSnapshotRecord;
+  revision: ProjectRevisionRecord;
+  base: ProjectRevisionRecord | null;
+  validateMetadata?: (revision: ProjectRevisionRecord) => void;
+}) {
+  const { root, manifest, revision, base, source } = input;
+  const next = { ...manifest, paper: { ...manifest.paper, currentRevision: revision.revisionId } };
+  await atomicJson(path.join(root, manifestName), next, async () => {
+    const candidate = await loadRevision(root, manifest, revision.revisionId);
+    if (!isDeepStrictEqual(candidate, revision))
+      throw new Error("候选 revision 元数据在提交期间发生变化，拒绝推进 current。");
+    if (!isDeepStrictEqual(await loadSourceSnapshot(root, manifest, revision.sourceSnapshotId), source))
+      throw new Error("来源快照元数据在提交期间发生变化，拒绝推进 current。");
+    if (base && !isDeepStrictEqual(await loadRevision(root, manifest, base.revisionId), base))
+      throw new Error("基线 revision 元数据在提交期间发生变化，拒绝推进 current。");
+    input.validateMetadata?.(candidate);
+    const latest = await readManifest(root);
+    if (!latest.bytes.equals(input.manifestBytes))
+      throw new Error("工程清单在提交期间发生变化，拒绝覆盖 current；候选已保留。");
+    if (latest.manifest.paper.currentRevision !== revision.baseRevision)
+      throw new Error("current 基线在提交期间发生变化，拒绝发布；候选已保留。");
+  });
+}
+
+async function setAsideMigration(root: string, revision: ProjectRevisionRecord) {
+  const { revisionId } = revision;
+  const directory = await managedPath(root, `.paper30min/revisions/${revisionId}`);
+  const names = (await fs.readdir(directory)).filter((name) =>
+    ["translations", "annotations.json", "verification.json"].includes(name),
+  );
+  if (!names.length) return;
+  const { manifest } = await readManifest(root);
+  if (manifest.id !== revision.projectId || manifest.paper.currentRevision !== revision.baseRevision)
+    throw new Error("工程或 current 基线在提交期间发生变化，保留未完成的迁移现场。");
+  const { value } = await readManagedJson(root, `.paper30min/revisions/${revisionId}/revision.json`, "revision 元数据");
+  if (!isDeepStrictEqual(value, revision))
+    throw new Error("候选 revision 元数据在提交期间发生变化，保留未完成的迁移现场。");
+  for (const name of names) await managedPath(root, `.paper30min/revisions/${revisionId}/${name}`);
+  const staging = await ensureManagedDirectory(root, `.paper30min/staging/${randomUUID()}`);
+  for (const name of names) await renameManaged(path.join(directory, name), path.join(staging, name));
 }
 
 /**
@@ -1066,27 +1193,17 @@ export async function completePublishedRevision(
     if (manifest.paper.currentRevision !== null) throw new Error("current 已存在，不能按首次导入候选推进。");
     const revision = await loadRevision(root, manifest, revisionId);
     if (revision.baseRevision !== null) throw new Error("候选不是首次导入 revision，拒绝按空基线推进。");
-    await loadSourceSnapshot(root, manifest, revision.sourceSnapshotId);
-    await verifyDirectory(await managedPath(root, revision.path), revision.files);
+    const source = await loadSourceSnapshot(root, manifest, revision.sourceSnapshotId);
     validateMetadata?.(revision);
-    const nextManifest: ProjectManifest = {
-      ...manifest,
-      paper: { ...manifest.paper, currentRevision: revisionId },
-    };
     await hooks.onCommitPoint?.("before-current-replace", { revisionId });
-    await atomicJson(path.join(root, manifestName), nextManifest, async () => {
-      const current = await loadRevision(root, manifest, revisionId);
-      // 重载记录必须与初始记录完全一致：换源、改警告/版本/时间都拒绝。
-      if (!isDeepStrictEqual(current, revision))
-        throw new Error("候选 revision 元数据在提交期间发生变化，拒绝推进 current。");
-      if (current.baseRevision !== null) throw new Error("候选基线在提交期间发生变化，拒绝推进 current。");
-      await loadSourceSnapshot(root, manifest, current.sourceSnapshotId);
-      validateMetadata?.(current);
-      const latest = await readManifest(root);
-      if (!latest.bytes.equals(initial.bytes))
-        throw new Error("工程清单在提交期间发生变化，拒绝覆盖 current；候选已保留。");
-      if (latest.manifest.paper.currentRevision !== null)
-        throw new Error("current 基线在提交期间发生变化，拒绝发布；候选已保留。");
+    await replaceCurrent({
+      root,
+      manifest,
+      manifestBytes: initial.bytes,
+      source,
+      revision,
+      base: null,
+      validateMetadata,
     });
     return revision;
   });

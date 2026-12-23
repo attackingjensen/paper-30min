@@ -2,6 +2,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { writeLegacyProject } from "./legacy-project";
 
 export let sandbox: string;
 export let desktop: ElectronApplication;
@@ -120,6 +121,12 @@ export async function preview(source: string, parent?: string, name = "研究工
 export async function create(source: string, parent?: string, name = "研究工程") {
   await preview(source, parent, name);
   await page.getByRole("button", { name: "创建工程", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
+}
+
+export async function openLegacyProject(source: string, parent = path.join(sandbox, "projects"), name = "研究工程") {
+  await choose(await writeLegacyProject(source, parent, name));
+  await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
   await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
 }
 

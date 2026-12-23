@@ -2,16 +2,9 @@
 // 预览读取真实 current/source-base/tombstones，在 staging 计算完整新树；
 // 发布按同一命令序列重放（同一 revisionId 逐字节一致），经 commitRevision
 // 复核 baseRevision 后原子推进 current。renderer 不直接写受管 JSON。
+import { publishRevision } from "../revision-publication.js";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  commitRevision,
-  openProject,
-  readRevision,
-  readRevisionAsset,
-  readRevisionDocument,
-  readRevisionTombstones,
-  type ProjectCommitHooks,
-} from "../project-core.js";
+import { readCurrentContent, readRevisionAsset, type ProjectCommitHooks } from "../project-core.js";
 import { applyDocumentCorrections } from "./correction-engine.js";
 import type { DocumentTree } from "../../shared/document/tree.js";
 
@@ -36,16 +29,10 @@ export async function previewDocumentCorrections(input: {
   revisionId?: string;
 }) {
   const revisionId = input.revisionId ?? randomUUID();
-  const opened = await openProject(input.root);
-  if (opened.manifest.paper.currentRevision !== input.baseRevision)
-    throw new Error(
-      `baseRevision 已变化：修正基线为 ${input.baseRevision}，current 为 ${opened.manifest.paper.currentRevision}。`,
-    );
-  const root = opened.root;
-  const [base, previousTombstones] = await Promise.all([
-    readRevisionDocument(root, input.baseRevision, "document"),
-    readRevisionTombstones(root, input.baseRevision),
-  ]);
+  const {
+    documents: { document: base },
+    tombstones: previousTombstones,
+  } = await readCurrentContent(input.root, input.baseRevision);
   const result = applyDocumentCorrections({
     base,
     baseRevision: input.baseRevision,
@@ -76,21 +63,14 @@ export async function publishDocumentCorrections(input: {
   baseRevision: string;
   revisionId: string;
   corrections: unknown[];
-  /** 来源侧车钩子（核验继承等）由调用方注入；document 层不理解来源语义。 */
   hooks?: ProjectCommitHooks;
 }) {
-  const opened = await openProject(input.root);
-  const root = opened.root;
-  const currentRevision = opened.manifest.paper.currentRevision;
-  if (!currentRevision) throw new Error("首次正文尚未发布，不能发布修正。");
-  if (currentRevision !== input.baseRevision)
-    throw new Error(`baseRevision 已变化：修正基线为 ${input.baseRevision}，current 为 ${currentRevision}。`);
-  const [base, sourceBase, previousTombstones, revision] = await Promise.all([
-    readRevisionDocument(root, input.baseRevision, "document"),
-    readRevisionDocument(root, input.baseRevision, "source-base"),
-    readRevisionTombstones(root, input.baseRevision),
-    readRevision(root, input.baseRevision),
-  ]);
+  const {
+    root,
+    documents: { document: base, sourceBase },
+    tombstones: previousTombstones,
+    revision,
+  } = await readCurrentContent(input.root, input.baseRevision);
   const result = applyDocumentCorrections({
     base,
     baseRevision: input.baseRevision,
@@ -114,7 +94,7 @@ export async function publishDocumentCorrections(input: {
     const asset = await readRevisionAsset(root, input.baseRevision, relative);
     files[relative] = { bytes: new Uint8Array(asset.bytes), ...(asset.mime === undefined ? {} : { mime: asset.mime }) };
   }
-  return commitRevision(
+  return publishRevision(
     {
       root,
       baseRevision: input.baseRevision,

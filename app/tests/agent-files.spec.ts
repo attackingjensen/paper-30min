@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { writeLegacyProject } from "./legacy-project";
 import { ProjectService } from "../src/main/project-service";
 import { createProjectTools } from "../src/main/agent-tools";
 import { createProject } from "../src/main/project-core";
@@ -44,17 +45,8 @@ test("公共工程写入保护基线、取消与所有权", async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-tool-files-"));
   const service = new ProjectService(path.join(directory, "config.json"));
   try {
-    const project = (await service.dispatch({
-      type: "create",
-      input: {
-        source: path.resolve("tests/fixtures/sample_paper.pdf"),
-        parent: directory,
-        name: "project",
-        makeDefault: false,
-        operationId: "files",
-      },
-    })) as { root: string };
-    const root = project.root;
+    const root = await writeLegacyProject(path.resolve("tests/fixtures/sample_paper.pdf"), directory, "project");
+    await service.dispatch({ type: "open", root });
     const file = path.join(root, "notes", "note.md");
     await fs.writeFile(file, "Original\r\n");
     const tools = createProjectTools(await service.agentProject(root), service, () => true, []);

@@ -1,11 +1,9 @@
+import { publishRevision } from "../revision-publication.js";
 import { randomUUID } from "node:crypto";
 import {
-  commitRevision,
-  openProject,
-  readRevision,
+  readCurrentRevisionId,
+  readCurrentContent,
   readRevisionAsset,
-  readRevisionDocument,
-  readRevisionTombstones,
   readSourceSnapshot,
   readSourceSnapshotAsset,
   validateRevisionAssetBudget,
@@ -17,6 +15,7 @@ import {
   resolveDocumentMergeConflict,
   type DocumentMergeResult,
 } from "../../shared/document/merge.js";
+import type { ProjectRevisionRecord } from "../../shared/contracts.js";
 import type { DocumentTree } from "../../shared/document/tree.js";
 
 type ManagedAsset = { bytes: Uint8Array; mime?: string };
@@ -45,14 +44,12 @@ function assetPaths(trees: DocumentTree[]) {
 
 async function loadCandidateAssets(
   result: DocumentMergeResult,
+  revision: ProjectRevisionRecord,
   root: string,
   sourceSnapshotId: string,
   derivedAssets: Record<string, ManagedAsset>,
 ) {
-  const [revision, snapshot] = await Promise.all([
-    readRevision(root, result.baseRevision),
-    readSourceSnapshot(root, sourceSnapshotId),
-  ]);
+  const snapshot = await readSourceSnapshot(root, sourceSnapshotId);
   const selected: Array<{ relative: string; record: { path: string; size: number }; snapshot: boolean }> = [];
   for (const relative of assetPaths([result.base, result.current, result.sourceBase])) {
     const derived = derivedAssets[relative];
@@ -93,17 +90,12 @@ export async function createDocumentMergeCandidate(input: {
   /** 来源模块派生资产（如原页裁剪图）：不在快照或基线 revision 中，随候选发布。 */
   derivedAssets?: Record<string, ManagedAsset>;
 }): Promise<DocumentMergeCandidate> {
-  const opened = await openProject(input.root);
-  if (opened.manifest.paper.currentRevision !== input.baseRevision)
-    throw new Error(
-      `baseRevision 已变化：候选基线为 ${input.baseRevision}，current 为 ${opened.manifest.paper.currentRevision}。`,
-    );
-  const root = opened.root;
-  const [base, current, previousTombstones] = await Promise.all([
-    readRevisionDocument(root, input.baseRevision, "source-base"),
-    readRevisionDocument(root, input.baseRevision, "document"),
-    readRevisionTombstones(root, input.baseRevision),
-  ]);
+  const {
+    root,
+    documents: { sourceBase: base, document: current },
+    tombstones: previousTombstones,
+    revision,
+  } = await readCurrentContent(input.root, input.baseRevision);
   const result = mergeDocumentTrees({
     base,
     current,
@@ -112,7 +104,7 @@ export async function createDocumentMergeCandidate(input: {
     revisionId: input.revisionId ?? randomUUID(),
     previousTombstones,
   });
-  const assets = await loadCandidateAssets(result, root, input.sourceSnapshotId, input.derivedAssets ?? {});
+  const assets = await loadCandidateAssets(result, revision, root, input.sourceSnapshotId, input.derivedAssets ?? {});
   return {
     ...result,
     root,
@@ -135,11 +127,8 @@ export function resolveDocumentMergeCandidateConflict(
   };
 }
 
-/** 发布来源合并候选：通用文档合并不理解来源语义；核验继承等来源侧车逻辑
- * 由调用方经 commit 钩子注入（before-current-replace，串行临界区内执行）。 */
 export async function publishDocumentMergeCandidate(candidate: DocumentMergeCandidate, hooks: ProjectCommitHooks = {}) {
-  const opened = await openProject(candidate.root);
-  const currentRevision = opened.manifest.paper.currentRevision;
+  const currentRevision = await readCurrentRevisionId(candidate.root);
   if (!currentRevision) throw new Error("首次正文尚未提交，不能发布来源合并候选。");
   assertDocumentMergePublishable(candidate, currentRevision);
 
@@ -149,7 +138,7 @@ export async function publishDocumentMergeCandidate(candidate: DocumentMergeCand
     if (!asset) throw new Error(`合并候选缺少已引用资产：${relative}。`);
     assets[relative] = asset;
   }
-  return commitRevision(
+  return publishRevision(
     {
       root: candidate.root,
       baseRevision: candidate.baseRevision,

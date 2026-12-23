@@ -20,6 +20,8 @@ import {
 import type {
   Command,
   CreateInput,
+  CreatedPdfProject,
+  PdfImportCommandResult,
   PdfUploadConfirmation,
   Preferences,
   Project,
@@ -33,7 +35,7 @@ import { PdfReader } from "./PdfReader";
 import { MarkdownDocument } from "./MarkdownDocument";
 import { AgentPanel } from "./AgentPanel";
 import type { ChatAttachment } from "../shared/chat-input";
-import type { PdfParseTaskRecord } from "../shared/parsing";
+import type { ParsingSettings, PdfParseTaskRecord } from "../shared/parsing";
 import type { ReadingPosition } from "../shared/reader/position";
 import { AgentSettingsForm } from "./AgentSettingsForm";
 import { ProductSkillsForm } from "./ProductSkillsForm";
@@ -48,6 +50,23 @@ import { ArxivProjectDialog, type ArxivRecovery } from "./ArxivProjectDialog";
 
 const desktop = window.desktop;
 type Tab = DocumentTab;
+interface PdfRecovery {
+  root: string;
+  sourceSnapshotId: string;
+  task?: PdfParseTaskRecord;
+  operationId?: string;
+}
+
+function originalTab(path: string): Tab {
+  return path ? { key: path, path, title: path.split("/").at(-1)! } : { key: "paper", title: "原始论文" };
+}
+
+async function pendingPdf(root: string, sourceSnapshotId: string): Promise<PdfRecovery> {
+  const tasks = await desktop.invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const task = tasks.find((entry) => entry.parentSourceSnapshotId === sourceSnapshotId);
+  return { root, sourceSnapshotId, ...(task ? { task } : {}) };
+}
+
 type Dialog =
   | { type: "arxiv"; recovery?: ArxivRecovery; registeredRoot?: string }
   | {
@@ -119,6 +138,8 @@ export function App() {
   const dialogReturnFocus = useRef<HTMLElement | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pdf, setPdf] = useState<PdfRecovery | { sourceSnapshotId: string } | null>(null);
+  const pdfRecovery = pdf && "root" in pdf ? pdf : null;
   const [creating, setCreating] = useState<string | null>(null);
   const [uploadConfirms, setUploadConfirms] = useState<PdfUploadConfirmation[]>([]);
   useEffect(
@@ -293,18 +314,16 @@ export function App() {
       request,
     );
   }
-  function enter(p: Project) {
+  function enter(p: OpenedProject, pending: PdfRecovery | null = null) {
     setProject(p);
-    // v2 工程论文是虚拟 Full 阅读入口（无文件路径）；v1 保持原文件 tab。
-    const paperPath = p.manifest.paper.path;
-    const tab = paperPath
-      ? { key: paperPath, path: paperPath, title: paperPath.split("/").at(-1)! }
-      : { key: "paper", title: "原始论文" };
+    setPdf(pending ?? (p.pdfSourceSnapshotId ? { sourceSnapshotId: p.pdfSourceSnapshotId } : null));
+    const tab = originalTab(pending ? `sources/${pending.sourceSnapshotId}/paper.pdf` : p.manifest.paper.path);
     positions.current[p.root] = p.reading.pdf;
     const savedReader = p.reading.reader?.paper;
     if (savedReader) readerPositions.current[p.root] = savedReader;
     const restored = p.reading.tabs.filter(
       (t) =>
+        !(pending && t.key === "paper") &&
         !["map", "explanations", "translations", "materials", "parsing"].includes(t.key) &&
         (!t.path || p.files.some((f) => f.path === t.path && !f.directory)),
     );
@@ -330,7 +349,11 @@ export function App() {
     await run(async () => {
       const selected = folder ?? (await desktop.choose("folder"));
       if (!selected) return;
-      const { core, recentWarning, ...p } = await desktop.invoke<OpenedProject>({ type: "open", root: selected });
+      const p = await desktop.invoke<OpenedProject>({
+        type: "open",
+        root: selected,
+      });
+      const { core, recentWarning, pdfSourceSnapshotId } = p;
       const recovery = core?.importRecord?.arxiv;
       if (core && core.manifest.paper.currentRevision === null && recovery) {
         const pdfTasks = await desktop
@@ -351,6 +374,12 @@ export function App() {
             pdfTask: pdfTasks.findLast((task) => task.phase !== "candidate-complete") ?? null,
           },
         });
+      } else if (pdfSourceSnapshotId && p.session.state === "recovery") {
+        const pending = await pendingPdf(p.root, pdfSourceSnapshotId).catch((error) => {
+          closeProject(p.root);
+          throw error;
+        });
+        enter(p, pending);
       } else {
         enter(p);
       }
@@ -391,8 +420,8 @@ export function App() {
         warnings.push("默认工程位置未保存：" + (cause as Error).message);
       }
     }
-    const { core: _core, recentWarning, ...p } = await desktop.invoke<OpenedProject>({ type: "open", root });
-    if (recentWarning) warnings.push(recentWarning);
+    const p = await desktop.invoke<OpenedProject>({ type: "open", root });
+    if (p.recentWarning) warnings.push(p.recentWarning);
     else await reloadPreferences().catch((cause) => warnings.push("最近工程读取失败：" + (cause as Error).message));
     enter(p);
     setDialog(null);
@@ -404,15 +433,47 @@ export function App() {
     if (recentWarning) throw new Error(recentWarning);
     await reloadPreferences();
   }
+  async function importPdf(pending: PdfRecovery, jobId?: string) {
+    const { root, sourceSnapshotId, task } = pending;
+    const operationId = crypto.randomUUID();
+    setPdf({ ...pending, operationId });
+    try {
+      const result = await desktop.invoke<PdfImportCommandResult>(
+        task && task.phase !== "failed" && task.phase !== "remote-failed"
+          ? { type: "corePdfResume", root, operationId, parseBatchId: task.parseBatchId, ...(jobId ? { jobId } : {}) }
+          : { type: "corePdfImport", root, operationId, sourceSnapshotId },
+      );
+      if (result.outcome === "published") {
+        const opened = await desktop.invoke<OpenedProject>({ type: "open", root });
+        setProject(opened);
+        setPdf({ sourceSnapshotId });
+        const tab = originalTab("");
+        setTabs((tabs) => [...tabs.filter((t) => t.key !== tab.key), tab]);
+        setActive(tab.key);
+        if (opened.recentWarning) setError(opened.recentWarning);
+      } else {
+        setPdf(result.outcome === "cancelled" ? pending : { root, sourceSnapshotId, task: result.task });
+      }
+    } catch (error) {
+      setPdf(pending);
+      setPdf(await pendingPdf(root, sourceSnapshotId));
+      throw error;
+    }
+  }
   async function createProject(d: Extract<Dialog, { type: "create" }>) {
     const operationId = crypto.randomUUID();
     setCreating(operationId);
     await run(async () => {
       const input: CreateInput = { ...d, operationId };
-      const p = await desktop.invoke<Project>({ type: "create", input });
-      enter(p);
+      const p = await desktop.invoke<CreatedPdfProject>({ type: "create", input });
+      const pending = { root: p.root, sourceSnapshotId: p.pdfSourceSnapshotId };
+      enter(p, pending);
       setDialog(null);
-      await reloadPreferences();
+      setCreating(null);
+      if (p.recentWarning) setError(p.recentWarning);
+      else await reloadPreferences().catch((error) => setError("最近工程读取失败：" + error.message));
+      const config = await desktop.parsing<ParsingSettings>({ type: "settings" });
+      if (config.hasKey && !config.keyError) await importPdf(pending);
     });
     setCreating(null);
   }
@@ -438,6 +499,7 @@ export function App() {
     setTabs((old) => old.map((t) => (t.path === from ? { ...t, key: to, path: to, title: to.split("/").at(-1)! } : t)));
     setActive((old) => (old === from ? to : old));
   }
+  const pdfPath = pdf ? `sources/${pdf.sourceSnapshotId}/paper.pdf` : undefined;
   const missingCurrent =
     current?.path && project && !project.files.some((f) => f.path === current.path && !f.directory);
   const separator =
@@ -763,14 +825,9 @@ export function App() {
                     {nav(
                       "原始论文",
                       <FileText />,
-                      project.manifest.paper.path
-                        ? {
-                            key: project.manifest.paper.path,
-                            path: project.manifest.paper.path,
-                            title: project.manifest.paper.path.split("/").at(-1)!,
-                          }
-                        : { key: "paper", title: "原始论文" },
+                      originalTab(pdfRecovery && pdfPath ? pdfPath : project.manifest.paper.path),
                     )}
+                    {!pdfRecovery && pdfPath && nav("原始 PDF", <FileText />, originalTab(pdfPath))}
                     {nav("笔记", <FileText />, { key: "notes", title: "笔记" })}
                   </>
                 ) : (
@@ -847,6 +904,20 @@ export function App() {
                     )}
                   </div>
                 </div>
+                {pdfRecovery && (
+                  <PdfRecoveryBar
+                    key={pdfRecovery.root}
+                    pending={pdfRecovery}
+                    busy={busy}
+                    onResume={(jobId) => void run(() => importPdf(pdfRecovery, jobId))}
+                    onSettings={() => void setSettings("parsing")}
+                    onStop={(operationId) =>
+                      void desktop
+                        .invoke({ type: "coreArxivCancel", operationId })
+                        .catch((error) => setError(error.message))
+                    }
+                  />
+                )}
                 {contentView()}
               </main>
               {right && <div className="panel-resizer right-resizer" {...layout.separator("right")} />}
@@ -983,6 +1054,7 @@ export function App() {
               </Field.Root>
               <label>原始 PDF</label>
               <div className="path source-path">{dialog.source}</div>
+              <p className="muted">工程会保存原始 PDF。生成正文需要云端解析，上传前会另行确认。</p>
               <label>保存位置</label>
               <div className="location">
                 <span className="path">{dialog.parent || "请选择工程文件夹"}</span>
@@ -1076,6 +1148,62 @@ export function App() {
         </Modal>
       )}
     </>
+  );
+}
+
+function PdfRecoveryBar({
+  pending,
+  busy,
+  onResume,
+  onSettings,
+  onStop,
+}: {
+  pending: PdfRecovery;
+  busy: boolean;
+  onResume: (jobId?: string) => void;
+  onSettings: () => void;
+  onStop: (operationId: string) => void;
+}) {
+  const [jobId, setJobId] = useState("");
+  const { task, operationId } = pending;
+  const failed = task?.phase === "failed" || task?.phase === "remote-failed";
+  const unknown = task && !failed && !task.jobId;
+  const message = operationId
+    ? "正文导入中。停止本机处理不会取消云端任务。"
+    : unknown
+      ? "提交结果不明。请从百度控制台查找原任务号，不会重复上传。"
+      : failed
+        ? "导入失败。重试需要重新确认上传。"
+        : task
+          ? "导入中断。恢复时将继续原任务，不会重复上传。"
+          : "工程已创建，尚未发布正文。原始 PDF 已保存，可离线阅读。";
+  return (
+    <div className="pdf-recovery">
+      <span role="status">{message}</span>
+      {operationId ? (
+        <Button onClick={() => onStop(operationId)}>停止导入</Button>
+      ) : (
+        <>
+          {unknown && (
+            <input
+              aria-label="原任务号"
+              placeholder="原任务号"
+              value={jobId}
+              onChange={(event) => setJobId(event.target.value)}
+            />
+          )}
+          <Button disabled={busy} onClick={onSettings}>
+            解析设置
+          </Button>
+          <Button
+            disabled={busy || (unknown && !jobId.trim())}
+            onClick={() => onResume(unknown ? jobId.trim() : undefined)}
+          >
+            {failed ? "重试导入" : task ? "恢复导入" : "继续导入"}
+          </Button>
+        </>
+      )}
+    </div>
   );
 }
 

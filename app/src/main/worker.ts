@@ -205,6 +205,7 @@ port.on(
       let value: unknown;
       if (data.shutdown) {
         shuttingDown = true;
+        service.cancelCreations();
         // 先以拒绝解决全部未决确认并中止全部操作，等待落定后再关服务，
         // 保证退出时任务现场完整、无新增 POST。
         for (const entry of Array.from(pdfConfirmations.values())) entry.resolve(false);

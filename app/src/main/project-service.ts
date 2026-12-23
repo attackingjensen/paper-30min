@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
-import { createReadStream, createWriteStream, constants } from "node:fs";
-import { pipeline } from "node:stream/promises";
+import { constants } from "node:fs";
+import { snapshotLocalPdf } from "./pdf/snapshot.js";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { releaseProjectWriter, retainProjectWriter, withProjectWriteLock } from "./project-writer.js";
@@ -9,6 +8,10 @@ import { renameManaged } from "./managed-rename.js";
 import { listProjectFiles, manifestName } from "./project-files.js";
 import {
   canonicalRoot,
+  createProject,
+  originalPdfId,
+  updateInitialImport,
+  verifyOriginalPdf,
   openProject,
   parseProjectIdentity,
   readManagedJson,
@@ -19,6 +22,7 @@ import type {
   Command,
   CoreCommand,
   CreateInput,
+  CreatedPdfProject,
   DocumentRecord,
   Manifest,
   OpenedProject,
@@ -149,23 +153,6 @@ async function atomicJson(file: string, value: unknown, signal?: AbortSignal) {
   }
 }
 
-async function digest(file: string, signal?: AbortSignal) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
-  return hash.digest("hex");
-}
-
-async function checkPdf(file: string | FileHandle) {
-  const handle = typeof file === "string" ? await fs.open(file, "r") : file;
-  try {
-    const bytes = Buffer.alloc(5);
-    await handle.read(bytes, 0, 5, 0);
-    if (bytes.toString() !== "%PDF-") throw new Error("所选文件不是 PDF。");
-  } finally {
-    if (typeof file === "string") await handle.close();
-  }
-}
-
 function parseManifest(value: unknown): Manifest {
   if (value && typeof value === "object" && "formatVersion" in value && value.formatVersion === 2) {
     const { id, name, paperId } = parseProjectIdentity(value);
@@ -218,9 +205,13 @@ export class ProjectService {
 
   constructor(private configFile: string) {}
 
+  cancelCreations() {
+    for (const controller of this.creation.values()) controller.abort();
+  }
+
   async close() {
     this.closed = true;
-    for (const controller of this.creation.values()) controller.abort();
+    this.cancelCreations();
     await this.queue;
     await Promise.all(Array.from(this.sessions.keys(), releaseProjectWriter));
     this.sessions.clear();
@@ -286,7 +277,7 @@ export class ProjectService {
     }
   }
 
-  private async open(root: string): Promise<OpenedProject> {
+  private async open(root: string, defaultFolder?: string): Promise<OpenedProject> {
     const previous = this.sessions.get(root);
     this.sessions.set(root, "opening");
     let opened: OpenedProject;
@@ -299,14 +290,21 @@ export class ProjectService {
         id: typeof previous === "object" && previous.projectId === manifest.id ? previous.id : randomUUID(),
         state: manifest.paper.path === "" && !core?.currentRevision ? "recovery" : "ready",
       };
-      this.sessions.set(root, { ...session, projectId: manifest.id });
       opened = { ...project, session, core };
+      if (
+        core &&
+        (core.importRecord?.pdfSourceSnapshotId || project.files.some((file) => file.path.endsWith("/paper.pdf")))
+      ) {
+        const pdfSourceSnapshotId = await originalPdfId(core).catch(() => undefined);
+        if (pdfSourceSnapshotId) opened.pdfSourceSnapshotId = pdfSourceSnapshotId;
+      }
+      this.sessions.set(root, { ...session, projectId: manifest.id });
     } catch (error) {
       await this.closeProject(root);
       throw error;
     }
     try {
-      await this.remember(opened);
+      await this.remember(opened, defaultFolder);
     } catch (error) {
       opened.recentWarning = "最近工程登记未更新：" + (error as Error).message;
     }
@@ -467,52 +465,41 @@ export class ProjectService {
     await this.savePreferences(p);
   }
 
-  private async create(input: CreateInput, signal: AbortSignal): Promise<Project> {
-    validName(input.name);
-    await this.writableFolder(input.parent);
-    await checkPdf(input.source);
-    signal.throwIfAborted();
-    const root = path.join(await fs.realpath(input.parent), input.name);
-    // An exclusive mkdir establishes ownership: cleanup can never delete an existing project.
+  private async create(input: CreateInput, signal: AbortSignal): Promise<CreatedPdfProject> {
+    if (signal.aborted) throw new Error("已取消创建工程。");
+    const { root, manifest } = await createProject({ parent: input.parent, name: input.name });
     try {
-      await fs.mkdir(root);
+      signal.throwIfAborted();
+      const result = await snapshotLocalPdf({ root, source: input.source, signal });
+      signal.throwIfAborted();
+      if (!result.ok) {
+        const reasons: Record<string, string> = {
+          "pdf-budget-exceeded": "PDF 超过 50 MiB，请选择较小的文件。",
+          "pdf-page-count-invalid": "请选择 1 至 1000 页的 PDF。",
+          "pdf-encrypted": "请先解除 PDF 的密码保护。",
+          "pdf-invalid": "所选文件不是有效的 PDF。",
+          "pdf-read-failed": "无法读取原始 PDF，请重新选择文件。",
+        };
+        throw new Error(reasons[result.diagnostic.code] ?? "无法保存原始 PDF，请检查文件和磁盘空间。");
+      }
+      for (const directory of directories) await fs.mkdir(path.join(root, directory));
+      await fs.mkdir(path.join(root, ".pi", "sessions"), { recursive: true });
+      signal.throwIfAborted();
+      await updateInitialImport(root, { pdfSourceSnapshotId: result.snapshot.sourceSnapshotId });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST")
-        throw new Error("同名工程文件夹已存在，请修改名称或位置。");
+      try {
+        await withProjectWriteLock(root, async () => {
+          if ((await this.manifest(root)).id === manifest.id) await fs.rm(root, { recursive: true, force: true });
+        });
+      } finally {
+        await releaseProjectWriter(root);
+      }
+      if (signal.aborted) throw new Error("已取消创建工程。");
       throw error;
     }
-    return withProjectWriteLock(root, async () => {
-      try {
-        for (const directory of directories) await fs.mkdir(path.join(root, directory));
-        await fs.mkdir(path.join(root, ".pi", "sessions"), { recursive: true });
-        const paperPath = "text/paper.pdf";
-        const target = path.join(root, paperPath);
-        await pipeline(createReadStream(input.source), createWriteStream(target, { flags: "wx" }), { signal });
-        const sha256 = await digest(target, signal);
-        const manifest: Manifest = {
-          formatVersion: 1,
-          id: randomUUID(),
-          name: input.name,
-          paper: { id: randomUUID(), path: paperPath, sha256 },
-        };
-        signal.throwIfAborted();
-        await atomicJson(path.join(root, manifestName), manifest);
-        const project = await this.snapshot(await canonicalRoot(root), manifest);
-        signal.throwIfAborted();
-        // Registration is the commit point. Late cancellation cannot undo a committed project.
-        await this.remember(project, input.makeDefault ? input.parent : undefined);
-        this.sessions.set(project.root, {
-          id: randomUUID(),
-          projectId: manifest.id,
-          state: "ready",
-        });
-        return project;
-      } catch (error) {
-        await fs.rm(root, { recursive: true, force: true });
-        if (signal.aborted) throw new Error("已取消创建工程。");
-        throw error;
-      }
-    });
+    const opened = await this.open(root, input.makeDefault ? input.parent : undefined);
+    if (!opened.core || !opened.pdfSourceSnapshotId) throw new Error("工程已创建，但无法读取首次导入记录。");
+    return { ...opened, core: opened.core, pdfSourceSnapshotId: opened.pdfSourceSnapshotId };
   }
 
   private async manifest(root: string) {
@@ -771,9 +758,12 @@ export class ProjectService {
         if (stat.size > 128 * 1024 * 1024) throw new Error("PDF 超过 128 MiB 阅读预算，请在外部应用中打开。");
         const bytes = await handle.readFile();
         if (bytes.length > 128 * 1024 * 1024) throw new Error("PDF 超过阅读预算。");
+        const sha256 = createHash("sha256").update(bytes).digest("hex");
+        const managed = /^sources\/([0-9a-f-]{36})\/paper\.pdf$/.exec(command.path);
+        if (managed && m.paper.path === "") await verifyOriginalPdf(root, managed[1], sha256, bytes.length);
         return {
           bytes: new Uint8Array(bytes),
-          sha256: createHash("sha256").update(bytes).digest("hex"),
+          sha256,
           document: m.paper.path !== "" && m.paper.path === command.path ? m.paper : undefined,
         };
       } finally {

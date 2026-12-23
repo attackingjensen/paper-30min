@@ -1,3 +1,4 @@
+import { publishRevision } from "../revision-publication.js";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
@@ -12,7 +13,6 @@ import type {
 } from "../../shared/contracts.js";
 import type { PdfParseAssetFact, PdfParseFactsFile, PdfParseTaskRecord } from "../../shared/parsing.js";
 import {
-  commitRevision,
   completePublishedRevision,
   inspectImportCandidate,
   openProject,
@@ -943,7 +943,7 @@ export async function publishParseDocument(input: PublishParseDocumentInput): Pr
     input.signal?.throwIfAborted();
     let revision: ProjectRevisionRecord;
     try {
-      revision = await commitRevision(
+      revision = await publishRevision(
         {
           root: input.root,
           sourceSnapshotId: snapshot.sourceSnapshotId,

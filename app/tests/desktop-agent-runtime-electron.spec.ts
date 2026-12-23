@@ -12,6 +12,7 @@ import {
   page,
   fixture,
   create,
+  openLegacyProject,
   launch,
   registerDesktopFixture,
 } from "./desktop-fixture";
@@ -128,7 +129,7 @@ test("Pi 工具真实读取、修改、计算绘图与冲突重开", async () =>
   server.listen(0, "127.0.0.1", listening.resolve);
   await listening.promise;
   try {
-    await create(fixture, path.join(sandbox, "projects"), "工具工程");
+    await openLegacyProject(fixture, path.join(sandbox, "projects"), "工具工程");
     await fs.writeFile(path.join(root, "notes/input.md"), "score=2\n");
     await page.evaluate(
       async ({ endpoint, secret }) => {

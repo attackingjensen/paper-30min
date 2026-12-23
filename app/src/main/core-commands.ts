@@ -1,8 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { publishRevision } from "./revision-publication.js";
 import type { CoreCommand } from "../shared/contracts.js";
-import { parseDocumentTree } from "../shared/document/tree.js";
 import {
-  commitRevision,
   createProject,
   openProject,
   publishSourceSnapshot,
@@ -18,7 +16,7 @@ import {
 } from "./document/merge.js";
 import { previewDocumentCorrections, publishDocumentCorrections } from "./document/correction.js";
 import { loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
-import { createVerification, readVerificationRecords, verificationInheritCommitHooks } from "./pdf/verification.js";
+import { createVerification, readVerificationRecords } from "./pdf/verification.js";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
 import { importArxivPdfFallback } from "./pdf/fallback-import.js";
 import { listBaiduPdfParseTasks, stopBaiduPdfParse, type BaiduPdfParseConfig } from "./parsing/baidu-task.js";
@@ -55,12 +53,8 @@ import type { ArxivFetchOptions, ArxivFetchResponse, ArxivTransport } from "./ar
 import type { ModelConfig } from "./agent-settings.js";
 import { readTranslationProjection } from "./translation/store.js";
 import { hasActiveTranslationTask, runProjectTranslation, stopTranslationTasks } from "./translation/run.js";
-import { translationInheritCommitHooks } from "./translation/migrate.js";
-import { annotationInheritCommitHooks } from "./annotations/migrate.js";
 import { mutateAnnotation } from "./annotations/commands.js";
 import { readAnnotationStore } from "./annotations/store.js";
-import { createDocumentChangeset, type Tombstone } from "../shared/document/changeset.js";
-import type { ProjectCommitHooks } from "./project-core.js";
 
 /** 进行中的 arXiv 导入/恢复：operationId → 取消控制器（worker 进程内权威）。 */
 const arxivOperations = new Map<string, AbortController>();
@@ -140,16 +134,6 @@ export function isCoreCommand(command: { type: string }): command is CoreCommand
   return command.type in coreCommandTypes;
 }
 
-/** 组合来源侧车钩子：同一提交点按序执行（核验继承、译文迁移等）；
- * 任一失败即拒绝发布，不产生孤儿侧车。 */
-function composeCommitHooks(...hooks: ProjectCommitHooks[]): ProjectCommitHooks {
-  return {
-    onCommitPoint: async (point, context) => {
-      for (const hook of hooks) await hook.onCommitPoint?.(point, context);
-    },
-  };
-}
-
 /** PDF 云端命令的进程内上下文：配置与确认由主进程／worker 注入，renderer 不持有。 */
 export interface PdfCommandContext {
   config: BaiduPdfParseConfig;
@@ -221,71 +205,8 @@ export async function dispatchCoreCommand(
         files: command.files,
         metadata: command.metadata,
       });
-    case "coreCommit": {
-      const revisionId = command.revisionId ?? randomUUID();
-      let hooks = {};
-      if (command.baseRevision !== null) {
-        const content = command.files["document.json"];
-        const bytes = content instanceof Uint8Array ? content : content?.bytes;
-        if (!bytes) throw new Error("coreCommit 缺少 document.json，不能发布新 current。");
-        const document = parseDocumentTree(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
-        const tombstonesValue = command.files["tombstones.json"];
-        const tombstoneBytes = tombstonesValue instanceof Uint8Array ? tombstonesValue : tombstonesValue?.bytes;
-        const tombstones: Tombstone[] = tombstoneBytes
-          ? (JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(tombstoneBytes)) as Tombstone[])
-          : [];
-        const baseRevision = command.baseRevision;
-        hooks = composeCommitHooks(
-          verificationInheritCommitHooks({
-            root: command.root,
-            baseRevision,
-            revisionId,
-            sourceSnapshotId: command.sourceSnapshotId,
-            document,
-          }),
-          {
-            // changeset 在临界区内按已核验基线计算：stale base 由 commitRevision
-            // 先行拒绝，不在命令面提前读取不存在的 revision。
-            onCommitPoint: async (point, context) => {
-              if (point !== "before-current-replace") return;
-              const baseDocument = await readRevisionDocument(command.root, baseRevision, "document");
-              const changeset = createDocumentChangeset({
-                base: baseDocument,
-                current: document,
-                baseRevision,
-                revisionId,
-              });
-              await translationInheritCommitHooks({
-                root: command.root,
-                baseRevision,
-                revisionId,
-                document,
-                changeset,
-                tombstones,
-              }).onCommitPoint?.(point, context);
-              await annotationInheritCommitHooks({
-                root: command.root,
-                baseRevision,
-                revisionId,
-                document,
-                changeset,
-              }).onCommitPoint?.(point, context);
-            },
-          },
-        );
-      }
-      return commitRevision(
-        {
-          root: command.root,
-          baseRevision: command.baseRevision,
-          sourceSnapshotId: command.sourceSnapshotId,
-          revisionId,
-          files: command.files,
-          metadata: command.metadata,
-        },
-        hooks,
-      );
-    }
+    case "coreCommit":
+      return publishRevision(command);
     case "coreReadSource":
       return readSourceSnapshot(command.root, command.sourceSnapshotId);
     case "coreReadRevision":
@@ -301,55 +222,13 @@ export async function dispatchCoreCommand(
         corrections: command.corrections,
         ...(command.revisionId === undefined ? {} : { revisionId: command.revisionId }),
       });
-    case "coreCorrectionPublish": {
-      const revision = await readRevision(command.root, command.baseRevision);
-      // 钩子在临界区内读取修正后的树与 tombstones，迁移与核验继承同一提交点执行。
-      const published = await publishDocumentCorrections({
+    case "coreCorrectionPublish":
+      return publishDocumentCorrections({
         root: command.root,
         baseRevision: command.baseRevision,
         revisionId: command.revisionId,
         corrections: command.corrections,
-        hooks: {
-          onCommitPoint: async (point, context) => {
-            if (point !== "before-current-replace") return;
-            const hookDocument = await readRevisionDocument(command.root, command.revisionId, "document");
-            const baseDocument = await readRevisionDocument(command.root, command.baseRevision, "document");
-            const changeset = createDocumentChangeset({
-              base: baseDocument,
-              current: hookDocument,
-              baseRevision: command.baseRevision,
-              revisionId: command.revisionId,
-            });
-            const { tombstones } = await readRevisionContext(command.root, command.revisionId);
-            await composeCommitHooks(
-              verificationInheritCommitHooks({
-                root: command.root,
-                baseRevision: command.baseRevision,
-                revisionId: command.revisionId,
-                sourceSnapshotId: revision.sourceSnapshotId,
-                document: hookDocument,
-              }),
-              translationInheritCommitHooks({
-                root: command.root,
-                baseRevision: command.baseRevision,
-                revisionId: command.revisionId,
-                document: hookDocument,
-                changeset,
-                tombstones,
-              }),
-              annotationInheritCommitHooks({
-                root: command.root,
-                baseRevision: command.baseRevision,
-                revisionId: command.revisionId,
-                document: hookDocument,
-                changeset,
-              }),
-            ).onCommitPoint?.(point, context);
-          },
-        },
       });
-      return published;
-    }
     case "coreCandidateLoad":
       return candidateSummary(
         await loadUpdateCandidate({
@@ -478,33 +357,7 @@ async function mergePublish(command: Extract<CoreCommand, { type: "coreMergePubl
   for (const resolution of command.resolutions ?? []) {
     candidate = resolveDocumentMergeCandidateConflict(candidate, resolution.conflictId, resolution.choice);
   }
-  return publishDocumentMergeCandidate(
-    candidate,
-    composeCommitHooks(
-      verificationInheritCommitHooks({
-        root: candidate.root,
-        baseRevision: candidate.baseRevision,
-        revisionId: candidate.revisionId,
-        sourceSnapshotId: candidate.sourceSnapshotId,
-        document: candidate.document,
-      }),
-      translationInheritCommitHooks({
-        root: candidate.root,
-        baseRevision: candidate.baseRevision,
-        revisionId: candidate.revisionId,
-        document: candidate.document,
-        changeset: candidate.changeset,
-        tombstones: candidate.tombstones,
-      }),
-      annotationInheritCommitHooks({
-        root: candidate.root,
-        baseRevision: candidate.baseRevision,
-        revisionId: candidate.revisionId,
-        document: candidate.document,
-        changeset: candidate.changeset,
-      }),
-    ),
-  );
+  return publishDocumentMergeCandidate(candidate);
 }
 
 /** 候选摘要：剥离资产字节，只保留可经 IPC 序列化的树、changeset 与冲突。 */
