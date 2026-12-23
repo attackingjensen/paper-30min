@@ -15,10 +15,12 @@ import type {
   ProjectCoreSnapshot,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
+  TaskStatus,
   TranslationReadCommandResult,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { unitEditText } from "../src/shared/document/correction";
+import { withProjectWriteLock } from "../src/main/project-writer";
 
 let sandbox: string;
 let desktop: ElectronApplication;
@@ -890,6 +892,66 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
     await stopServer(probeServer);
   } finally {
     await stopServer(server).catch(() => undefined);
+  }
+});
+
+test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
+  const { created, revision } = await englishProject("准备中关工程");
+  const root = created.root;
+  const { server } = controlledServer({});
+  let posts = 0;
+  server.on("request", (request) => {
+    if (request.method === "POST") posts++;
+  });
+  try {
+    await configureModel(await startServer(server));
+    const sample = await page.evaluate(
+      async ({ root, operationId, revisionId }) => {
+        await window.desktop.invoke({ type: "open", root });
+        const status = () => window.desktop.invoke<TaskStatus>({ type: "coreTaskStatus", operationId });
+        const run = window.desktop
+          .invoke({ type: "coreTranslationStart", root, language: "zh", operationId, expectedBaseRevision: revisionId })
+          .then(
+            () => true,
+            () => false,
+          );
+        const accepted = status();
+        const start = performance.now();
+        await window.desktop.invoke({ type: "closeProject", root });
+        const closeMs = performance.now() - start;
+        const { phase } = await status();
+        return {
+          closeMs,
+          accepted: (await accepted).phase,
+          phase,
+          startResolved: await run,
+          pending: Number(!["cancelled", "completed", "failed", "skipped", "recovery-required"].includes(phase)),
+        };
+      },
+      { root, operationId: randomUUID(), revisionId: revision.revisionId },
+    );
+    const released = await withProjectWriteLock(root, async () => true, "operation").catch(() => false);
+    const before = posts;
+    await openFolder(root);
+    await expect(page.locator(".full-reader")).toBeVisible();
+    const read = await invoke<TranslationReadCommandResult>({
+      type: "coreTranslationRead",
+      root,
+      language: "zh",
+      revisionId: revision.revisionId,
+    });
+    console.log(
+      "R3_CLOSE",
+      JSON.stringify({ kind: "translation", ...sample, released, before, added: posts - before }),
+    );
+    expect(sample).toMatchObject({ accepted: "preparing", phase: "cancelled", pending: 0 });
+    expect(released).toBe(true);
+    expect(before).toBe(0);
+    expect(posts).toBe(0);
+    expect(read.running).toBe(false);
+    expect(read.units).toEqual([]);
+  } finally {
+    await stopServer(server);
   }
 });
 

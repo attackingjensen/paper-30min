@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import type { AgentSettings, ChatSession } from "../src/shared/contracts";
+import { withProjectWriteLock } from "../src/main/project-writer";
 import {
   sandbox,
   desktop,
@@ -522,6 +523,44 @@ test.describe("Pi 并发会话", () => {
       expect(raw).not.toContain(secret);
       expect(raw).not.toContain("迟到内容不得落盘");
     }
+  });
+
+  test("R3 close Pi 流式中退出应用，重开保留中止片段且不重复发送", async () => {
+    const root = await fs.realpath(path.join(sandbox, "projects", "并发会话工程"));
+    let posts = 0;
+    let pending = 0;
+    server.on("request", (request, response) => {
+      if (request.method !== "POST") return;
+      posts++;
+      pending++;
+      response.once("close", () => pending--);
+    });
+    await page.getByLabel("Agent 消息").fill("应用退出时停滞");
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await expect(page.locator(".message-text").last()).toHaveText("等待中的片段");
+    const id = await page.getByLabel("会话", { exact: true }).inputValue();
+    expect(pending).toBe(1);
+    const start = performance.now();
+    await desktop.close();
+    const sample = { closeMs: performance.now() - start, pending };
+    const released = await withProjectWriteLock(root, async () => true, "operation").catch(() => false);
+    const before = posts;
+    lateResponse.resolve();
+    await launch();
+    await page.getByRole("button", { name: /并发会话工程/ }).click();
+    await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
+    const reopened = await page.evaluate(
+      ({ root, id }) => window.desktop.agent<ChatSession>({ type: "open", root, id }),
+      { root, id },
+    );
+    console.log("R3_CLOSE", JSON.stringify({ kind: "pi", ...sample, released, before, added: posts - before }));
+    expect(sample.pending).toBe(0);
+    expect(released).toBe(true);
+    expect(before).toBe(1);
+    expect(posts).toBe(before);
+    expect(reopened.busy).toBe(false);
+    expect(reopened.messages.at(-1)).toMatchObject({ role: "assistant", text: "等待中的片段", status: "aborted" });
+    await expect(page.locator(".chat-message small")).toHaveText("已停止");
   });
 
   test("project-session 切到 B 后收到 A 的迟到回复，B 保留自己的草稿和会话", async () => {
