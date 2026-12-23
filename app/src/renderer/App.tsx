@@ -330,7 +330,7 @@ export function App() {
     await run(async () => {
       const selected = folder ?? (await desktop.choose("folder"));
       if (!selected) return;
-      const { core, ...p } = await desktop.invoke<OpenedProject>({ type: "open", root: selected });
+      const { core, recentWarning, ...p } = await desktop.invoke<OpenedProject>({ type: "open", root: selected });
       const recovery = core?.importRecord?.arxiv;
       if (core && core.manifest.paper.currentRevision === null && recovery) {
         const pdfTasks = await desktop
@@ -354,7 +354,8 @@ export function App() {
       } else {
         enter(p);
       }
-      await reloadPreferences();
+      if (recentWarning) setError(recentWarning);
+      else await reloadPreferences();
     });
   }
   async function newProject() {
@@ -390,20 +391,17 @@ export function App() {
         warnings.push("默认工程位置未保存：" + (cause as Error).message);
       }
     }
-    const p = await desktop.invoke<Project>({ type: "refresh", root });
-    try {
-      await desktop.invoke<Project>({ type: "open", root });
-      await reloadPreferences();
-    } catch (cause) {
-      warnings.push("最近工程登记未更新：" + (cause as Error).message);
-    }
+    const { core: _core, recentWarning, ...p } = await desktop.invoke<OpenedProject>({ type: "open", root });
+    if (recentWarning) warnings.push(recentWarning);
+    else await reloadPreferences().catch((cause) => warnings.push("最近工程读取失败：" + (cause as Error).message));
     enter(p);
     setDialog(null);
     if (warnings.length) setError(warnings.join("；"));
   }
   async function registerArxivRecovery(root: string) {
-    await desktop.invoke({ type: "open", root });
+    const { recentWarning } = await desktop.invoke<OpenedProject>({ type: "open", root });
     setDialog((current) => (current?.type === "arxiv" ? { ...current, registeredRoot: root } : current));
+    if (recentWarning) throw new Error(recentWarning);
     await reloadPreferences();
   }
   async function createProject(d: Extract<Dialog, { type: "create" }>) {

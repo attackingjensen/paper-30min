@@ -538,6 +538,7 @@ export interface Project {
 export interface OpenedProject extends Project {
   session: { id: string; state: "ready" | "recovery" };
   core: ProjectCoreSnapshot | null;
+  recentWarning?: string;
 }
 export interface DocumentTab {
   key: string;

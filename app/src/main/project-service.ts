@@ -254,6 +254,7 @@ export class ProjectService {
   private async open(root: string): Promise<OpenedProject> {
     const previous = this.sessions.get(root);
     this.sessions.set(root, "opening");
+    let opened: OpenedProject;
     try {
       const manifest = await this.manifest(root);
       const project = await this.snapshot(root, manifest);
@@ -263,13 +264,18 @@ export class ProjectService {
         id: typeof previous === "object" && previous.projectId === manifest.id ? previous.id : randomUUID(),
         state: manifest.paper.path === "" && !core?.currentRevision ? "recovery" : "ready",
       };
-      await this.remember(project);
       this.sessions.set(root, { ...session, projectId: manifest.id });
-      return { ...project, session, core };
+      opened = { ...project, session, core };
     } catch (error) {
       this.sessions.set(root, "closed");
       throw error;
     }
+    try {
+      await this.remember(opened);
+    } catch (error) {
+      opened.recentWarning = "最近工程登记未更新：" + (error as Error).message;
+    }
+    return opened;
   }
 
   private async closeProject(root: string) {
