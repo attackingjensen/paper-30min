@@ -81,3 +81,21 @@ test("确认期间取消等待任务落定，迟到确认不能重新启动", as
   await expect(run).resolves.toEqual({ outcome: "cancelled" });
   expect(tasks.status("pdf")?.phase).toBe("cancelled");
 });
+
+test("重新确认上传只显示本次操作，回执不明时拒绝重发", async () => {
+  const tasks = new TaskRegistry();
+  const command = {
+    type: "corePdfImport",
+    operationId: "upload",
+    root: translation.root,
+    sourceSnapshotId: "snapshot",
+  } satisfies TaskCommand;
+  await tasks.run(command, async () => ({ outcome: "published" }));
+  await tasks.run(command, async ({ phase }) => {
+    phase("confirming");
+    expect(tasks.list(command.root)).toMatchObject([{ operationId: "upload", phase: "confirming" }]);
+    return { outcome: "incomplete", task: { phase: "unknown" } };
+  });
+  await expect(tasks.run(command, async () => ({ outcome: "published" }))).rejects.toThrow();
+  expect(tasks.status("upload")?.phase).toBe("recovery-required");
+});

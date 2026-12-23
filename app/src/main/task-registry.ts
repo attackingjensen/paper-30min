@@ -87,7 +87,22 @@ export class TaskRegistry {
   async run<T>(command: TaskCommand, execute: (task: TaskContext) => Promise<T>) {
     const operationId = command.operationId ?? randomUUID();
     if (typeof operationId !== "string" || !operationId.trim()) throw new Error("无效的操作身份。");
-    if (this.active.has(operationId) || this.history.has(operationId)) throw new Error("操作身份已使用。");
+    if (this.active.has(operationId)) throw new Error("操作正在进行中。");
+    const previous = this.history.get(operationId);
+    if (previous) {
+      const asksForUpload =
+        command.type === "corePdfImport" ||
+        command.type === "corePdfReparse" ||
+        command.type === "coreArxivPdfFallbackImport";
+      if (
+        !asksForUpload ||
+        previous.command !== command.type ||
+        previous.root !== command.root ||
+        previous.phase === "recovery-required"
+      )
+        throw new Error("操作身份已使用。");
+      this.history.delete(operationId);
+    }
     const status: TaskStatus = {
       operationId,
       command: command.type,
