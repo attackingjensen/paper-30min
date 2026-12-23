@@ -13,6 +13,7 @@ import type {
   PdfSourceSnapshotRecord,
   ProjectCoreSnapshot,
   PdfUploadConfirmation,
+  ProjectRevisionContext,
   ProjectRevisionRecord,
 } from "../src/shared/contracts";
 import type { PdfParseTaskRecord } from "../src/shared/parsing";
@@ -622,6 +623,88 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(opened.manifest.paper.currentRevision).toBe(published.revision.revisionId);
   expect(JSON.stringify(resumed)).not.toContain(TOKEN);
+});
+
+test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢复发布后离线重开", async () => {
+  const root = await createFromHome();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  const reader = page.locator(".full-reader");
+  await expect(reader).toContainText("First page paragraph");
+  const current = async () => {
+    const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+    if (!opened.currentRevision) throw new Error("未发布正文");
+    return opened.currentRevision;
+  };
+  const initial = await current();
+  const tree = await readTree(root, initial.revisionId);
+  const sentenceId = firstSentence(tree);
+  const unitId = tree.sentences[sentenceId].unitId;
+  const record = await invoke<VerificationRecord>({
+    type: "corePdfVerify",
+    root,
+    expectedRevisionId: initial.revisionId,
+    anchor: { kind: "sentence", unitId, sentenceId },
+    actor: { kind: "user", confirmed: true },
+  });
+  await reader
+    .locator(`[data-unit-id="${unitId}"]`)
+    .getByRole("button", { name: /修正单元/ })
+    .click();
+  const host = reader.locator(".correction-host");
+  const local = "First page paragraph corrected locally";
+  await host.locator(".correction-text").fill(local);
+  await host.getByRole("button", { name: "预览 changeset" }).click();
+  await host.getByRole("button", { name: "确认发布新 revision" }).click();
+  await expect(host).toHaveCount(0);
+  await expect(reader).toContainText(local);
+  await expect.poll(async () => (await current()).revisionId).not.toBe(initial.revisionId);
+  const corrected = await current();
+  expect(corrected.baseRevision).toBe(initial.revisionId);
+  expect(corrected.sourceSnapshotId).toBe(initial.sourceSnapshotId);
+
+  results.push(() => parseResponse("Second page updated"));
+  const reparse = invoke<PdfReparseCommandResult>({
+    type: "corePdfReparse",
+    root,
+    sourceSnapshotId: record.pdfSnapshotId,
+    baseRevision: corrected.revisionId,
+    operationId: nextOperation(),
+  });
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  const result = await reparse;
+  if (result.outcome !== "candidate") throw new Error("未生成重解析候选");
+  const publish = () =>
+    invoke<ProjectRevisionRecord>({
+      type: "corePdfPublishCandidate",
+      root,
+      parseBatchId: result.task.parseBatchId,
+      baseRevision: corrected.revisionId,
+    });
+  const source = path.join(root, "sources", result.candidate.sourceSnapshotId);
+  const unavailable = path.join(sandbox, "unavailable");
+  await fs.rename(source, unavailable);
+  await expect(publish()).rejects.toThrow(/来源快照/);
+  expect(await current()).toEqual(corrected);
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText(local);
+  await fs.rename(unavailable, source);
+  const merged = await publish();
+  expect(merged.sourceSnapshotId).toBe(result.candidate.sourceSnapshotId);
+  expect(merged.sourceSnapshotId).not.toBe(initial.sourceSnapshotId);
+  await expect(publish()).rejects.toThrow(/baseRevision/);
+  await stopServer();
+  await reopenFromHome();
+  const offline = page.locator(".full-reader");
+  await expect(offline).toContainText(local);
+  await expect(offline).toContainText("Second page updated");
+  expect(await current()).toEqual(merged);
+  const revisionId = merged.revisionId;
+  const context = await invoke<ProjectRevisionContext>({ type: "coreReadRevisionContext", root, revisionId });
+  expect(context.changeset).toEqual(result.candidate.changeset);
+  const records = await invoke<VerificationRecord[]>({ type: "corePdfReadVerification", root, revisionId });
+  expect(records).toMatchObject([{ verificationId: record.verificationId, verifiedRevisionId: initial.revisionId }]);
+  expect(records[0].coverage.find((entry) => entry.nodeId === sentenceId)?.validity).toBe("modified-unreviewed");
+  expect(counts.posts).toBe(2);
 });
 
 test("pdf-import 真实 Electron 同 PDF 重解析形成候选，发布保留本地修正", async () => {

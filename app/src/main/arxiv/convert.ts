@@ -1,3 +1,4 @@
+import { publishRevision } from "../revision-publication.js";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
@@ -8,7 +9,6 @@ import type { DocumentTree } from "../../shared/document/tree.js";
 import { parseDocumentTree } from "../../shared/document/tree.js";
 import { createDocumentChangeset } from "../../shared/document/changeset.js";
 import {
-  commitRevision,
   completePublishedRevision,
   openProject,
   readSourceSnapshot,
@@ -1638,7 +1638,7 @@ export async function convertArxivSnapshot(input: ConvertArxivSnapshotInput): Pr
     );
   }
   try {
-    const revision = await commitRevision(
+    const revision = await publishRevision(
       {
         root: input.root,
         sourceSnapshotId: input.sourceSnapshotId,

@@ -9,6 +9,8 @@ import {
   openProject,
   readManagedJson,
   readRevision,
+  readCurrentRevisionId,
+  type RevisionTransition,
   withProjectWriteLock,
 } from "../project-core.js";
 
@@ -21,6 +23,14 @@ export async function readAnnotationStore(
 ): Promise<{ sidecar: AnnotationSidecar; hash: string | null }> {
   root = await fs.realpath(root);
   await readRevision(root, revisionId);
+  return readSidecar(root, revisionId);
+}
+
+export function readMigrationBase(input: RevisionTransition) {
+  return readSidecar(input.root, input.baseRevision);
+}
+
+async function readSidecar(root: string, revisionId: string) {
   try {
     const { value, bytes } = await readManagedJson(
       root,
@@ -52,37 +62,28 @@ export async function writeAnnotationStore(root: string, sidecar: AnnotationSide
   });
 }
 
-/** Commit-hook-only writer: commitRevision already holds the per-project write queue. */
 export async function writeMigratedAnnotationStore(
-  root: string,
-  baseRevision: string,
+  input: RevisionTransition,
   sidecar: AnnotationSidecar,
   expectedBaseHash: string,
 ) {
-  root = await fs.realpath(root);
-  parseAnnotationSidecar(sidecar, sidecar.revisionId);
-  const opened = await openProject(root);
-  if (opened.currentRevision?.revisionId !== baseRevision) throw new Error("批注迁移基线已变化。");
-  const base = await readAnnotationStore(root, baseRevision);
-  if (base.hash !== expectedBaseHash) throw new Error("批注侧车在迁移期间发生变化。");
-  await readRevision(root, sidecar.revisionId);
+  const { root, revisionId } = input;
+  parseAnnotationSidecar(sidecar, revisionId);
+  const verify = async () => {
+    if ((await readCurrentRevisionId(root)) !== input.baseRevision) throw new Error("批注迁移基线已变化。");
+    if ((await readMigrationBase(input)).hash !== expectedBaseHash) throw new Error("批注侧车在迁移期间发生变化。");
+  };
+  await verify();
   const relative = `.paper30min/revisions/${sidecar.revisionId}/annotations.json`;
   try {
     const existing = await readManagedJson(root, relative, "批注侧车");
     const parsed = parseAnnotationSidecar(existing.value, sidecar.revisionId);
     if (!isDeepStrictEqual(parsed, sidecar)) throw new Error("目标 revision 已有不同的批注侧车。");
-    return { sidecar: parsed, hash: digest(existing.bytes) };
+    return;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 
   const directory = await ensureManagedDirectory(root, `.paper30min/revisions/${sidecar.revisionId}`);
-  const verify = async () => {
-    const latest = await openProject(root);
-    if (latest.currentRevision?.revisionId !== baseRevision) throw new Error("批注迁移基线已变化。");
-    if ((await readAnnotationStore(root, baseRevision)).hash !== expectedBaseHash)
-      throw new Error("批注侧车在迁移期间发生变化。");
-  };
   await atomicJson(path.join(directory, "annotations.json"), sidecar, verify);
-  return readAnnotationStore(root, sidecar.revisionId);
 }

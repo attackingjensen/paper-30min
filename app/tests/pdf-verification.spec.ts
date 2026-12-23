@@ -30,7 +30,6 @@ import {
   readVerificationRecords,
   recordReadPdfEvidence,
   resolveVerificationCoverage,
-  verificationInheritCommitHooks,
 } from "../src/main/pdf/verification";
 import { createPdfTools } from "../src/main/pdf-tools";
 import { ProjectService } from "../src/main/project-service";
@@ -873,16 +872,7 @@ test("pdf-verification 继承接线：merge 发布修改已核验正文后标为
     sourceSnapshotId: pdf.sourceSnapshotId,
     candidate: changedTree(base),
   });
-  const second = await publishDocumentMergeCandidate(
-    candidate,
-    verificationInheritCommitHooks({
-      root,
-      baseRevision: first.revisionId,
-      revisionId: candidate.revisionId,
-      sourceSnapshotId: pdf.sourceSnapshotId,
-      document: candidate.document,
-    }),
-  );
+  const second = await publishDocumentMergeCandidate(candidate);
   const inherited = await readVerificationRecords(root, second.revisionId);
   expect(inherited).toHaveLength(1);
   expect(entryOf(inherited[0], selectionIds.sentence).validity).toBe("modified-unreviewed");
@@ -929,16 +919,7 @@ test("pdf-verification 继承接线：拆分删除进入 tombstone 与 removed�
     sourceSnapshotId: pdf.sourceSnapshotId,
     candidate: split,
   });
-  const second = await publishDocumentMergeCandidate(
-    candidate,
-    verificationInheritCommitHooks({
-      root,
-      baseRevision: first.revisionId,
-      revisionId: candidate.revisionId,
-      sourceSnapshotId: pdf.sourceSnapshotId,
-      document: candidate.document,
-    }),
-  );
+  const second = await publishDocumentMergeCandidate(candidate);
   const inherited = await readVerificationRecords(root, second.revisionId);
   for (const entry of inherited[0].coverage) expect(entry.validity).toBe("removed");
   const tombstones = await readRevisionTombstones(root, second.revisionId);
@@ -1208,14 +1189,14 @@ test("pdf-verification 继承：merge 发布失败不留下孤儿侧车", async 
   });
   // 先把 current 推进到别的 revision：候选基线过期，发布必须失败。
   const moved = await commitViaCore(root, first.revisionId, pdf.sourceSnapshotId, movedTree(base), base);
-  const hooks = verificationInheritCommitHooks({
-    root,
-    baseRevision: first.revisionId,
-    revisionId: candidate.revisionId,
-    sourceSnapshotId: pdf.sourceSnapshotId,
-    document: candidate.document,
-  });
-  const publishWithInherit = () => publishDocumentMergeCandidate(candidate, hooks);
+  const publishWithInherit = () =>
+    dispatchCoreCommand({
+      type: "coreMergePublish",
+      root,
+      baseRevision: first.revisionId,
+      sourceSnapshotId: pdf.sourceSnapshotId,
+      candidate: changedTree(base),
+    });
   await expect(publishDocumentMergeCandidate(candidate)).rejects.toThrow(/baseRevision/);
   await expect(publishWithInherit()).rejects.toThrow(/baseRevision/);
   expect(await readVerificationRecords(root, candidate.revisionId)).toEqual([]);

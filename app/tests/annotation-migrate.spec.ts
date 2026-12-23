@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { migrateAnnotations } from "../src/shared/annotations/migrate";
 import { createDocumentChangeset } from "../src/shared/document/changeset";
-import { annotationInheritCommitHooks } from "../src/main/annotations/migrate";
+import { publishRevision } from "../src/main/revision-publication";
 import { readAnnotationStore, writeAnnotationStore } from "../src/main/annotations/store";
 import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
 import { selectionIds as ids, testSelectionTree } from "./fixtures/document-selection";
@@ -158,30 +158,14 @@ test("提交新 revision 前将原生批注原子迁移到新侧车", async () =
     await writeAnnotationStore(project.root, { ...saved.sidecar, records: [annotation] }, saved.hash);
 
     const revisionId = randomUUID();
-    const document = testDocumentTree(project.manifest.paper.id, "论文");
-    const changeset = createDocumentChangeset({
-      base: document,
-      current: document,
+    await publishRevision({
+      root: project.root,
       baseRevision: baseRevision.revisionId,
+      sourceSnapshotId: source.sourceSnapshotId,
       revisionId,
+      files: testRevisionFiles(project.manifest.paper.id, "论文", baseRevision.revisionId),
+      metadata: { normalizationVersion: 1 },
     });
-    await commitRevision(
-      {
-        root: project.root,
-        baseRevision: baseRevision.revisionId,
-        sourceSnapshotId: source.sourceSnapshotId,
-        revisionId,
-        files: testRevisionFiles(project.manifest.paper.id, "论文", baseRevision.revisionId),
-        metadata: { normalizationVersion: 1 },
-      },
-      annotationInheritCommitHooks({
-        root: project.root,
-        baseRevision: baseRevision.revisionId,
-        revisionId,
-        document,
-        changeset,
-      }),
-    );
 
     await expect(readAnnotationStore(project.root, revisionId)).resolves.toMatchObject({
       sidecar: {
@@ -200,7 +184,9 @@ test("提交新 revision 前将原生批注原子迁移到新侧车", async () =
       warningCount += 1;
     };
     try {
-      await commitRevision(
+      const prior = path.join(project.root, ".paper30min", "revisions", revisionId, "annotations.json");
+      const original = await fs.readFile(prior);
+      await publishRevision(
         {
           root: project.root,
           baseRevision: revisionId,
@@ -209,13 +195,12 @@ test("提交新 revision 前将原生批注原子迁移到新侧车", async () =
           files: testRevisionFiles(project.manifest.paper.id, "论文", revisionId),
           metadata: { normalizationVersion: 1 },
         },
-        annotationInheritCommitHooks({
-          root: project.root,
-          baseRevision: revisionId,
-          revisionId: failedRevisionId,
-          document,
-          changeset: { ...changeset, baseRevision: randomUUID(), revisionId: failedRevisionId },
-        }),
+        {
+          async onCommitPoint(point) {
+            if (point === "revision-metadata") await fs.writeFile(prior, "invalid");
+            if (point === "before-current-replace") await fs.writeFile(prior, original);
+          },
+        },
       );
     } finally {
       console.warn = originalWarn;
