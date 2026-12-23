@@ -2,10 +2,11 @@ import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { writeLegacyProject } from "./legacy-project";
 import { PNG } from "pngjs";
 import { ProjectService } from "../src/main/project-service";
 import { createPdfTools } from "../src/main/pdf-tools";
-import type { Project } from "../src/shared/contracts";
+import type { OpenedProject } from "../src/shared/contracts";
 
 test("旋转页按阅读器的未旋转坐标返回尺寸和图像", async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-rotated-"));
@@ -32,16 +33,8 @@ test("旋转页按阅读器的未旋转坐标返回尺寸和图像", async () =>
       .join("")}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
     const source = path.join(directory, "rotated.pdf");
     await fs.writeFile(source, pdf);
-    const { root } = (await service.dispatch({
-      type: "create",
-      input: {
-        source,
-        parent: directory,
-        name: "rotated",
-        makeDefault: false,
-        operationId: "rotation",
-      },
-    })) as Project;
+    const root = await writeLegacyProject(source, directory, "rotated");
+    await service.dispatch({ type: "open", root });
     const result = await createPdfTools(root, service, true, () => true)[0].execute(
       "rotated",
       {
@@ -68,17 +61,8 @@ test("read_pdf 只读完整页图与定位信息，不依赖阅读器和解析�
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-pdf-"));
   const service = new ProjectService(path.join(directory, "config.json"));
   try {
-    const project = (await service.dispatch({
-      type: "create",
-      input: {
-        source: path.resolve("tests/fixtures/corpus/1706.03762.pdf"),
-        parent: directory,
-        name: "project",
-        makeDefault: false,
-        operationId: "pdf",
-      },
-    })) as Project;
-    const root = project.root;
+    const root = await writeLegacyProject(path.resolve("tests/fixtures/corpus/1706.03762.pdf"), directory, "project");
+    const project = (await service.dispatch({ type: "open", root })) as OpenedProject;
     let active = true;
     const tool = createPdfTools(root, service, true, () => active)[0];
     const run = (args: any, signal?: AbortSignal) =>
@@ -159,16 +143,12 @@ test("公式页和扫描页均只返回实际图像与定位信息，取消不�
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-scan-"));
   const service = new ProjectService(path.join(directory, "config.json"));
   try {
-    const { root } = (await service.dispatch({
-      type: "create",
-      input: {
-        source: path.resolve("tests/fixtures/pdfparse_formula_graphics.pdf"),
-        parent: directory,
-        name: "scan",
-        makeDefault: false,
-        operationId: "scan",
-      },
-    })) as Project;
+    const root = await writeLegacyProject(
+      path.resolve("tests/fixtures/pdfparse_formula_graphics.pdf"),
+      directory,
+      "scan",
+    );
+    await service.dispatch({ type: "open", root });
     const tool = createPdfTools(root, service, true, () => true)[0];
     const args = {
       path: "text/paper.pdf",

@@ -15,6 +15,7 @@ import {
   jumpPdfPage,
   expectPdfRendered,
   create,
+  openLegacyProject,
   launch,
   registerDesktopFixture,
 } from "./desktop-fixture";
@@ -23,7 +24,7 @@ registerDesktopFixture();
 
 test("PDF 滚动与页码导航在笔记切换后保持位置", async () => {
   const parent = path.join(sandbox, "projects");
-  await create(fixture, parent);
+  await openLegacyProject(fixture, parent);
   const root = path.join(parent, "研究工程");
   await expect(pdfPages()).toContainText("2");
   await expectPdfRendered();
@@ -117,7 +118,7 @@ test("PDF 光标选区复制与区域截取使用统一选中色", async () => {
 
 test("PDF 缩放、关闭重开与重启恢复阅读位置", async () => {
   const parent = path.join(sandbox, "projects");
-  await create(fixture, parent);
+  await openLegacyProject(fixture, parent);
   const root = path.join(parent, "研究工程");
   const originalPdf = await fs.readFile(path.join(root, "text/paper.pdf"));
   await expectPdfRendered();

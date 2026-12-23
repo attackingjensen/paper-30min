@@ -24,6 +24,7 @@ import {
   choose,
   preview,
   create,
+  openLegacyProject,
   readManifest,
   closeDesktopForCleanup,
   registerDesktopFixture,
@@ -719,7 +720,11 @@ test("read_pdf 真实视觉模型核对双栏论文、公式图表与扫描页",
       await fs.copyFile(path.join(process.env.PAPER30MIN_REAL_PROFILE!, file), path.join(sandbox, "profile", file));
     await launch();
   }
-  await create(path.resolve("tests/fixtures/corpus/1706.03762.pdf"), path.join(sandbox, "projects"), "真实 PDF 工程");
+  await openLegacyProject(
+    path.resolve("tests/fixtures/corpus/1706.03762.pdf"),
+    path.join(sandbox, "projects"),
+    "真实 PDF 工程",
+  );
   const root = path.join(sandbox, "projects", "真实 PDF 工程");
   const scanPath = process.env.PAPER30MIN_REAL_SCAN;
   const scan = scanPath ? `text/${path.basename(scanPath)}` : null;
@@ -851,7 +856,7 @@ test("read_pdf 经真实 Electron 和 Pi 传送完整页图，保留视口且不
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const source = path.resolve("tests/fixtures/corpus/1706.03762.pdf");
-    await create(source, path.join(sandbox, "projects"), "PDF 工具工程");
+    await openLegacyProject(source, path.join(sandbox, "projects"), "PDF 工具工程");
     const root = path.join(sandbox, "projects", "PDF 工具工程");
     await expectPdfRendered();
     // save() 在首次恢复完成前不写位置；等初始页落盘再跳转，避免恢复覆盖后续输入。
@@ -1049,7 +1054,7 @@ test("STE-99 可编辑记忆 Skill 调用与文件会话重开", async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    await create(fixture, path.join(sandbox, "projects"), "研究成果");
+    await openLegacyProject(fixture, path.join(sandbox, "projects"), "研究成果");
     root = path.join(sandbox, "projects/研究成果");
     manuscript = "text/paper.md";
     link = "/text/paper.pdf";
@@ -1150,7 +1155,11 @@ test("STE-99 真实模型按需整理指定原文与讨论为记忆卡片", asyn
   for (const file of ["agent-settings.json", "Local State"])
     await fs.copyFile(path.join(process.env.PAPER30MIN_REAL_PROFILE!, file), path.join(sandbox, "profile", file));
   await launch();
-  await create(path.resolve("tests/fixtures/corpus/1706.03762.pdf"), path.join(sandbox, "projects"), "真实聊天材料");
+  await openLegacyProject(
+    path.resolve("tests/fixtures/corpus/1706.03762.pdf"),
+    path.join(sandbox, "projects"),
+    "真实聊天材料",
+  );
   const root = path.join(sandbox, "projects/真实聊天材料");
   await fs.writeFile(
     path.join(root, "text/paper.md"),
@@ -1357,7 +1366,7 @@ test("STE-95 文档缺失报错、移除后发送及失败历史重开", async (
 });
 
 test("旧 Pi 会话仅在显示层剥离来源快照", async () => {
-  await create(fixture, path.join(sandbox, "projects"));
+  await openLegacyProject(fixture, path.join(sandbox, "projects"));
   const root = path.join(sandbox, "projects/研究工程");
   const sessionDir = path.join(root, ".pi/sessions");
   await fs.mkdir(sessionDir, { recursive: true });
@@ -1720,13 +1729,27 @@ test("从真实创建入口保存默认位置、复制 PDF，重启与搬迁后�
   await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
   const root = path.join(parent, "研究工程");
   const manifest = await readManifest(root);
-  expect(manifest.paper.path).toBe("text/paper.pdf");
-  expect(await fs.readFile(path.join(root, manifest.paper.path))).toEqual(original);
+  expect(manifest.formatVersion).toBe(2);
+  expect(manifest.paper.currentRevision).toBeNull();
+  const sources = await fs.readdir(path.join(root, "sources"));
+  expect(sources).toHaveLength(1);
+  const pdf = path.join("sources", sources[0], "paper.pdf");
+  expect(await fs.readFile(path.join(root, pdf))).toEqual(original);
   expect(await fs.readFile(source)).toEqual(original);
   expect(JSON.stringify(manifest)).not.toContain(parent);
   await expect
     .poll(async () => (await fs.readdir(root)).sort())
-    .toEqual([".paper30min-reading.json", ".pi", "memories", "notes", "paper30min.json", "text", "tmp"]);
+    .toEqual([
+      ".paper30min",
+      ".paper30min-reading.json",
+      ".pi",
+      "memories",
+      "notes",
+      "paper30min.json",
+      "sources",
+      "text",
+      "tmp",
+    ]);
   await fs.unlink(source);
   await fs.writeFile(path.join(root, "notes", "真实笔记.md"), "# 真实笔记\n\n从外部编辑器保存的内容。");
   await page.getByRole("button", { name: "刷新工程", exact: true }).click();
@@ -1751,7 +1774,7 @@ test("从真实创建入口保存默认位置、复制 PDF，重启与搬迁后�
   await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
   await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
   expect((await readManifest(moved)).paper).toEqual(manifest.paper);
-  expect(await fs.readFile(path.join(moved, manifest.paper.path))).toEqual(original);
+  expect(await fs.readFile(path.join(moved, pdf))).toEqual(original);
   await page.getByRole("button", { name: "所有工程", exact: true }).click();
   await preview(fixture, undefined, "重启后新建");
   await expect(page.getByTestId("project-preview")).toHaveText(path.join(parent, "重启后新建"));
@@ -1759,7 +1782,7 @@ test("从真实创建入口保存默认位置、复制 PDF，重启与搬迁后�
 
 test("真实 Ctrl+滚轮仅缩放 PDF，缩放和位置在重开后保留", async () => {
   const parent = path.join(sandbox, "projects");
-  await create(fixture, parent);
+  await openLegacyProject(fixture, parent);
   await expectPdfRendered();
   await setPdfZoom("100");
   await jumpPdfPage(2);
@@ -1792,7 +1815,7 @@ test("真实 Ctrl+滚轮仅缩放 PDF，缩放和位置在重开后保留", asyn
 
 test("完整 Viewer 的 400% 缩放、水平滚动、双页与旋转在重开后恢复", async () => {
   const parent = path.join(sandbox, "projects");
-  await create(fixture, parent);
+  await openLegacyProject(fixture, parent);
   await expectPdfRendered();
   const root = path.join(parent, "研究工程");
   const reading = async () =>
@@ -1858,7 +1881,7 @@ test("中文参考 PDF、无文本层、加密和损坏文件显式反馈", asyn
   await page.getByRole("button", { name: "所有工程", exact: true }).click();
   const corrupt = path.join(sandbox, "损坏.pdf");
   await fs.writeFile(corrupt, "%PDF-1.7\nbroken document\n");
-  await create(corrupt, parent, "损坏论文");
+  await openLegacyProject(corrupt, parent, "损坏论文");
   await page.getByRole("button", { name: "阅读导航", exact: true }).click();
   await expect(page.getByText("文件加载出错", { exact: true })).toBeVisible();
   const large = path.join(parent, "损坏论文/text/paper.pdf");
@@ -1946,6 +1969,27 @@ test("默认位置与单次位置独立，同名目录和不可用默认位置�
   expect(JSON.parse(await fs.readFile(path.join(sandbox, "profile/preferences.json"), "utf8")).recent).toHaveLength(2);
 });
 
+test("最近工程登记失败时保留已建工程，仍能按路径重开原页", async () => {
+  const parent = path.join(sandbox, "projects");
+  const root = path.join(parent, "登记失败");
+  const preferences = path.join(sandbox, "profile/preferences.json");
+  await fs.mkdir(preferences);
+  await create(fixture, parent, "登记失败");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("最近工程登记未更新");
+  const manifest = await readManifest(root);
+  expect(manifest.formatVersion).toBe(2);
+  expect(manifest.paper.currentRevision).toBeNull();
+  await desktop.close();
+  await fs.rmdir(preferences);
+  await launch();
+  await expect(page.getByText("尚无最近工程", { exact: true })).toBeVisible();
+  await choose(root);
+  await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
+  await expectPdfRendered();
+  expect(await readManifest(root)).toEqual(manifest);
+});
+
 test("选择取消、复制源消失和复制中取消均不登记工程或遗留产物", async () => {
   await choose(null);
   await page.getByRole("button", { name: "从 PDF 新建工程", exact: true }).click();
@@ -1960,17 +2004,19 @@ test("选择取消、复制源消失和复制中取消均不登记工程或遗�
   expect(await fs.readdir(parent)).toEqual([]);
   await page.getByRole("button", { name: "取消", exact: true }).click();
   const large = path.join(sandbox, "大论文.pdf");
-  await fs.mkdir(path.join(sandbox, "profile/preferences.json"));
-  await preview(fixture, parent, "登记失败");
+  await fs.copyFile(fixture, large);
+  await fs.truncate(large, 1024 * 1024 * 1024);
+  await preview(large, parent, "超出限制");
   await page.getByRole("button", { name: "创建工程", exact: true }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("50 MiB");
   expect(await fs.readdir(parent)).toEqual([]);
   await page.getByRole("button", { name: "取消", exact: true }).click();
-  await fs.rmdir(path.join(sandbox, "profile/preferences.json"));
-  const file = await fs.open(large, "w");
-  await file.write("%PDF-1.7\n");
-  await file.truncate(1024 * 1024 * 1024);
-  await file.close();
+  const bytes = await fs.readFile(fixture);
+  const trailer = bytes.lastIndexOf("startxref");
+  await fs.writeFile(
+    large,
+    Buffer.concat([bytes.subarray(0, trailer), Buffer.alloc(48 * 1024 * 1024, 32), bytes.subarray(trailer)]),
+  );
   await preview(large, parent, "取消工程");
   await page.getByRole("button", { name: "创建工程", exact: true }).click();
   await expect.poll(() => fs.readdir(parent)).toContain("取消工程");
@@ -1992,8 +2038,15 @@ test("选择取消、复制源消失和复制中取消均不登记工程或遗�
 
 test("普通文件与工程论文改名移动保留内容并更新清单", async () => {
   const parent = path.join(sandbox, "projects");
-  await create(fixture, parent);
+  await openLegacyProject(fixture, parent);
   const root = path.join(parent, "研究工程");
+  const manifest = await readManifest(root);
+  const original = await fs.readFile(fixture);
+  expect(manifest.paper.path).toBe("text/paper.pdf");
+  expect(await fs.readFile(path.join(root, manifest.paper.path))).toEqual(original);
+  await expect
+    .poll(async () => (await fs.readdir(root)).sort())
+    .toEqual([".paper30min-reading.json", ".pi", "memories", "notes", "paper30min.json", "text", "tmp"]);
   await fs.mkdir(path.join(root, "notes/归档"), { recursive: true });
   await fs.writeFile(path.join(root, "notes/草稿.md"), "移动前内容");
   await page.getByRole("button", { name: "刷新工程", exact: true }).click();

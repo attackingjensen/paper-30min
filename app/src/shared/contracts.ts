@@ -44,6 +44,7 @@ export interface ProjectImportRecord {
   paperId: string;
   /** arXiv 首次导入进度（SPEC §6）；其他来源可为空。 */
   arxiv?: ArxivImportProgress;
+  pdfSourceSnapshotId?: string;
 }
 
 /** 首次导入恢复记录：目标版本、已完成快照、诊断与下一可行动作；不记录凭据。 */
@@ -538,7 +539,12 @@ export interface Project {
 export interface OpenedProject extends Project {
   session: { id: string; state: "ready" | "recovery" };
   core: ProjectCoreSnapshot | null;
+  pdfSourceSnapshotId?: string;
   recentWarning?: string;
+}
+export interface CreatedPdfProject extends OpenedProject {
+  core: ProjectCoreSnapshot;
+  pdfSourceSnapshotId: string;
 }
 export interface DocumentTab {
   key: string;

@@ -4,9 +4,9 @@
 
 ## 文件组织
 
-新核拒绝 `formatVersion: 1`。界面打开格式 2 时，论文标签没有文件路径，全文阅读器从 current 的 `document.json` 渲染正文，按受管登记经 `paper30min://project` 读取资产。两种格式不自动迁移或双写。
+首页从 PDF 或 arXiv 新建的工程使用格式 2。正文发布后，全文阅读器从 current 的 `document.json` 渲染正文，按受管登记经 `paper30min://project` 读取资产。原始 PDF 有独立的文件标签。新核拒绝 `formatVersion: 1`，两种格式不自动迁移或双写。
 
-### formatVersion 2（新核容器，导入命令链使用）
+### formatVersion 2（新建工程）
 
 ```text
 工程文件夹/
@@ -24,7 +24,7 @@
   .pi/sessions/                 # Pi 原生 JSONL 会话
 ```
 
-### formatVersion 1（界面过渡形态）
+### formatVersion 1（旧工程）
 
 ```text
 工程文件夹/
@@ -33,7 +33,7 @@
   notes/ memories/ tmp/ .pi/sessions/
 ```
 
-界面创建的过渡工程仍用格式 1。旧 `materials`、`map`、`explanations`、`translations` 字段保留原样，忽略且不再写入。旧批次的 `text/<batchId>/paper.md`、`.paper30min/parsing/<batchId>/run.json`、`mapping.json` 与 `text/candidates/` 保留原位，无读取、恢复或删除入口。
+旧 `materials`、`map`、`explanations`、`translations` 字段保留原样，忽略且不再写入。旧批次的 `text/<batchId>/paper.md`、`.paper30min/parsing/<batchId>/run.json`、`mapping.json` 与 `text/candidates/` 保留原位，无读取、恢复或删除入口。
 
 允许增加普通文件和目录，文件树直接从磁盘读取，不要求逐个登记。内部隐藏目录、隐藏临时文件与 `node_modules` 不展示。应用持续监听当前工程，文件树自动更新；也可手动刷新，窗口重新获得焦点时刷新。
 
@@ -48,7 +48,11 @@
 
 ## 创建、失败与搬迁（界面链路）
 
-创建前展示名称和完整工程路径，用户可修改。保存位置必须已存在且可写，同名子目录不覆盖；新目录独占创建，PDF 复制到 `text/paper.pdf` 后计算 SHA-256 并写清单。复制、初始化与最近工程登记均成功才返回成功；登记是提交点，迟到的取消不撤回已提交工程。失败或取消清理本次拥有的目录；强制杀进程或断电不保证清理，未登记目录需用户检查，不自动删除。
+创建前可修改名称和保存位置。父目录必须已存在且可写，应用独占创建新目录，不覆盖同名目录。
+
+从 PDF 新建时，应用把原件保存到 `sources/<sourceSnapshotId>/paper.pdf`，在首次导入记录中写入 `pdfSourceSnapshotId`。复制失败或在提交前取消时，只清理本次创建的目录。强制结束进程或断电可能留下未登记目录，应用不会自动删除。最近工程登记失败时，已建工程仍可通过「打开工程文件夹」重开。
+
+正文尚未发布时，用户可以离线查看原页。上传前需要单独确认。取消上传后可用「继续导入」再次发起确认。解析中断后可用「恢复导入」继续原任务。正文发布后，「原始论文」显示正文，「原始 PDF」打开该正文对应的原件。
 
 PDF 阅读位置及 Markdown 视图、位置保存在工程内 `.paper30min-reading.json`，按工程内路径恢复，不比较 PDF 哈希。文件移动依赖本地文件系统硬链接提供不覆盖保证，跨卷挂载点不支持。
 

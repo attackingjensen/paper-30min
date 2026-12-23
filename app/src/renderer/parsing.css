@@ -4,3 +4,16 @@
 .parsing-settings .settings-group-heading h2 {
   margin: 0;
 }
+.pdf-recovery {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.pdf-recovery span {
+  flex: 1 1 180px;
+  font-size: 13px;
+}

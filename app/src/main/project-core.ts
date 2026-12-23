@@ -155,7 +155,11 @@ function parseImportRecord(value: unknown, manifest: ProjectManifest): ProjectIm
     typeof record.id !== "string" ||
     !uuid.test(record.id) ||
     record.projectId !== manifest.id ||
-    record.paperId !== manifest.paper.id
+    record.paperId !== manifest.paper.id ||
+    (record.pdfSourceSnapshotId !== undefined &&
+      (typeof record.pdfSourceSnapshotId !== "string" ||
+        !uuid.test(record.pdfSourceSnapshotId) ||
+        record.arxiv !== undefined))
   ) {
     throw new Error("首次导入记录无效，或与工程及主论文身份不匹配。");
   }
@@ -164,6 +168,7 @@ function parseImportRecord(value: unknown, manifest: ProjectManifest): ProjectIm
     id: record.id,
     projectId: manifest.id,
     paperId: manifest.paper.id,
+    ...(record.pdfSourceSnapshotId === undefined ? {} : { pdfSourceSnapshotId: record.pdfSourceSnapshotId }),
     ...(record.arxiv === undefined ? {} : { arxiv: parseArxivImportProgress(record.arxiv) }),
   };
 }
@@ -214,8 +219,14 @@ function parseArxivImportProgress(value: unknown): ArxivImportProgress {
   };
 }
 
-/** 原子更新首次导入记录的 arXiv 进度；身份字段由 project-core 保持权威。 */
-export async function updateArxivImportProgress(root: string, progress: ArxivImportProgress): Promise<void> {
+export function updateArxivImportProgress(root: string, progress: ArxivImportProgress): Promise<void> {
+  return updateInitialImport(root, { arxiv: progress });
+}
+
+export async function updateInitialImport(
+  root: string,
+  progress: { arxiv: ArxivImportProgress } | { pdfSourceSnapshotId: string },
+): Promise<void> {
   const canonical = await canonicalRoot(root);
   return withProjectWriteLock(canonical, async () => {
     const { manifest } = await readManifest(canonical);
@@ -224,7 +235,9 @@ export async function updateArxivImportProgress(root: string, progress: ArxivImp
       (await readManagedJson(canonical, initialImportName, "首次导入记录")).value,
       manifest,
     );
-    await atomicJson(path.join(canonical, initialImportName), { ...record, arxiv: progress });
+    if (record.pdfSourceSnapshotId || (record.arxiv && "pdfSourceSnapshotId" in progress))
+      throw new Error("首次导入已有来源，不能替换。");
+    await atomicJson(path.join(canonical, initialImportName), { ...record, ...progress });
   });
 }
 
@@ -683,13 +696,40 @@ async function assertMissing(file: string) {
   if (existing) throw new Error("受管快照或 revision 已存在，拒绝覆盖不可变内容。");
 }
 
-async function loadSourceSnapshot(root: string, manifest: ProjectManifest, sourceSnapshotId: string) {
+async function sourceMetadata(root: string, manifest: ProjectManifest, sourceSnapshotId: string) {
   if (!uuid.test(sourceSnapshotId)) throw new Error("sourceSnapshotId 无效。");
+  const { value } = await readManagedJson(root, `sources/${sourceSnapshotId}/snapshot.json`, "来源快照元数据");
+  return parseSourceSnapshot(value, manifest, sourceSnapshotId);
+}
+
+export async function verifyOriginalPdf(root: string, sourceSnapshotId: string, sha256: string, size: number) {
+  const { manifest } = await readManifest(root);
+  const source = await sourceMetadata(root, manifest, sourceSnapshotId);
+  const [file, ...rest] = source.files;
+  if (
+    source.kind !== "pdf" ||
+    source.sha256 !== sha256 ||
+    rest.length ||
+    file?.path !== "paper.pdf" ||
+    file.sha256 !== sha256 ||
+    file.size !== size
+  )
+    throw new Error("原始 PDF 与来源快照的登记或摘要不符。");
+}
+
+export async function originalPdfId(core: ProjectCoreSnapshot) {
+  if (!core.currentRevision) return core.importRecord?.pdfSourceSnapshotId;
+  const source = await sourceMetadata(core.root, core.manifest, core.currentRevision.sourceSnapshotId);
+  if (source.kind !== "pdf-parse") return undefined;
+  const id = source.parentSourceSnapshotId;
+  if (typeof id !== "string" || !uuid.test(id)) throw new Error("解析快照缺少原始 PDF 来源。");
+  return id;
+}
+
+async function loadSourceSnapshot(root: string, manifest: ProjectManifest, sourceSnapshotId: string) {
   try {
-    const relative = `sources/${sourceSnapshotId}`;
-    const { value } = await readManagedJson(root, `${relative}/snapshot.json`, "来源快照元数据");
-    const snapshot = parseSourceSnapshot(value, manifest, sourceSnapshotId);
-    await verifyDirectory(await managedPath(root, relative), snapshot.files, ["snapshot.json"]);
+    const snapshot = await sourceMetadata(root, manifest, sourceSnapshotId);
+    await verifyDirectory(await managedPath(root, snapshot.path), snapshot.files, ["snapshot.json"]);
     return snapshot;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT")

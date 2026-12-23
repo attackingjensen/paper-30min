@@ -115,7 +115,7 @@ async function startServer() {
           response.writeHead(500).end();
           return;
         }
-        if (failReceipt && index === 1) {
+        if (failReceipt) {
           response.end(JSON.stringify({ code: 0, data: {} }));
           return;
         }
@@ -378,6 +378,99 @@ test.afterEach(async () => {
     await stopServer();
     await fs.rm(sandbox, { recursive: true, force: true });
   }
+});
+
+async function createFromHome() {
+  await desktop.evaluate(
+    ({ dialog }, paths) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [paths.shift()!] });
+    },
+    [SAMPLE, sandbox],
+  );
+  await page.getByRole("button", { name: "从 PDF 新建工程", exact: true }).click();
+  await page.getByLabel("工程名称", { exact: true }).fill("本地论文");
+  await page.getByRole("button", { name: "选择位置", exact: true }).click();
+  await page.getByRole("button", { name: "创建工程", exact: true }).click();
+  await expect(confirmDialog()).toContainText("sample_paper.pdf");
+  expect(counts.posts).toBe(0);
+  const root = path.join(sandbox, "本地论文");
+  const manifest = JSON.parse(await fs.readFile(path.join(root, "paper30min.json"), "utf8"));
+  expect(manifest).toMatchObject({ formatVersion: 2, paper: { currentRevision: null } });
+  const originals = (await listProjectFiles(root)).filter((file) => file.endsWith(".pdf"));
+  expect(originals).toEqual([expect.stringMatching(/^sources\/[^/]+\/paper\.pdf$/)]);
+  expect(await fs.readFile(path.join(root, originals[0]))).toEqual(await fs.readFile(SAMPLE));
+  return root;
+}
+
+async function reopenFromHome() {
+  await quitDesktop();
+  await launch();
+  await page.getByRole("button", { name: /^本地论文/ }).click();
+}
+
+async function expectOriginalPage() {
+  const image = page.locator('.pdf-reader img[style*="pointer-events: none"]').first();
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+}
+
+test("pdf-import 首页拒绝上传后重开可看原页，手动确认后正文可离线重开", async () => {
+  const root = await createFromHome();
+  await confirmDialog().getByRole("button", { name: "取消", exact: true }).click();
+  await expectOriginalPage();
+  await reopenFromHome();
+  await expectOriginalPage();
+  await expect(page.getByText(/工程已创建/)).toBeVisible();
+  await expect(confirmDialog()).toHaveCount(0);
+  await page.screenshot({ animations: "disabled", path: "test-results/pdf-creation/recovery.png" });
+  expect(await invoke({ type: "corePdfTasks", root })).toEqual([]);
+  await page.getByRole("button", { name: "继续导入", exact: true }).click();
+  await expect(confirmDialog()).toBeVisible();
+  expect(counts.posts).toBe(0);
+  await page.screenshot({ animations: "disabled", path: "test-results/pdf-creation/confirm.png" });
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(page.locator(".full-reader")).toContainText("First page paragraph");
+  expect(counts).toEqual({ posts: 1, queries: 1, downloads: 1 });
+  await stopServer();
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  await page.screenshot({ animations: "disabled", path: "test-results/pdf-creation/reader.png" });
+  const manifest = JSON.parse(await fs.readFile(path.join(root, "paper30min.json"), "utf8"));
+  expect(manifest.paper.currentRevision).toEqual(expect.any(String));
+  await page.getByText("原始 PDF", { exact: true }).click();
+  await expectOriginalPage();
+});
+
+test("pdf-import 首页确认后回执缺少任务号，重开不再上传", async () => {
+  failReceipt = true;
+  const root = await createFromHome();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  const tasks = () => invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  await expect.poll(tasks).toMatchObject([{ phase: "unknown" }]);
+  await reopenFromHome();
+  await expectOriginalPage();
+  const job = page.getByLabel("原任务号", { exact: true });
+  await expect(job).toBeVisible();
+  await expect(confirmDialog()).toHaveCount(0);
+  expect(await tasks()).toMatchObject([{ phase: "unknown" }]);
+  expect(counts).toEqual({ posts: 1, queries: 0, downloads: 0 });
+  await job.fill("job-electron-0");
+  await page.getByRole("button", { name: "恢复导入" }).click();
+  await expect(page.locator(".full-reader")).toContainText("First page paragraph");
+  expect(counts).toEqual({ posts: 1, queries: 1, downloads: 1 });
+});
+
+test("pdf-import 首页确认后查询中退出，重开沿用已受理任务", async () => {
+  await createFromHome();
+  holdQueries = true;
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect.poll(() => heldQueries.length).toBe(1);
+  await reopenFromHome();
+  holdQueries = false;
+  for (const release of heldQueries.splice(0)) release();
+  await page.getByRole("button", { name: "恢复导入" }).click();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  expect(counts).toEqual({ posts: 1, queries: 2, downloads: 1 });
 });
 
 test("pdf-import 真实 Electron 显式确认上传，全文发布后断网重开阅读", async () => {
