@@ -23,7 +23,7 @@ import type {
   PdfUploadConfirmation,
   Preferences,
   Project,
-  ProjectCoreSnapshot,
+  OpenedProject,
   DocumentTab,
   PdfPosition,
 } from "../shared/contracts";
@@ -49,7 +49,7 @@ import { ArxivProjectDialog, type ArxivRecovery } from "./ArxivProjectDialog";
 const desktop = window.desktop;
 type Tab = DocumentTab;
 type Dialog =
-  | { type: "arxiv"; recovery?: ArxivRecovery }
+  | { type: "arxiv"; recovery?: ArxivRecovery; registeredRoot?: string }
   | {
       type: "create";
       source: string;
@@ -147,6 +147,11 @@ export function App() {
   const root = project?.root;
   const activeRoot = useRef(root);
   activeRoot.current = root;
+  function closeProject(previous: string) {
+    void desktop.invoke({ type: "closeProject", root: previous }).catch((error) => {
+      if (!activeRoot.current) setError(error.message);
+    });
+  }
   const documents = useMarkdownDocuments(
     root,
     tabs,
@@ -250,6 +255,7 @@ export function App() {
     return () => {
       disposed = true;
       stop();
+      closeProject(root);
     };
   }, [root]);
 
@@ -257,6 +263,7 @@ export function App() {
     if (root)
       void run(async () => {
         const next = await desktop.invoke<Project>({ type: "refresh", root });
+        if (activeRoot.current !== root) return;
         projectEpoch.current++;
         setProject(next);
       });
@@ -323,19 +330,15 @@ export function App() {
     await run(async () => {
       const selected = folder ?? (await desktop.choose("folder"));
       if (!selected) return;
-      const p = await desktop.invoke<Project>({ type: "open", root: selected });
-      let core: ProjectCoreSnapshot | null = null;
-      if (p.manifest.paper.path === "") {
-        try {
-          core = await desktop.invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: p.root });
-        } catch {
-          // current 损坏仍交给 FullReader 的恢复界面；恢复探测不能阻止工程打开。
-          core = null;
-        }
-      }
+      const { core, ...p } = await desktop.invoke<OpenedProject>({ type: "open", root: selected });
       const recovery = core?.importRecord?.arxiv;
       if (core && core.manifest.paper.currentRevision === null && recovery) {
-        const pdfTasks = await desktop.invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root: core.root });
+        const pdfTasks = await desktop
+          .invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root: core.root })
+          .catch((error) => {
+            closeProject(core.root);
+            throw error;
+          });
         setDialog({
           type: "arxiv",
           recovery: {
@@ -400,6 +403,7 @@ export function App() {
   }
   async function registerArxivRecovery(root: string) {
     await desktop.invoke({ type: "open", root });
+    setDialog((current) => (current?.type === "arxiv" ? { ...current, registeredRoot: root } : current));
     await reloadPreferences();
   }
   async function createProject(d: Extract<Dialog, { type: "create" }>) {
@@ -421,6 +425,7 @@ export function App() {
     }
     return run(async () => {
       const p = await desktop.invoke<Project>(command);
+      if (activeRoot.current !== root) return;
       setProject(p);
       return p;
     });
@@ -884,6 +889,8 @@ export function App() {
           onRecovery={registerArxivRecovery}
           onCreated={finishArxivProject}
           onClose={() => {
+            const recoveryRoot = dialog.recovery?.root ?? dialog.registeredRoot;
+            if (recoveryRoot && recoveryRoot !== root) closeProject(recoveryRoot);
             setDialog(null);
             setError("");
           }}
@@ -910,7 +917,9 @@ export function App() {
                   root,
                   name: dialog.name,
                 });
-                setProject(await desktop.invoke<Project>({ type: "refresh", root }));
+                const next = await desktop.invoke<Project>({ type: "refresh", root });
+                if (activeRoot.current !== root) return;
+                setProject(next);
                 void openPath(path);
                 setDialog(null);
               });

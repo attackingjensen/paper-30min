@@ -382,6 +382,30 @@ test("reader 宽表与长公式在自身容器滚动，窄窗格不产生整页�
   await page.screenshot({ path: "test-results/reader-narrow.png" });
 });
 
+test("project-session 返回首页后拒绝旧工程写入，搬迁重开后在新目录恢复写入", async () => {
+  const { created } = await complexProject("搬迁前");
+  const readable = page.locator(".full-reader").getByRole("heading", { name: "2 方法" });
+  await openFolder(created.root);
+  await expect(readable).toBeVisible();
+  await page.getByRole("button", { name: "所有工程", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Paper30Min" })).toBeVisible();
+  const note = (root: string) =>
+    page.evaluate((root) => window.desktop.invoke<string>({ type: "createNote", root, name: "会话" }), root);
+  await expect(note(created.root)).rejects.toThrow(/关闭/);
+  await expect(publishSource(created.root, { "document.html": new TextEncoder().encode("late") })).rejects.toThrow(
+    /关闭/,
+  );
+  const moved = path.join(sandbox, "搬迁后");
+  await fs.rename(created.root, moved);
+  await openFolder(moved);
+  await expect(readable).toBeVisible();
+  const file = await note(moved);
+  expect((await fs.stat(path.join(moved, file))).isFile()).toBe(true);
+  const reopened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: moved });
+  expect(reopened.root).toBe(moved);
+  expect(reopened.manifest.id).toBe(created.manifest.id);
+});
+
 test("reader current 为空显示导入恢复状态；重开后正文与阅读入口仍在", async () => {
   const created = await create("空工程");
   await openFolder(created.root);

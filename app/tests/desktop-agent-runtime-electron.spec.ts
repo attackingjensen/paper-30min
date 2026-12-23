@@ -523,6 +523,37 @@ test.describe("Pi 并发会话", () => {
     }
   });
 
+  test("project-session 切到 B 后收到 A 的迟到回复，B 保留自己的草稿和会话", async () => {
+    const root = path.join(sandbox, "projects", "并发会话工程");
+    const composer = page.getByLabel("Agent 消息");
+    await composer.fill("工程 A 停滞");
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await expect(page.locator(".message-text").last()).toHaveText("等待中的片段");
+    await page.getByRole("button", { name: "所有工程", exact: true }).click();
+    await create(fixture, undefined, "工程 B");
+    await composer.fill("工程 B 的草稿");
+    const received = await page.evaluateHandle(
+      (root) => ({
+        done: new Promise<void>((resolve) => {
+          const stop = window.desktop.watchAgent((state) => {
+            if (state.root === root && !state.busy && state.messages.at(-1)?.text.includes("迟到内容")) {
+              stop();
+              resolve();
+            }
+          });
+        }),
+      }),
+      root,
+    );
+    lateResponse.resolve();
+    await received.evaluate((event) => event.done);
+    await expect(composer).toHaveValue("工程 B 的草稿");
+    await expect(page.locator(".chat-message")).toHaveCount(0);
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await expect(page.locator(".message-text").last()).toHaveText("独立回复已完成");
+    await expect(page.locator(".chat-message.assistant")).toHaveCount(1);
+  });
+
   test("工程隔离、停滞关闭与异常退出保持终态", async () => {
     await page.getByRole("button", { name: "新会话", exact: true }).click();
     await page.getByLabel("Agent 消息").fill("关闭期间停滞");
