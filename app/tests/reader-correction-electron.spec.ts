@@ -181,8 +181,12 @@ async function openFolder(root: string) {
 async function refreshWithFocus(reader: Locator) {
   const stamp = randomUUID();
   await reader.evaluate((element, value) => element.setAttribute("data-test-focus-cycle", value), stamp);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.locator(`.full-reader[data-test-focus-cycle="${stamp}"]`)).toHaveCount(0, { timeout: 15000 });
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await window.desktop.query({ type: "preferences" });
+  });
+  await expect(page.getByRole("button", { name: "刷新工程", exact: true })).toBeEnabled();
+  await expect(page.locator(`.full-reader[data-test-focus-cycle="${stamp}"]`)).toBeVisible();
   await expect(reader).toHaveAttribute("data-revision-id", /.+/, { timeout: 15000 });
 }
 
@@ -304,7 +308,8 @@ test("reader 基线被外部推进后修正发布被拒绝，草稿保留且正�
   await host.locator(".correction-text").fill(`${original} baseline edit`);
   await host.getByRole("button", { name: "预览 changeset" }).click();
   await expect(host.locator(".correction-preview")).toBeVisible();
-  // 另一操作经 IPC 推进 current（模拟外部更新）。
+  const stamp = randomUUID();
+  await reader.evaluate((element, value) => element.setAttribute("data-test-focus-cycle", value), stamp);
   const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
   const advanced = await page.evaluate<
     ProjectRevisionRecord,
@@ -324,7 +329,7 @@ test("reader 基线被外部推进后修正发布被拒绝，草稿保留且正�
       },
     },
   );
-  // 等待 reader 按新 current 完成重读（watchProject → epoch 刷新）：
+  await expect(page.locator(`.full-reader[data-test-focus-cycle="${stamp}"]`)).toHaveCount(0, { timeout: 15000 });
   // 修正宿主检测到基线变化后主动禁止发布并保留草稿（SPEC §8.6）。
   await expect(reader).toHaveAttribute("data-revision-id", advanced.revisionId, { timeout: 15000 });
   await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeDisabled();

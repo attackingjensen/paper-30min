@@ -141,7 +141,7 @@ export function parseProjectIdentity(value: unknown) {
   return { id: manifest.id, name: manifest.name, paperId: paper.id, paper };
 }
 
-function parseManifest(value: unknown): ProjectManifest {
+export function parseProjectManifest(value: unknown): ProjectManifest {
   const { id, name, paperId, paper } = parseProjectIdentity(value);
   exactKeys(paper, ["currentRevision", "id"]);
   if (
@@ -607,7 +607,7 @@ export async function readManagedJson(root: string, relative: string, descriptio
 async function readManifest(root: string) {
   try {
     const { value, bytes } = await readManagedJson(root, manifestName, "工程清单");
-    return { manifest: parseManifest(value), bytes };
+    return { manifest: parseProjectManifest(value), bytes };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT")
       throw new Error("工程清单不存在；目录可能尚未完成创建或已被移除，请保留现场并重新选择工程。", {

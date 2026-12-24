@@ -174,19 +174,10 @@ async function selectRange(
   from: { sentenceId: string; start: number; offset: number },
   to: { sentenceId: string; start: number; offset: number; insideAtom?: string },
 ) {
-  // 目标句子可能位于文档后段：等待其真实渲染并滚入视口后再设置选区。
-  // watcher 重读会卸载重挂正文：detached 时等回到 ready 重试，不作用于旧 DOM。
-  for (let attempt = 0; ; attempt += 1) {
-    await expect(page.locator(".full-reader")).toBeVisible({ timeout: 30000 });
-    await expect(page.locator(`[data-sentence-id="${from.sentenceId}"]`)).toBeAttached();
-    await expect(page.locator(`[data-sentence-id="${to.sentenceId}"]`)).toBeAttached();
-    try {
-      await page.locator(`[data-sentence-id="${from.sentenceId}"]`).scrollIntoViewIfNeeded();
-      break;
-    } catch (error) {
-      if (attempt >= 2) throw error;
-    }
-  }
+  await expect(page.locator(".full-reader")).toBeVisible({ timeout: 30000 });
+  await expect(page.locator(`[data-sentence-id="${from.sentenceId}"]`)).toBeAttached();
+  await expect(page.locator(`[data-sentence-id="${to.sentenceId}"]`)).toBeAttached();
+  await page.locator(`[data-sentence-id="${from.sentenceId}"]`).scrollIntoViewIfNeeded();
   await page.evaluate(
     ({ from, to }) => {
       const locate = (point: { sentenceId: string; start: number; offset: number; insideAtom?: string }) => {
@@ -320,7 +311,7 @@ test("reader 表格单元选区映射到 cell unit；折叠选区关闭工具条
 });
 
 test("reader 选区工具条保持在可视区域内；revision 刷新后不残留旧选区工具条", async () => {
-  const { ids } = await publishTree("工具条工程", selectionTree);
+  const { created, revision, tree, ids } = await publishTree("工具条工程", selectionTree);
   await selectRange(
     { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
     { sentenceId: ids.sentenceB1, start: 0, offset: 4 },
@@ -333,8 +324,19 @@ test("reader 选区工具条保持在可视区域内；revision 刷新后不残�
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-  // 刷新代际切换：旧工具条不得残留。
-  await page.getByRole("button", { name: "刷新工程", exact: true }).click();
+  const next = await invoke<ProjectRevisionRecord>({
+    type: "coreCommit",
+    root: created.root,
+    sourceSnapshotId: revision.sourceSnapshotId,
+    baseRevision: revision.revisionId,
+    files: {
+      "document.json": json(tree),
+      "source-base.json": json(tree),
+      "tombstones.json": json([]),
+      "changeset.json": json({ baseRevision: revision.revisionId }),
+    },
+  });
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", next.revisionId);
   await expect(page.locator(".full-reader")).toBeVisible();
   await expect(toolbar).toHaveCount(0);
 });

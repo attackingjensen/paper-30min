@@ -57,7 +57,7 @@ export interface TranslationRunInput {
   signal?: AbortSignal;
   onPhase?: (phase: "running" | "committing") => void;
   /** 每次 index 原子推进后通知（worker → 主进程 → renderer 渐进刷新）。 */
-  onCommitted?: () => void;
+  onCommitted?: (revisionId: string) => void;
 }
 
 export type TranslationRunResult = TranslationStartCommandResult;
@@ -291,7 +291,7 @@ async function execute(
     report("committing");
     try {
       await write();
-      input.onCommitted?.();
+      input.onCommitted?.(baseRevision);
     } finally {
       report("running");
     }

@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, utilityProcess } from "electron";
 import path from "node:path";
-import { watch, type FSWatcher } from "node:fs";
+import { watchProject } from "./project-watcher.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   AgentCommand,
@@ -8,7 +8,8 @@ import type {
   Command,
   PdfImportMachineConfig,
   PdfUploadConfirmationReply,
-  Project,
+  ProjectChangeBatch,
+  ProjectHead,
   ProjectAsset,
 } from "../shared/contracts.js";
 import { isProjectQuery } from "../shared/contracts.js";
@@ -78,6 +79,7 @@ async function start() {
   let parsingSettingsWrite: Promise<unknown> = Promise.resolve();
   let settingsWrite: Promise<unknown> = Promise.resolve();
   const running = new Map<string, ChatSession>();
+  const subscriptions = new Map<string, ReturnType<typeof watchProject>>();
   worker = utilityProcess.fork(path.join(here, "worker.js"), [path.join(app.getPath("userData"), "preferences.json")], {
     serviceName: "Paper30Min Project",
   });
@@ -148,8 +150,9 @@ async function start() {
       return;
     }
     if (message.translationCommitted) {
-      const { root, language } = message.translationCommitted as { root: string; language: "zh" | "en" };
-      if (window && !window.isDestroyed()) window.webContents.send("translation:changed", root, language);
+      const { root, revisionId, language } = message.translationCommitted;
+      for (const subscription of subscriptions.values())
+        subscription.committed(root, { kind: "translation", revisionId, language });
       return;
     }
     if (message.dismissUploadConfirm) {
@@ -198,39 +201,26 @@ async function start() {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame)
       throw new Error("无效的窗口请求。");
   };
-  let watcher: FSWatcher | undefined;
-  let watchGeneration = 0;
-  let watchTimer: ReturnType<typeof setTimeout> | undefined;
   const stopWatching = () => {
-    watcher?.close();
-    watcher = undefined;
-    clearTimeout(watchTimer);
+    for (const subscription of subscriptions.values()) subscription.close();
+    subscriptions.clear();
   };
-  ipcMain.handle("project:watch", async (event, root: string | null) => {
+  ipcMain.handle("project:watch", (event, root: string | null, subscription: string) => {
     trusted(event);
-    const generation = ++watchGeneration;
-    stopWatching();
-    if (!root) return;
-    const project = (await request({ type: "refresh", root })) as Project;
-    if (generation !== watchGeneration) return;
-    watcher = watch(project.root, { recursive: true }, (_event, filename) => {
-      if (
-        filename &&
-        filename
-          .toString()
-          .split(/[\\/]/)
-          .some((part) => part.startsWith(".") || part === "node_modules")
-      )
-        return;
-      clearTimeout(watchTimer);
-      watchTimer = setTimeout(() => {
-        if (!window.isDestroyed()) window.webContents.send("project:changed", root);
-      }, 120);
-    });
-    window.webContents.send("project:changed", root);
-    watcher.on("error", (error) => {
-      if (!window.isDestroyed()) window.webContents.send("project:changed", root, "文件监听失败：" + error.message);
-    });
+    if (typeof subscription !== "string" || !subscription) throw new Error("缺少工程订阅标识。");
+    subscriptions.get(subscription)?.close();
+    subscriptions.delete(subscription);
+    if (root === null) return;
+    if (typeof root !== "string" || !path.isAbsolute(root)) throw new Error("需要完整工程路径。");
+    let sequence = 0;
+    const watcher = watchProject(
+      () => request({ type: "projectHead", root }) as Promise<ProjectHead>,
+      (changes) => {
+        const batch: ProjectChangeBatch = { root, subscription, sequence: ++sequence, changes };
+        if (!window.isDestroyed()) window.webContents.send("project:changed", batch);
+      },
+    );
+    subscriptions.set(subscription, watcher);
   });
   ipcMain.handle("project:openLink", async (event, url: string) => {
     trusted(event);
@@ -368,12 +358,12 @@ async function start() {
       if (choice === 1) event.preventDefault();
     });
     // renderer 重载或窗口关闭都会丢失未应答的确认对话框：按拒绝应答，操作不挂起。
-    window.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
+    window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
       if (!isMainFrame) return;
+      if (!inPlace) stopWatching();
       for (const confirmationId of Array.from(pendingUploadConfirms.keys())) rejectUploadConfirm(confirmationId);
     });
     window.on("closed", () => {
-      ++watchGeneration;
       stopWatching();
       for (const confirmationId of Array.from(pendingUploadConfirms.keys())) rejectUploadConfirm(confirmationId);
     });

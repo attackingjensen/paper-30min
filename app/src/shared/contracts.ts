@@ -614,6 +614,7 @@ export type Command =
   | { type: "open"; root: string }
   | { type: "closeProject"; root: string }
   | { type: "refresh"; root: string }
+  | { type: "projectHead"; root: string }
   | { type: "move"; root: string; path: string; destination: string }
   | { type: "read"; root: string; path: string }
   | { type: "readMarkdown"; root: string; path: string }
@@ -698,6 +699,7 @@ const projectOperations = {
   open: "command",
   closeProject: "command",
   refresh: "query",
+  projectHead: "query",
   move: "command",
   read: "query",
   readMarkdown: "query",
@@ -717,6 +719,7 @@ const projectOperations = {
 interface QueryResults {
   preferences: Preferences;
   refresh: Project;
+  projectHead: ProjectHead;
   read: string | null;
   readMarkdown: MarkdownFile;
   readAsset: ProjectAsset;
@@ -746,6 +749,27 @@ export function isProjectQuery(request: Command): request is ProjectQuery {
   return projectOperations[request.type] === "query";
 }
 
+export interface ProjectHead {
+  root: string;
+  currentRevision?: string | null;
+}
+
+export type ProjectChange =
+  | { kind: "directory"; paths: string[] }
+  | { kind: "document"; path: string }
+  | { kind: "current"; revisionId: string | null }
+  | { kind: "annotations" | "verification"; revisionId: string }
+  | { kind: "translation"; revisionId: string; language: "zh" | "en" }
+  | { kind: "recover" }
+  | { kind: "error"; message: string };
+
+export interface ProjectChangeBatch {
+  root: string;
+  subscription: string;
+  sequence: number;
+  changes: ProjectChange[];
+}
+
 export interface Desktop {
   parsing<T>(command: ParsingCommand): Promise<T>;
   agent<T>(command: AgentCommand): Promise<T>;
@@ -754,9 +778,7 @@ export interface Desktop {
   invoke(command: Extract<ProjectCommand, { type: "coreMergePublish" | "coreCommit" }>): Promise<ProjectRevisionRecord>;
   invoke<T>(command: ProjectCommand): Promise<T>;
   choose(kind: "pdf" | "folder"): Promise<string | null>;
-  watchProject(root: string, listener: (error?: string) => void): () => void;
-  /** 译文 index 原子推进通知（只携带身份，不携带内容）；renderer 据此重读投影。 */
-  watchTranslation(root: string, listener: (language: "zh" | "en") => void): () => void;
+  watchProject(root: string, listener: (changes: ProjectChange[]) => void): () => void;
   openLink(url: string): Promise<void>;
   openFile(root: string, path: string): Promise<void>;
   /** 订阅 worker 发起的上传确认请求；返回取消订阅函数。 */

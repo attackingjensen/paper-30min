@@ -224,8 +224,6 @@ async function openFolder(root: string) {
 }
 
 async function conflictCount(host: Locator): Promise<number> {
-  // 候选登记会触发工程 watcher 和 reader 重读；宿主加载态卸载时裸 count() 可读为 0。
-  // 冲突项由保留在 FullReader 的候选状态决定，重挂后数量稳定，取值必须受挂载闸门保护。
   let count = 0;
   await expect
     .poll(async () => (count = await host.locator(".conflict-item").count()), { timeout: 30000 })
@@ -310,14 +308,8 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   await openFolder(root);
   const reader = page.locator(".full-reader");
   await reader.getByRole("button", { name: "检查来源更新" }).click();
-  // 工程 watcher 可能在候选构建后触发重读（.full-reader 卸载）：等回到 ready，
-  // 宿主若被卸载则重新检查更新，再对当前挂载的列表逐项解决。
   await expect(reader).toBeVisible({ timeout: 30000 });
-  let host = reader.locator(".conflict-host");
-  if ((await host.count()) === 0) {
-    await reader.getByRole("button", { name: "检查来源更新" }).click();
-    host = reader.locator(".conflict-host");
-  }
+  const host = reader.locator(".conflict-host");
   await expect(host).toBeVisible({ timeout: 30000 });
   const items = host.locator(".conflict-item");
   await expect(items.first()).toBeVisible();
@@ -365,8 +357,6 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
       window.desktop.invoke({ type: "coreCommit", root, baseRevision, sourceSnapshotId, files }),
     { root, baseRevision: edited.revisionId, sourceSnapshotId: revisionRecord.sourceSnapshotId, files },
   );
-  // 等待 reader 按新 current 完成重读（watchProject → epoch 刷新），
-  // 避免发布点击落在 loading 卸载窗口上丢失。
   await expect(reader).toHaveAttribute("data-revision-id", advanced.revisionId, { timeout: 15000 });
   await expect(host.getByRole("button", { name: "发布候选为新 current" })).toBeEnabled();
   await host.getByRole("button", { name: "发布候选为新 current" }).click();

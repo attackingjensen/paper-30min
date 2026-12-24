@@ -15,6 +15,7 @@ import {
   verifyOriginalPdf,
   openProject,
   parseProjectIdentity,
+  parseProjectManifest,
   readManagedJson,
   readRevisionAsset,
 } from "./project-core.js";
@@ -184,7 +185,7 @@ function ensureAvailablePath(manifest: Manifest, relative: string, ownId?: strin
 
 type WorkspaceCommand = Exclude<
   Extract<Exclude<Command, CoreCommand>, { root: string }>,
-  { type: "open" | "closeProject" }
+  { type: "open" | "closeProject" | "projectHead" }
 >;
 type Session = OpenedProject["session"] & { projectId: string };
 class EditConflict extends Error {
@@ -225,15 +226,15 @@ export class ProjectService {
     const session = this.sessions.get(root);
     if (typeof session === "string") throw new Error("工程已关闭，请重新打开。");
     if (sessionId !== undefined && session?.id !== sessionId) throw new Error("工程会话已更换，请重新发起任务。");
-    const manifest = await this.manifest(root);
-    if (session && session.projectId !== manifest.id) throw new Error("工程身份已改变，请重新打开。");
-    return manifest;
+    const current = await this.manifest(root);
+    if (session && session.projectId !== current.manifest.id) throw new Error("工程身份已改变，请重新打开。");
+    return current;
   }
 
   agentProject(directory: string, sessionId?: string): Promise<AgentProject> {
     return this.serialize(async () => {
       const root = await canonicalRoot(directory);
-      const manifest = await this.activeManifest(root, sessionId);
+      const { manifest } = await this.activeManifest(root, sessionId);
       const session = this.sessions.get(root);
       if (typeof session === "object") return { root, sessionId: session.id };
       const id = randomUUID();
@@ -290,7 +291,7 @@ export class ProjectService {
     this.sessions.set(root, "opening");
     let opened: OpenedProject;
     try {
-      const manifest = await this.manifest(root);
+      const { manifest } = await this.manifest(root);
       const project = await this.snapshot(root, manifest);
       const core = manifest.paper.path === "" ? await openProject(root).catch(() => null) : null;
       if (core && core.manifest.id !== manifest.id) throw new Error("工程身份已改变，请重新打开。");
@@ -514,7 +515,8 @@ export class ProjectService {
     } catch (error) {
       try {
         await withProjectWriteLock(root, async () => {
-          if ((await this.manifest(root)).id === manifest.id) await fs.rm(root, { recursive: true, force: true });
+          if ((await this.manifest(root)).manifest.id === manifest.id)
+            await fs.rm(root, { recursive: true, force: true });
         });
       } finally {
         await releaseProjectWriter(root);
@@ -528,7 +530,8 @@ export class ProjectService {
   }
 
   private async manifest(root: string) {
-    return parseManifest((await readManagedJson(root, manifestName, "工程清单")).value);
+    const { value } = await readManagedJson(root, manifestName, "工程清单");
+    return { manifest: parseManifest(value), value };
   }
 
   private async resolve(root: string, relative: string) {
@@ -670,7 +673,7 @@ export class ProjectService {
   private async write<T>(root: string, operation: (manifest: Manifest) => Promise<T>, sessionId?: string) {
     if (typeof this.sessions.get(root) === "string") throw new Error("工程已关闭，请重新打开。");
     return withProjectWriteLock(root, async () => {
-      const manifest = await this.activeManifest(root, sessionId);
+      const { manifest } = await this.activeManifest(root, sessionId);
       if (!this.sessions.has(root))
         this.sessions.set(root, { id: randomUUID(), projectId: manifest.id, state: "ready" });
       return operation(manifest);
@@ -696,7 +699,14 @@ export class ProjectService {
       if (this.draining.has(root)) throw new Error("工程正在关闭，请稍后重新打开。");
       return this.open(root);
     }
-    if (isProjectQuery(command)) return this.executeAtRoot(command, root, await this.activeManifest(root));
+    if (isProjectQuery(command)) {
+      const { manifest, value } = await this.activeManifest(root);
+      if (command.type === "projectHead")
+        return manifest.paper.path === ""
+          ? { root, currentRevision: parseProjectManifest(value).paper.currentRevision }
+          : { root };
+      return this.executeAtRoot(command, root, manifest);
+    }
     return this.write(root, (manifest) => this.executeAtRoot(command, root, manifest));
   }
 

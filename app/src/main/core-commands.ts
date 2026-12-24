@@ -170,7 +170,7 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
 export async function dispatchCoreCommand(
   command: CoreCommand,
   pdf?: PdfCommandContext,
-  translation?: { config: ModelConfig; onCommitted?: () => void },
+  translation?: { config: ModelConfig; onCommitted?: (revisionId: string) => void },
   task?: TaskContext,
 ): Promise<unknown> {
   if (isProjectQuery(command)) return queryCore(command);

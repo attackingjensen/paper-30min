@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -25,6 +25,7 @@ import type {
   PdfUploadConfirmation,
   Preferences,
   Project,
+  ProjectChange,
   OpenedProject,
   DocumentTab,
   PdfPosition,
@@ -103,8 +104,9 @@ export function App() {
   const navigationRequest = useRef(0);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
   const confirmationReply = useRef<((confirmed: boolean) => void) | null>(null);
-  // Full 阅读器按工程刷新代际重读 current；revision 切换以代际为边界。
-  const projectEpoch = useRef(0);
+  const directoryRequest = useRef(0);
+  const [readerRefresh, setReaderRefresh] = useState(0);
+  const [fileRefresh, setFileRefresh] = useState(0);
   // Full 阅读器选区提问：进入右侧持续对话草稿，不自动发送。
   const [askDraft, setAskDraft] = useState<{ id: number; text: string } | null>(null);
   const askDraftId = useRef(0);
@@ -171,6 +173,7 @@ export function App() {
   const [content, setContent] = useState<string | null>(null);
   const current = tabs.find((t) => t.key === active);
   const root = project?.root;
+  const missingCurrent = !!current?.path && !project?.files.some((f) => f.path === current.path && !f.directory);
   const activeRoot = useRef(root);
   activeRoot.current = root;
   function closeProject(previous: string) {
@@ -181,7 +184,6 @@ export function App() {
   const documents = useMarkdownDocuments(
     root,
     tabs,
-    project,
     () =>
       confirmAction({
         title: "放弃未保存的编辑",
@@ -243,7 +245,7 @@ export function App() {
   useEffect(() => {
     let disposed = false;
     setContent(null);
-    if (root && current?.path && !isMarkdown(current.path)) {
+    if (root && current?.path && !missingCurrent && !isMarkdown(current.path) && !/\.pdf$/i.test(current.path)) {
       desktop
         .query({ type: "read", root, path: current.path })
         .then((value) => {
@@ -256,51 +258,76 @@ export function App() {
     return () => {
       disposed = true;
     };
-  }, [root, current?.path, project]);
+  }, [root, current?.path, missingCurrent, fileRefresh]);
+
+  const refreshDirectory = useCallback(async (directory: string) => {
+    const id = ++directoryRequest.current;
+    try {
+      const next = await desktop.query({ type: "refresh", root: directory });
+      if (id === directoryRequest.current && activeRoot.current === directory) setProject(next);
+    } catch (error) {
+      if (id === directoryRequest.current && activeRoot.current === directory) setError((error as Error).message);
+    }
+  }, []);
+
+  const applyChanges = useEffectEvent((directory: string, changes: ProjectChange[]) => {
+    if (directory !== root) return;
+    const paths = new Set<string>();
+    let recover = false;
+    let listing = false;
+    for (const change of changes) {
+      switch (change.kind) {
+        case "error":
+          setError(change.message);
+          break;
+        case "recover":
+          recover = true;
+          break;
+        case "directory":
+          listing = true;
+          for (const path of change.paths) {
+            for (const tab of tabs) {
+              if (tab.path?.startsWith(path + "/")) paths.add(tab.path);
+            }
+          }
+          break;
+        case "document":
+          paths.add(change.path);
+          break;
+      }
+    }
+    if (recover || listing) void refreshDirectory(directory);
+    if (recover || paths.size) {
+      documents.reload(recover ? undefined : paths);
+      if (current?.path && !isMarkdown(current.path) && (recover || paths.has(current.path)))
+        setFileRefresh((value) => value + 1);
+    }
+  });
 
   useEffect(() => {
     if (!root) return;
-    let disposed = false;
-    const stop = desktop.watchProject(root, (watchError) => {
-      if (watchError) {
-        setError(watchError);
-        return;
-      }
-      void desktop
-        .query({ type: "refresh", root })
-        .then((p) => {
-          if (!disposed) {
-            projectEpoch.current++;
-            setProject((old) => (old?.root === root ? p : old));
-          }
-        })
-        .catch((e) => {
-          if (!disposed) setError(e.message);
-        });
-    });
+    const stop = desktop.watchProject(root, (changes) => applyChanges(root, changes));
     return () => {
-      disposed = true;
       stop();
       closeProject(root);
     };
   }, [root]);
 
-  const refresh = useCallback(() => {
-    if (root)
-      void run(async () => {
-        const next = await desktop.query({ type: "refresh", root });
-        if (activeRoot.current !== root) return;
-        projectEpoch.current++;
-        setProject(next);
-      });
-  }, [root, run]);
+  const refresh = () => {
+    if (!root) return;
+    documents.reload();
+    setFileRefresh((value) => value + 1);
+    setReaderRefresh((value) => value + 1);
+    void run(() => refreshDirectory(root));
+  };
+  const refreshOnFocus = useEffectEvent(() => {
+    if (!busy && !creating) refresh();
+  });
   useEffect(() => {
-    const onFocus = () => {
-      if (!busy && !creating) refresh();
-    };
+    const onFocus = () => refreshOnFocus();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refresh, busy, creating]);
+  }, []);
 
   async function openTab(tab: Tab, activate?: () => void, request = ++navigationRequest.current) {
     if (request !== navigationRequest.current || activeRoot.current !== root) return;
@@ -320,6 +347,7 @@ export function App() {
     );
   }
   function enter(p: OpenedProject, pending: PdfRecovery | null = null) {
+    directoryRequest.current++;
     setProject(p);
     setPdf(pending ?? (p.pdfSourceSnapshotId ? { sourceSnapshotId: p.pdfSourceSnapshotId } : null));
     const tab = originalTab(pending ? `sources/${pending.sourceSnapshotId}/paper.pdf` : p.manifest.paper.path);
@@ -448,6 +476,7 @@ export function App() {
       );
       if (result.outcome === "published") {
         const opened = await desktop.invoke<OpenedProject>({ type: "open", root });
+        directoryRequest.current++;
         setProject(opened);
         setPdf({ sourceSnapshotId });
         const tab = originalTab("");
@@ -488,6 +517,7 @@ export function App() {
     return run(async () => {
       const p = await desktop.invoke<Project>(command);
       if (activeRoot.current !== root) return;
+      directoryRequest.current++;
       setProject(p);
       return p;
     });
@@ -503,8 +533,6 @@ export function App() {
     setActive((old) => (old === from ? to : old));
   }
   const pdfPath = pdf ? `sources/${pdf.sourceSnapshotId}/paper.pdf` : undefined;
-  const missingCurrent =
-    current?.path && project && !project.files.some((f) => f.path === current.path && !f.directory);
   const separator =
     preferences.defaultFolder?.includes("\\") || (dialog?.type === "create" && dialog.parent.includes("\\"))
       ? "\\"
@@ -525,7 +553,7 @@ export function App() {
         <FullReader
           key={root}
           root={root}
-          epoch={projectEpoch.current}
+          epoch={readerRefresh}
           savedPosition={readerPositions.current[root] ?? null}
           onPosition={(position) => saveReaderPosition(root, position)}
           onAsk={(text) => {
@@ -584,7 +612,7 @@ export function App() {
           key={root + "/" + current.path}
           root={root!}
           path={current.path}
-          revision={project}
+          revision={fileRefresh}
           position={positions.current[root!]?.[current.path]}
           onPosition={(p) => savePosition(root!, current.path!, p)}
         />
@@ -989,9 +1017,8 @@ export function App() {
                   root,
                   name: dialog.name,
                 });
-                const next = await desktop.query({ type: "refresh", root });
+                await refreshDirectory(root);
                 if (activeRoot.current !== root) return;
-                setProject(next);
                 void openPath(path);
                 setDialog(null);
               });

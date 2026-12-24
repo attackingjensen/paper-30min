@@ -87,8 +87,8 @@ async function executeTask(id: number, command: TaskCommand, task: TaskContext) 
         undefined,
         {
           config,
-          onCommitted: () =>
-            port.postMessage({ translationCommitted: { root: command.root, language: command.language } }),
+          onCommitted: (revisionId) =>
+            port.postMessage({ translationCommitted: { root: command.root, revisionId, language: command.language } }),
         },
         task,
       );

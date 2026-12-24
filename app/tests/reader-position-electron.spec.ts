@@ -201,14 +201,18 @@ async function scrollToUnit(root: string, unitId: string) {
 }
 
 async function refreshReader(target: Locator) {
-  // 旧 DOM 在刷新前已落顶，只查可见性会在卸载窗口立即通过；以节点身份变化为界，
-  // 等新 article 挂载并恢复后再派发输入，避免输入落入无监听器的空档。
   const stamp = randomUUID();
   await page
     .locator(".full-reader")
     .evaluate((element, value) => element.setAttribute("data-test-cycle", value), stamp);
-  await page.getByRole("button", { name: "刷新工程", exact: true }).click();
+  const refresh = page.getByRole("button", { name: "刷新工程", exact: true });
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(page.locator(`.full-reader[data-test-cycle="${stamp}"]`)).toBeVisible();
+  await expect(target).toBeInViewport();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.locator(`.full-reader[data-test-cycle="${stamp}"]`)).toHaveCount(0, { timeout: 15000 });
+  await page.getByRole("button", { name: "返回工作台", exact: true }).click();
   await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", /.+/);
   await expect(target).toBeInViewport({ timeout: 15000 });
 }
@@ -333,7 +337,6 @@ test("reader 用户滚动后迟到的恢复结果不覆盖新位置", async () =
   const { created, filler } = await publish("位置抢占工程");
   const target = filler[20];
   await scrollToUnit(created.root, target);
-  // 刷新触发重读；恢复对齐后再真实滚轮向上滚动，迟到恢复必须让位。
   await refreshReader(page.locator(`.full-reader [data-unit-id="${target}"]`));
   const box = (await page.locator(".main").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -395,7 +398,6 @@ test("reader 恢复窗口内点击交叉引用：定位目标不被兜底核对�
   const { created, ids, filler } = await publish("恢复期导航工程");
   const target = filler[20];
   await scrollToUnit(created.root, target);
-  // 刷新触发 8s 恢复窗口；重读落定后点击交叉引用跳转到前文目标。
   await refreshReader(page.locator(`.full-reader [data-unit-id="${target}"]`));
   await page.locator(`.full-reader [data-atom-id="${ids.resolvedRef}"]`).click();
   const jumpTarget = page.locator(`.full-reader [data-unit-id="${ids.target}"]`);
