@@ -36,7 +36,7 @@ import { usePanelLayout } from "./usePanelLayout";
 import { PdfReader } from "./PdfReader";
 import { MarkdownDocument } from "./MarkdownDocument";
 import { AgentPanel } from "./AgentPanel";
-import type { ChatAttachment } from "../shared/chat-input";
+import { SessionDrafts } from "./session-drafts";
 import type { ParsingSettings, PdfParseTaskRecord } from "../shared/parsing";
 import type { ReadingPosition } from "../shared/reader/position";
 import { AgentSettingsForm } from "./AgentSettingsForm";
@@ -108,9 +108,7 @@ export function App() {
   const directoryRequest = useRef(0);
   const [readerRefresh, setReaderRefresh] = useState(0);
   const [fileRefresh, setFileRefresh] = useState(0);
-  // Full 阅读器选区提问：进入右侧持续对话草稿，不自动发送。
-  const [askDraft, setAskDraft] = useState<{ id: number; text: string } | null>(null);
-  const askDraftId = useRef(0);
+  const composer = useRef<HTMLTextAreaElement>(null);
   function confirmAction(request: ConfirmationRequest): Promise<boolean> {
     if (confirmationReply.current) return Promise.resolve(false);
     const { promise, resolve } = Promise.withResolvers<boolean>();
@@ -205,7 +203,15 @@ export function App() {
     setError,
   );
   const positions = useRef<Record<string, Record<string, PdfPosition>>>({});
-  const agentViews = useRef<Record<string, { active: string; text: string; attachments?: ChatAttachment[] }>>({});
+  const agentViews = useRef(new Map<string, SessionDrafts>());
+  function sessionDrafts(directory: string) {
+    let drafts = agentViews.current.get(directory);
+    if (!drafts) {
+      drafts = new SessionDrafts();
+      agentViews.current.set(directory, drafts);
+    }
+    return drafts;
+  }
   // Full 阅读器逻辑位置：按工程 root 隔离（tab key 固定为 paper），
   // reader 捕获后经 saveReaderPosition 持久化；重开工程按锚点恢复。
   const readerPositions = useRef<Record<string, ReadingPosition>>({});
@@ -600,9 +606,12 @@ export function App() {
           epoch={readerRefresh}
           savedPosition={readerPositions.current[root] ?? null}
           onPosition={(position) => saveReaderPosition(root, position)}
-          onAsk={(text) => {
+          onAsk={(action) => {
+            sessionDrafts(root).ask(action);
             setRight(true);
-            setAskDraft({ id: ++askDraftId.current, text });
+            requestAnimationFrame(() => {
+              if (activeRoot.current === root) composer.current?.focus();
+            });
           }}
         />
       );
@@ -1005,11 +1014,8 @@ export function App() {
                   key={root}
                   root={root!}
                   onSettings={() => setSettings("agent")}
-                  initialView={agentViews.current[root!]}
-                  askDraft={askDraft}
-                  onViewChange={(view) => {
-                    agentViews.current[root!] = view;
-                  }}
+                  drafts={sessionDrafts(root!)}
+                  inputRef={composer}
                 />
               </div>
             </div>

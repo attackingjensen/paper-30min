@@ -385,7 +385,7 @@ export function FullReader({
   drafts: CorrectionDrafts;
   epoch?: number;
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
-  onAsk?: (draft: string) => void;
+  onAsk?: (action: { text: string }) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
   savedPosition?: ReadingPosition | null;
   /** 位置捕获回调：workspace 决定持久化时机；reader 不直接写文件。 */
@@ -1006,7 +1006,7 @@ export function FullReader({
     const body = toolbar.quote
       ? `> ${toolbar.quote.split("\n").join("\n> ")}\n\n（上下文：${toolbar.context}）`
       : "（该选区包含无法精确映射的内容，已按块级锚点降级。）";
-    onAsk(`${header}\n${body}\n\n`);
+    onAsk({ text: `${header}\n${body}\n\n` });
     setToolbar(null);
   }
 

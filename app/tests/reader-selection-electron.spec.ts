@@ -1,3 +1,4 @@
+import { measureWorkspace } from "./workspace-sample";
 // Full 原文精确选区与工具条（SPEC-reader §3，paper-30min-qa3.2）：
 // 真实 Electron DOM 选区 → 投影逻辑 range（UTF-16，atom 占一位，半开区间）；
 // KaTeX/MathML 辅助节点不破坏偏移；跨句/跨单元完整展开；
@@ -341,57 +342,96 @@ test("reader 选区工具条保持在可视区域内；revision 刷新后不残�
   await expect(toolbar).toHaveCount(0);
 });
 
-if (process.env.PAPER30MIN_AUDIT === "1") {
-  test("R0 audit 选区提问往返设置只追加一次，清空后打开 B 不回放", async () => {
-    let requests = 0;
-    const server = createServer((_request, response) => {
-      requests++;
-      response.writeHead(400).end();
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      await page.evaluate(
-        async (port) => {
-          const settings = await window.desktop.agent<AgentSettings>({
-            type: "settings",
-          });
-          settings.services[0].baseUrl = `http://127.0.0.1:${port}/v1`;
-          settings.models[0].model = "reading-model";
-          await window.desktop.agent({
-            type: "saveSettings",
-            settings,
-            apiKey: "controlled-test-key",
-          });
-        },
-        (server.address() as { port: number }).port,
-      );
-      const { ids } = await publishTree("选区工程A", selectionTree);
-      const composer = page.getByRole("textbox", { name: "Agent 消息" });
-      await composer.fill("已有问题");
-      await selectRange(
-        { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
-        { sentenceId: ids.sentenceB1, start: 0, offset: 4 },
-      );
+test("R0 audit 选区提问往返设置只追加一次，清空后打开 B 不回放", async () => {
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests++;
+    response.writeHead(400).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await page.evaluate(
+      async (port) => {
+        const settings = await window.desktop.agent<AgentSettings>({
+          type: "settings",
+        });
+        settings.services[0].baseUrl = `http://127.0.0.1:${port}/v1`;
+        settings.models[0].model = "reading-model";
+        await window.desktop.agent({
+          type: "saveSettings",
+          settings,
+          apiKey: "controlled-test-key",
+        });
+      },
+      (server.address() as { port: number }).port,
+    );
+    const { ids } = await publishTree("选区工程A", selectionTree);
+    const composer = page.getByRole("textbox", { name: "Agent 消息" });
+    await composer.fill("已有问题");
+    await selectRange(
+      { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
+      { sentenceId: ids.sentenceB1, start: 0, offset: 4 },
+    );
+    await measureWorkspace(page, "ask", async () => {
       await page.locator(".reader-selection-toolbar").getByRole("button", { name: "提问" }).click();
       await expect(composer).toHaveValue(/^已有问题[\s\S]*Café/);
-      const once = await composer.inputValue();
-      expect(once.match(/^> Café$/gm)).toHaveLength(1);
-      await expect(page.locator(".chat-message.user")).toHaveCount(0);
-      await page.getByRole("button", { name: "设置", exact: true }).click();
-      await page.getByRole("button", { name: "返回工作台", exact: true }).click();
-      await expect(composer).toBeVisible();
-      expect.soft(await composer.inputValue(), "返回工作台后 A 的输入").toBe(once);
-      await expect(page.locator(".chat-message.user")).toHaveCount(0);
-      await composer.fill("");
-      await expect(composer).toHaveValue("");
-      await page.getByRole("button", { name: "所有工程", exact: true }).click();
-      await publishTree("选区工程B", selectionTree);
-      await expect(composer).toBeVisible();
-      expect.soft(await composer.inputValue(), "B 的输入应为空").toBe("");
-      await expect(page.locator(".chat-message.user")).toHaveCount(0);
-      expect(requests).toBe(0);
-    } finally {
-      server.close();
-    }
-  });
-}
+    });
+    const once = await composer.inputValue();
+    expect(once.match(/^> Café$/gm)).toHaveLength(1);
+    await expect(page.locator(".chat-message.user")).toHaveCount(0);
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await page.getByRole("button", { name: "返回工作台", exact: true }).click();
+    await expect(composer).toBeVisible();
+    expect.soft(await composer.inputValue(), "返回工作台后 A 的输入").toBe(once);
+    await expect(page.locator(".chat-message.user")).toHaveCount(0);
+    await composer.fill("");
+    await expect(composer).toHaveValue("");
+    await page.getByRole("button", { name: "所有工程", exact: true }).click();
+    await publishTree("选区工程B", selectionTree);
+    await expect(composer).toBeVisible();
+    expect.soft(await composer.inputValue(), "B 的输入应为空").toBe("");
+    await expect(page.locator(".chat-message.user")).toHaveCount(0);
+    await page.getByRole("button", { name: "所有工程", exact: true }).click();
+    await page.getByRole("button", { name: /选区工程A/ }).click();
+    await expect(page.locator(".full-reader")).toBeVisible();
+    await expect(composer).toHaveValue("");
+    await expect(page.locator(".chat-message.user")).toHaveCount(0);
+    expect(requests).toBe(0);
+  } finally {
+    server.close();
+  }
+});
+
+test("选区提问跟随会话，切换后各自保留未发送的输入", async () => {
+  const { ids } = await publishTree("切换会话", selectionTree);
+  const create = page.getByRole("button", { name: "新会话", exact: true });
+  const sessions = page.getByLabel("会话", { exact: true });
+  const composer = page.getByLabel("Agent 消息");
+  await create.click();
+  const a = await sessions.inputValue();
+  await selectRange(
+    { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
+    { sentenceId: ids.sentenceB1, start: 0, offset: 4 },
+  );
+  await page.locator(".reader-selection-toolbar").getByRole("button", { name: "提问" }).click();
+  await expect(composer).toHaveValue(/Café/);
+  const once = await composer.inputValue();
+  await create.click();
+  await expect(sessions).not.toHaveValue(a);
+  const b = await sessions.inputValue();
+  await expect(composer).toHaveValue("");
+  await composer.fill("另一个会话");
+  await sessions.selectOption(a);
+  await expect(composer).toHaveValue(once);
+  await composer.fill("");
+  await sessions.selectOption(b);
+  await expect(composer).toHaveValue("另一个会话");
+  await sessions.selectOption(a);
+  await expect(composer).toHaveValue("");
+  await page.getByRole("button", { name: "所有工程", exact: true }).click();
+  await page.getByRole("button", { name: /切换会话/ }).click();
+  await expect(page.locator(".full-reader")).toBeVisible();
+  await sessions.selectOption(b);
+  await expect(composer).toHaveValue("另一个会话");
+  await expect(page.locator(".chat-message.user")).toHaveCount(0);
+});
