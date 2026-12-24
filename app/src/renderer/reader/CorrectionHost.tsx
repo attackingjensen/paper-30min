@@ -1,7 +1,4 @@
-// 原文修正宿主（SPEC-reader §8，paper-30min-qa3.4）：默认只读，显式进入单元修正；
-// atom 以受保护占位表达，单独入口编辑；结构操作经结构化命令与 changeset 预览；
-// 草稿按页签保留，基线变化拒绝发布并要求重新读取，不静默覆盖 current。
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import type { DocumentTree } from "../../shared/document/tree";
 import {
   atomPlaceholderToken,
@@ -9,9 +6,8 @@ import {
   type AtomEdit,
   type DocumentCorrection,
 } from "../../shared/document/correction";
-import type { CorrectionPreview } from "../../shared/document/correction";
 import { summarizeCorrectionChangeset } from "../../shared/document/correction";
-import { getCorrectionDraft, setCorrectionDraft, type CorrectionAtomEditorDraft } from "./correction-draft";
+import type { CorrectionDrafts, CorrectionDraft, CorrectionAtomEditorDraft } from "./correction-draft";
 import { Button } from "../ui/Button";
 import { InlineMessage } from "../ui/Feedback";
 
@@ -33,9 +29,9 @@ function atomPlaceholder(atom: AtomNode): string {
   return atomPlaceholderToken(atom.id);
 }
 
-function createAtomEditorDraft(atom: AtomNode): CorrectionAtomEditorDraft {
+function createAtomEditorDraft(atom: AtomNode | AtomEdit): CorrectionAtomEditorDraft {
   return {
-    atomId: atom.id,
+    atomId: "atomId" in atom ? atom.atomId : atom.id,
     text: atom.text,
     value:
       atom.kind === "math" || atom.kind === "inline-object" ? atom.source.value : atom.kind === "link" ? atom.href : "",
@@ -152,56 +148,40 @@ function AtomEditor({
 
 export function CorrectionHost({
   root,
-  tab,
+  drafts,
   tree,
   baseRevision,
   unitId,
-  onClose,
   onPublished,
 }: {
   root: string;
-  tab: string;
+  drafts: CorrectionDrafts;
   tree: DocumentTree;
   baseRevision: string;
   unitId: string;
-  onClose: () => void;
   onPublished: (revisionId: string) => void;
 }) {
   const unit = tree.units[unitId];
-  const existing = getCorrectionDraft(root, tab);
-  const usableDraft = existing !== null && existing.unitId === unitId ? existing : null;
-  const staleDraft = usableDraft !== null && usableDraft.baseRevision !== baseRevision;
-  // 目标可能已被删除：先按存在性兜底，恢复 UI 在 guard 分支呈现，不在初始化抛错。
-  const original = unit ? unitEditText(tree, unitId) : "";
-  // 基线变化时草稿文本与结构操作仍保留展示（SPEC §8.6）：用户重新读取后
-  // 自行决定是否重新应用；只有预览/发布被禁止，不静默清空编辑。
-  const [text, setText] = useState(() =>
-    usableDraft
-      ? ((usableDraft.corrections.find((edit) => edit.type === "unit-text") as { text: string } | undefined)?.text ??
-        original)
-      : original,
-  );
-  const [extraEdits, setExtraEdits] = useState<DocumentCorrection[]>(() =>
-    usableDraft ? usableDraft.corrections.filter((edit) => edit.type !== "unit-text") : [],
-  );
-  const [atomEditor, setAtomEditor] = useState<CorrectionAtomEditorDraft | null>(usableDraft?.atomEditor ?? null);
-  const atomEditing = atomEditor?.atomId ?? null;
-  // 预览与固定命令随草稿恢复：reader 重挂载不丢失已预览的发布现场。
-  const [previewState, setPreviewState] = useState<CorrectionPreview | null>(
-    usableDraft && !staleDraft ? usableDraft.preview : null,
-  );
-  const preview = previewState;
-  const [previewedEdits, setPreviewedEdits] = useState<DocumentCorrection[] | null>(
-    usableDraft && !staleDraft && usableDraft.preview ? usableDraft.corrections : null,
-  );
-  // 任何编辑都使预览失效：发布只能基于最新命令重新预览。
-  const setPreview = (value: CorrectionPreview | null) => {
-    setPreviewState(value);
-    if (value === null) setPreviewedEdits(null);
+  const saved = useSyncExternalStore(drafts.subscribe, () => drafts.get(unitId));
+  const original = useMemo(() => (unit ? unitEditText(tree, unitId) : ""), [unit, tree, unitId]);
+  const draft: CorrectionDraft = saved ?? {
+    baseRevision,
+    text: original,
+    operations: [],
+    atomEditor: null,
+    preview: null,
   };
+  const { text, operations: extraEdits, atomEditor } = draft;
+  const atomEditing = atomEditor?.atomId ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [baselineBroken, setBaselineBroken] = useState(staleDraft);
+  const [conflict, setConflict] = useState(false);
+  const baselineBroken = conflict || draft.baseRevision !== baseRevision;
+  const preview = baselineBroken ? null : draft.preview;
+  function edit(changes: Partial<Pick<CorrectionDraft, "text" | "operations" | "atomEditor">>) {
+    drafts.save(unitId, { ...draft, preview: null, ...changes });
+    setError("");
+  }
 
   const atoms = useMemo(() => {
     if (!unit) return [];
@@ -210,50 +190,54 @@ export function CorrectionHost({
     );
   }, [tree, unit]);
 
+  const missingAtom = atomEditor && !atoms.some((atom) => atom.id === atomEditor.atomId);
+  const recovery = missingAtom && (
+    <label>
+      原子草稿
+      <textarea
+        className="ui-input"
+        readOnly
+        value={[atomEditor.text, atomEditor.format, atomEditor.value].join("\n")}
+      />
+    </label>
+  );
   if (!unit) {
     return (
       <section className="correction-host" role="alert">
-        <p>修正目标单元已不存在（可能已被删除）。请关闭修正模式重新选择。</p>
-        <Button type="button" onClick={onClose}>
-          关闭
+        <p>修正目标单元已不存在。请复制需要保留的内容。</p>
+        <textarea className="ui-input correction-text" aria-label="原单元草稿" readOnly value={text} />
+        {recovery}
+        {extraEdits
+          .filter((op) => op.type === "atom")
+          .map((op) => (
+            <textarea
+              key={op.atomId}
+              aria-label="已保存的原子修正"
+              readOnly
+              value={[op.text, createAtomEditorDraft(op).value].join("\n")}
+            />
+          ))}
+        <Button type="button" onClick={() => drafts.discard(unitId)}>
+          取消修正
         </Button>
       </section>
     );
   }
 
-  function corrections(operations = extraEdits): DocumentCorrection[] {
+  function corrections(): DocumentCorrection[] {
     const edits: DocumentCorrection[] = [];
-    // 先改字再拆分/删除是合法工作流：文字修正先行，结构命令的预期原内容
-    // 取文字修正后的中间文本。拆分按空行切段时 trim 会去掉首尾空白，
-    // 中间以各段拼接（单空格连接）为准。
-    const split = operations.find((edit) => edit.type === "unit-split");
-    const intermediate = split && split.type === "unit-split" ? split.parts.join(" ") : text;
+    const split = extraEdits.find((edit) => edit.type === "unit-split");
+    const intermediate = split ? split.parts.join(" ") : text;
     if (intermediate !== original) edits.push({ type: "unit-text", unitId, expected: original, text: intermediate });
-    for (const edit of operations) {
+    for (const edit of extraEdits) {
       if (edit.type === "unit-split" || edit.type === "unit-delete") edits.push({ ...edit, expected: intermediate });
       else edits.push(edit);
     }
     return edits;
   }
 
-  function persistDraft(
-    next: DocumentCorrection[],
-    previewValue: CorrectionPreview | null,
-    editor: CorrectionAtomEditorDraft | null = atomEditor,
-  ) {
-    setCorrectionDraft(root, tab, {
-      baseRevision: staleDraft && usableDraft ? usableDraft.baseRevision : baseRevision,
-      unitId,
-      corrections: next,
-      previewRevisionId: previewValue?.revisionId ?? null,
-      preview: previewValue,
-      atomEditor: editor,
-    });
-  }
-
   function updateAtomEditor(next: CorrectionAtomEditorDraft | null) {
-    setAtomEditor(next);
-    persistDraft(corrections(), preview, next);
+    drafts.save(unitId, { ...draft, atomEditor: next });
   }
 
   async function runPreview() {
@@ -271,15 +255,13 @@ export function CorrectionHost({
         baseRevision,
         corrections: edits,
       });
-      setPreview(result);
-      setPreviewedEdits(edits);
-      persistDraft(edits, result);
+      if (drafts.get(unitId) !== saved) return;
+      const { revisionId, changeset, tombstones, assets } = result;
+      drafts.save(unitId, { ...draft, preview: { baseRevision, revisionId, changeset, tombstones, assets, edits } });
     } catch (e) {
       const message = (e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
       setError(message);
-      if (/baseRevision/.test(message)) setBaselineBroken(true);
-      // 草稿保留：预览失败不清空用户编辑。
-      persistDraft(edits, preview);
+      if (/baseRevision/.test(message)) setConflict(true);
     } finally {
       setBusy(false);
     }
@@ -299,25 +281,17 @@ export function CorrectionHost({
         root,
         baseRevision,
         revisionId: preview.revisionId,
-        corrections: previewedEdits ?? corrections(),
+        corrections: preview.edits,
       });
-      setCorrectionDraft(root, tab, null);
-      setPreview(null);
+      if (drafts.get(unitId) === saved) drafts.discard(unitId);
       onPublished(revision.revisionId);
     } catch (e) {
       const message = (e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
       setError(message);
-      if (/baseRevision/.test(message)) setBaselineBroken(true);
-      // 发布失败保留草稿与预览，要求重新读取或合并。
+      if (/baseRevision/.test(message)) setConflict(true);
     } finally {
       setBusy(false);
     }
-  }
-
-  function cancel() {
-    setCorrectionDraft(root, tab, null);
-    setPreview(null);
-    onClose();
   }
 
   const counts = preview ? summarizeCorrectionChangeset(preview.changeset) : null;
@@ -328,7 +302,7 @@ export function CorrectionHost({
         <h2>
           修正单元 <code>{unitId.slice(0, 8)}</code>
         </h2>
-        <Button type="button" onClick={cancel}>
+        <Button type="button" onClick={() => drafts.discard(unitId)}>
           取消修正
         </Button>
       </header>
@@ -343,19 +317,12 @@ export function CorrectionHost({
           className="ui-input correction-text"
           value={text}
           rows={5}
-          onChange={(e) => {
-            const next = e.target.value;
-            setText(next);
-            setPreview(null);
-            // 每次编辑即落草稿：外部 revision 变化前未预览的编辑也不丢失。
-            const edits: DocumentCorrection[] =
-              next !== original
-                ? [{ type: "unit-text", unitId, expected: original, text: next }, ...extraEdits]
-                : [...extraEdits];
-            persistDraft(edits, null);
-          }}
+          onChange={(e) =>
+            edit({ text: e.target.value, operations: extraEdits.filter((op) => op.type !== "unit-split") })
+          }
         />
       </label>
+      {recovery}
       <div className="correction-atoms" role="group" aria-label="原子修正入口">
         {atoms.map((atom) => (
           <div key={atom.id} className="correction-atom-row">
@@ -364,7 +331,11 @@ export function CorrectionHost({
             </span>
             <Button
               type="button"
-              onClick={() => updateAtomEditor(atom.id === atomEditing ? null : createAtomEditorDraft(atom))}
+              disabled={atomEditing !== null && atomEditing !== atom.id}
+              onClick={() => {
+                const pending = extraEdits.find((op): op is AtomEdit => op.type === "atom" && op.atomId === atom.id);
+                updateAtomEditor(atom.id === atomEditing ? null : createAtomEditorDraft(pending ?? atom));
+              }}
             >
               {atom.id === atomEditing ? "收起" : "修正原子"}
             </Button>
@@ -374,15 +345,12 @@ export function CorrectionHost({
                 draft={atomEditor}
                 onChange={updateAtomEditor}
                 onCancel={() => updateAtomEditor(null)}
-                onSave={(edit) => {
+                onSave={(atomEdit) => {
                   const next = [
-                    ...extraEdits.filter((entry) => !(entry.type === "atom" && entry.atomId === edit.atomId)),
-                    edit,
+                    ...extraEdits.filter((entry) => !(entry.type === "atom" && entry.atomId === atomEdit.atomId)),
+                    atomEdit,
                   ];
-                  setExtraEdits(next);
-                  setAtomEditor(null);
-                  setPreview(null);
-                  persistDraft(corrections(next), null, null);
+                  edit({ operations: next, atomEditor: null });
                 }}
               />
             )}
@@ -407,10 +375,7 @@ export function CorrectionHost({
               ...extraEdits,
               { type: "unit-split", unitId, expected: original, parts },
             ];
-            setExtraEdits(next);
-            setPreview(null);
-            persistDraft(corrections(next), null);
-            setError("");
+            edit({ operations: next });
           }}
         >
           按空行拆分为多单元
@@ -419,9 +384,7 @@ export function CorrectionHost({
           type="button"
           onClick={() => {
             const next: DocumentCorrection[] = [...extraEdits, { type: "unit-delete", unitId, expected: original }];
-            setExtraEdits(next);
-            setPreview(null);
-            persistDraft(corrections(next), null);
+            edit({ operations: next });
           }}
         >
           删除该单元
@@ -430,9 +393,7 @@ export function CorrectionHost({
           <Button
             type="button"
             onClick={() => {
-              setExtraEdits([]);
-              setPreview(null);
-              persistDraft(corrections([]), null);
+              edit({ operations: [] });
             }}
           >
             清除结构操作

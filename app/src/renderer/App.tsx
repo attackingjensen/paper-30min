@@ -1,3 +1,4 @@
+import { CorrectionDrafts } from "./reader/correction-draft";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -181,6 +182,17 @@ export function App() {
       if (!activeRoot.current) setError(error.message);
     });
   }
+  const correctionTabs = useRef(new Map<string, CorrectionDrafts>());
+  useEffect(() => {
+    const protect = (event: BeforeUnloadEvent) => {
+      if ([...correctionTabs.current.values()].some((tab) => tab.size)) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, []);
   const documents = useMarkdownDocuments(
     root,
     tabs,
@@ -368,6 +380,20 @@ export function App() {
     navigationRequest.current++;
     const path = tabs.find((t) => t.key === key)?.path;
     if (path && !(await documents.mayLeave(path))) return;
+    if (root && key === "paper") {
+      const id = JSON.stringify([root, key]);
+      const drafts = correctionTabs.current.get(id);
+      if (
+        drafts?.size &&
+        !(await confirmAction({
+          title: "放弃未发布的修正",
+          description: "关闭此页签会丢弃 " + drafts.size + " 份修正草稿。确定关闭吗？",
+          confirmLabel: "放弃并关闭",
+        }))
+      )
+        return;
+      correctionTabs.current.delete(id);
+    }
     if (path) documents.forget(key, path);
     if (activeRoot.current !== root) return;
     setTabs((currentTabs) => {
@@ -559,10 +585,17 @@ export function App() {
   }
   function contentView() {
     if (!current) return <EmptyState>尚未打开文档</EmptyState>;
-    if (!current.path && current.key === "paper" && root)
+    if (!current.path && current.key === "paper" && root) {
+      const id = JSON.stringify([root, current.key]);
+      let drafts = correctionTabs.current.get(id);
+      if (!drafts) {
+        drafts = new CorrectionDrafts();
+        correctionTabs.current.set(id, drafts);
+      }
       return (
         <FullReader
-          key={root}
+          key={id}
+          drafts={drafts}
           root={root}
           epoch={readerRefresh}
           savedPosition={readerPositions.current[root] ?? null}
@@ -573,6 +606,7 @@ export function App() {
           }}
         />
       );
+    }
     if (current.path && isMarkdown(current.path)) {
       const draft = documents.drafts.get(current.path);
       const pane = documents.views.get(current.key);
