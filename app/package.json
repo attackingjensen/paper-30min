@@ -26,7 +26,11 @@
     "check:lint": "node scripts/check-lint.mjs",
     "check:lint:type-aware": "node scripts/check-lint.mjs --type-aware",
     "check:architecture": "node scripts/check-architecture.mjs",
-    "check:dependencies": "node scripts/check-dependencies.mjs"
+    "check:dependencies": "node scripts/check-dependencies.mjs",
+    "validation": "node scripts/validation.mjs",
+    "test:validation": "node --test scripts/validation.test.mjs",
+    "precheck:fast": "npm run validation -- gc && npm run test:validation",
+    "pretest": "npm run validation -- gc"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
