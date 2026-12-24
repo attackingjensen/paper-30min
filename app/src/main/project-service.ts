@@ -1,4 +1,5 @@
 import * as fs from "node:fs/promises";
+import { isProjectQuery } from "../shared/contracts.js";
 import { constants } from "node:fs";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -695,16 +696,8 @@ export class ProjectService {
       if (this.draining.has(root)) throw new Error("工程正在关闭，请稍后重新打开。");
       return this.open(root);
     }
-    if (
-      command.type === "saveWorkspace" ||
-      command.type === "savePdfPosition" ||
-      command.type === "saveReaderPosition" ||
-      command.type === "saveMarkdown" ||
-      command.type === "createNote" ||
-      command.type === "move"
-    )
-      return this.write(root, (manifest) => this.executeAtRoot(command, root, manifest));
-    return this.executeAtRoot(command, root, await this.activeManifest(root));
+    if (isProjectQuery(command)) return this.executeAtRoot(command, root, await this.activeManifest(root));
+    return this.write(root, (manifest) => this.executeAtRoot(command, root, manifest));
   }
 
   private async executeAtRoot(command: WorkspaceCommand, root: string, m: Manifest): Promise<unknown> {

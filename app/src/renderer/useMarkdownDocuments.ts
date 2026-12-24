@@ -45,7 +45,7 @@ export function useMarkdownDocuments(
     async (draft: MarkdownDraft) => {
       const baseline = draft.file;
       try {
-        const file = await window.desktop.invoke<MarkdownFile>({
+        const file = await window.desktop.query({
           type: "readMarkdown",
           root: root!,
           path: draft.path,

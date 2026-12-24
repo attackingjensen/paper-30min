@@ -85,7 +85,7 @@ export function PdfReader({
     let disposed = false;
     const baseline = sourceRef.current?.sha256;
     void window.desktop
-      .invoke<PdfSource>({ type: "readPdf", root, path })
+      .query({ type: "readPdf", root, path })
       .then((value) => {
         if (disposed) return;
         const previous = sourceRef.current;

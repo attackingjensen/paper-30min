@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type {
   AgentCommand,
   ChatSession,
-  Command,
+  ProjectCommand,
   Desktop,
   PdfUploadConfirmation,
   PdfUploadConfirmationReply,
@@ -17,7 +17,8 @@ const desktop: Desktop = {
     ipcRenderer.on("agent:changed", changed);
     return () => ipcRenderer.removeListener("agent:changed", changed);
   },
-  invoke: <T,>(command: Command) => ipcRenderer.invoke("project:command", command) as Promise<T>,
+  query: (query) => ipcRenderer.invoke("project:query", query),
+  invoke: <T,>(command: ProjectCommand) => ipcRenderer.invoke("project:command", command) as Promise<T>,
   watchProject: (root, listener) => {
     const changed = (_event: Electron.IpcRendererEvent, changedRoot: string, error?: string) => {
       if (changedRoot === root) listener(error);

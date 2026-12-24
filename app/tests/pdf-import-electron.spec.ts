@@ -1,5 +1,4 @@
 // 真实 Electron 高层回归（SPEC-pdf-import Testing Strategy／s08.8）：
-// 生产 preload、project:command IPC、Node utility process 与真实 undici 传输，
 // 端点经本机解析设置映射到受控百度服务，不访问真实云端。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
@@ -11,7 +10,9 @@ import type {
   PdfImportCommandResult,
   PdfReparseCommandResult,
   PdfSourceSnapshotRecord,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
   PdfUploadConfirmation,
   ProjectRevisionContext,
   ProjectRevisionRecord,
@@ -219,8 +220,12 @@ async function saveParsingSettings() {
   }, endpoint);
 }
 
-function invoke<T>(command: Parameters<Window["desktop"]["invoke"]>[0]): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 let operationSeq = 0;
@@ -297,7 +302,7 @@ async function commitLocalCorrection(
   correctedText: string,
 ): Promise<ProjectRevisionRecord> {
   const document = await readTree(root, base.revisionId);
-  const sourceBase = await invoke<DocumentTree>({
+  const sourceBase = await query<DocumentTree>({
     type: "coreReadDocument",
     root,
     revisionId: base.revisionId,
@@ -348,7 +353,7 @@ async function listProjectFiles(root: string): Promise<string[]> {
 }
 
 async function readTree(root: string, revisionId: string): Promise<DocumentTree> {
-  return invoke<DocumentTree>({ type: "coreReadDocument", root, revisionId, tree: "document" });
+  return query<DocumentTree>({ type: "coreReadDocument", root, revisionId, tree: "document" });
 }
 
 function firstSentence(tree: DocumentTree): string {
@@ -425,7 +430,7 @@ test("pdf-import 首页拒绝上传后重开可看原页，手动确认后正文
   await expect(page.getByText(/工程已创建/)).toBeVisible();
   await expect(confirmDialog()).toHaveCount(0);
   await page.screenshot({ animations: "disabled", path: "test-results/pdf-creation/recovery.png" });
-  expect(await invoke({ type: "corePdfTasks", root })).toEqual([]);
+  expect(await query({ type: "corePdfTasks", root })).toEqual([]);
   await page.getByRole("button", { name: "继续导入", exact: true }).click();
   await expect(confirmDialog()).toBeVisible();
   expect(counts.posts).toBe(0);
@@ -447,7 +452,7 @@ test("pdf-import 首页确认后回执缺少任务号，重开不再上传", asy
   failReceipt = true;
   const root = await createFromHome();
   await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
-  const tasks = () => invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const tasks = () => query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
   await expect.poll(tasks).toMatchObject([{ phase: "unknown" }]);
   await reopenFromHome();
   await expectOriginalPage();
@@ -513,7 +518,7 @@ test("pdf-import 真实 Electron 显式确认上传，全文发布后断网重�
   await stopServer();
   await closeDesktopForCleanup();
   await launch();
-  const reopened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const reopened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(reopened.manifest.paper.currentRevision).toBe(result.revision.revisionId);
   const offlineTree = await readTree(root, result.revision.revisionId);
   expect(offlineTree).toEqual(tree);
@@ -528,10 +533,10 @@ test("pdf-import 确认中按操作身份停止，迟到同意也不上传", asy
   await fs.symlink(root, alias, process.platform === "win32" ? "junction" : "dir");
   const { run, operationId } = startImport(alias, snapshot.sourceSnapshotId);
   await expect(confirmDialog()).toBeVisible();
-  const status = () => invoke({ type: "coreTaskStatus", operationId });
-  expect(await invoke({ type: "coreTasks", root: alias })).toMatchObject([{ operationId, root, phase: "confirming" }]);
+  const status = () => query({ type: "coreTaskStatus", operationId });
+  expect(await query({ type: "coreTasks", root: alias })).toMatchObject([{ operationId, root, phase: "confirming" }]);
   await fs.unlink(alias);
-  expect(await invoke({ type: "coreTasks", root })).toMatchObject([{ operationId, phase: "confirming" }]);
+  expect(await query({ type: "coreTasks", root })).toMatchObject([{ operationId, phase: "confirming" }]);
   expect(await status()).toMatchObject({ operationId, phase: "confirming" });
   await expect(
     invoke({ type: "corePdfImport", root, operationId, sourceSnapshotId: snapshot.sourceSnapshotId }),
@@ -542,7 +547,7 @@ test("pdf-import 确认中按操作身份停止，迟到同意也不上传", asy
   const [late] = await readCapturedConfirmations();
   await replyConfirmation(operationId, late.confirmationId, true);
   expect(await status()).toMatchObject({ phase: "cancelled" });
-  expect(await invoke({ type: "corePdfTasks", root })).toEqual([]);
+  expect(await query({ type: "corePdfTasks", root })).toEqual([]);
   expect(counts.posts).toBe(0);
 });
 
@@ -555,7 +560,7 @@ test("pdf-import 真实 Electron 拒绝上传确认：零 POST、零任务记录
   const result = await run;
   expect(result.outcome).toBe("cancelled");
   expect(counts.posts).toBe(0);
-  const tasks = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const tasks = await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
   expect(tasks).toEqual([]);
 });
 
@@ -569,14 +574,14 @@ test("pdf-import 真实 Electron 受理后停止，重开应用恢复沿用原�
   await page.getByRole("button", { name: "确认上传并解析" }).click();
   await expect
     .poll(async () => {
-      const tasks = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+      const tasks = await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
       return tasks[0]?.jobId ?? "";
     })
     .not.toBe("");
   const stopped = await invoke<{ stopped: boolean }>({
     type: "corePdfStop",
     root,
-    parseBatchId: (await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root }))[0].parseBatchId,
+    parseBatchId: (await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root }))[0].parseBatchId,
   });
   expect(stopped.stopped).toBe(true);
   const first = await run;
@@ -603,7 +608,7 @@ test("pdf-import 真实 Electron 受理后停止，重开应用恢复沿用原�
   expect(resumed.task.jobId).toBe(first.task.jobId);
   const tree = await readTree(root, resumed.revision.revisionId);
   expect(projectSentenceText(tree, firstSentence(tree))).toBe("First page paragraph");
-  expect(await invoke({ type: "coreTaskStatus", operationId })).toBeNull();
+  expect(await query({ type: "coreTaskStatus", operationId })).toBeNull();
 });
 
 test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任务号恢复，绝不重传", async () => {
@@ -633,7 +638,7 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   expect(unknown.outcome).toBe("incomplete");
   if (unknown.outcome !== "incomplete") throw new Error("expected unknown submission");
   expect(unknown.task.phase).toBe("unknown");
-  expect(await invoke({ type: "coreTaskStatus", operationId })).toMatchObject({ phase: "recovery-required" });
+  expect(await query({ type: "coreTaskStatus", operationId })).toMatchObject({ phase: "recovery-required" });
   expect(unknown.diagnostic.code).toBe("baidu-submit-receipt-invalid");
   const postsBefore = counts.posts;
 
@@ -649,7 +654,7 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   if (resumed.outcome !== "candidate") throw new Error("resume did not form candidate");
   expect(counts.posts).toBe(postsBefore);
   expect(resumed.candidate.baseRevision).toBe(published.revision.revisionId);
-  const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const opened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(opened.manifest.paper.currentRevision).toBe(published.revision.revisionId);
   expect(JSON.stringify(resumed)).not.toContain(TOKEN);
 });
@@ -660,7 +665,7 @@ test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢
   const reader = page.locator(".full-reader");
   await expect(reader).toContainText("First page paragraph");
   const current = async () => {
-    const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+    const opened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
     if (!opened.currentRevision) throw new Error("未发布正文");
     return opened.currentRevision;
   };
@@ -728,9 +733,9 @@ test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢
   await expect(offline).toContainText("Second page updated");
   expect(await current()).toEqual(merged);
   const revisionId = merged.revisionId;
-  const context = await invoke<ProjectRevisionContext>({ type: "coreReadRevisionContext", root, revisionId });
+  const context = await query<ProjectRevisionContext>({ type: "coreReadRevisionContext", root, revisionId });
   expect(context.changeset).toEqual(result.candidate.changeset);
-  const records = await invoke<VerificationRecord[]>({ type: "corePdfReadVerification", root, revisionId });
+  const records = await query<VerificationRecord[]>({ type: "corePdfReadVerification", root, revisionId });
   expect(records).toMatchObject([{ verificationId: record.verificationId, verifiedRevisionId: initial.revisionId }]);
   expect(records[0].coverage.find((entry) => entry.nodeId === sentenceId)?.validity).toBe("modified-unreviewed");
   expect(counts.posts).toBe(2);
@@ -772,7 +777,7 @@ test("pdf-import 真实 Electron 同 PDF 重解析形成候选，发布保留本
   expect(candidate.outcome).toBe("candidate");
   if (candidate.outcome !== "candidate") throw new Error("reparse did not form candidate");
   // 候选不推进 current；本地修正与候选改动不在同一句，无冲突。
-  const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const opened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(opened.manifest.paper.currentRevision).toBe(corrected.revisionId);
   expect(candidate.candidate.baseRevision).toBe(corrected.revisionId);
   expect(candidate.candidate.conflicts).toEqual([]);
@@ -839,7 +844,7 @@ test("pdf-import 真实 Electron 本地修正与候选冲突：未选择拒绝�
       baseRevision: corrected.revisionId,
     }),
   ).rejects.toThrow(/冲突/);
-  expect((await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root })).manifest.paper.currentRevision).toBe(
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).manifest.paper.currentRevision).toBe(
     corrected.revisionId,
   );
 
@@ -893,7 +898,7 @@ test("pdf-import 真实 Electron 发布前基线变化：候选发布拒绝，cu
       baseRevision: published.revision.revisionId,
     }),
   ).rejects.toThrow(/baseRevision/);
-  const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const opened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(opened.manifest.paper.currentRevision).toBe(advanced.revisionId);
 });
 
@@ -931,7 +936,7 @@ test("pdf-import 真实 Electron 确认应答 fail-closed：truthy 非布尔按�
   await replyConfirmation(third.operationId, explicit.confirmationId, true);
   expect((await third.run).outcome).toBe("published");
   expect(counts.posts).toBe(1);
-  const tasks = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const tasks = await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
   expect(tasks).toHaveLength(1);
 });
 
@@ -1024,7 +1029,7 @@ test("pdf-import 真实 Electron 两工程并发确认排队不覆盖，各自 s
   await page.getByRole("button", { name: "取消", exact: true }).click();
   expect((await importB.run).outcome).toBe("cancelled");
   expect(counts.posts).toBe(1);
-  expect(await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root: rootB })).toEqual([]);
+  expect(await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root: rootB })).toEqual([]);
 });
 
 test("pdf-import 真实 Electron 确认期间重载 renderer：操作被拒绝不挂起，零 POST", async () => {
@@ -1037,7 +1042,7 @@ test("pdf-import 真实 Electron 确认期间重载 renderer：操作被拒绝�
   const result = await run;
   expect(result.outcome).toBe("cancelled");
   expect(counts.posts).toBe(0);
-  expect(await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root })).toEqual([]);
+  expect(await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root })).toEqual([]);
   // 重载后新导入不受影响。
   const retry = startImport(root, snapshot.sourceSnapshotId);
   await expect(confirmDialog()).toBeVisible();
@@ -1062,9 +1067,9 @@ test("pdf-import 真实 Electron 等待确认时退出：shutdown 拒绝确认�
   expect(counts.posts).toBe(0);
 
   await launch();
-  const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const opened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(opened.manifest.paper.currentRevision).toBeNull();
-  expect(await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root })).toEqual([]);
+  expect(await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root })).toEqual([]);
 });
 
 test("pdf-import 真实 Electron 查询中退出：任务保留 querying 可恢复，退出零新增 POST", async () => {
@@ -1076,7 +1081,7 @@ test("pdf-import 真实 Electron 查询中退出：任务保留 querying 可恢�
   await page.getByRole("button", { name: "确认上传并解析" }).click();
   await expect
     .poll(async () => {
-      const tasks = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+      const tasks = await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
       return tasks[0]?.phase ?? "";
     })
     .toBe("querying");
@@ -1099,7 +1104,7 @@ test("pdf-import 真实 Electron 查询中退出：任务保留 querying 可恢�
   for (const release of heldQueries.splice(0)) release();
   await launch();
   await saveParsingSettings();
-  const tasks = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const tasks = await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
   expect(tasks).toHaveLength(1);
   const resumed = await invoke<PdfImportCommandResult>({
     type: "corePdfResume",
@@ -1137,7 +1142,7 @@ test("pdf-import 真实 Electron 下载中退出：任务保留可恢复，退�
   for (const release of heldDownloads.splice(0)) release();
   await launch();
   await saveParsingSettings();
-  const tasks = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const tasks = await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
   expect(tasks).toHaveLength(1);
   const resumed = await invoke<PdfImportCommandResult>({
     type: "corePdfResume",
@@ -1190,7 +1195,7 @@ test("pdf-import 真实 Electron 缺失图片仍发布并携带 warning；缺页
   expect(incomplete.outcome).toBe("incomplete");
   if (incomplete.outcome !== "incomplete") throw new Error("page mismatch did not fail");
   expect(incomplete.diagnostic.code).toBe("parse-page-count-mismatch");
-  const opened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const opened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(opened.manifest.paper.currentRevision).toBe(published.revision.revisionId);
 });
 
@@ -1220,7 +1225,7 @@ test("pdf-import 真实 Electron 用户核验：未确认拒绝，显式确认�
     }),
   ).rejects.toThrow(/确认/);
   expect(
-    await invoke({
+    await query({
       type: "corePdfReadVerification",
       root,
       revisionId: published.revision.revisionId,
@@ -1236,7 +1241,7 @@ test("pdf-import 真实 Electron 用户核验：未确认拒绝，显式确认�
   });
   expect(record.coverage.length).toBeGreaterThan(0);
   expect(record.coverage.every((entry) => entry.validity === "verified")).toBe(true);
-  const records = await invoke<VerificationRecord[]>({
+  const records = await query<VerificationRecord[]>({
     type: "corePdfReadVerification",
     root,
     revisionId: published.revision.revisionId,
@@ -1249,7 +1254,7 @@ test("pdf-import R3 close 等待确认时关闭工程，迟到同意不上传，
   await captureConfirmations();
   const root = await createFromHome();
   const [{ operationId, confirmationId }] = await readCapturedConfirmations();
-  const status = () => invoke<{ phase: string }>({ type: "coreTaskStatus", operationId });
+  const status = () => query<{ phase: string }>({ type: "coreTaskStatus", operationId });
   expect(await status()).toMatchObject({ phase: "confirming" });
   const claim = () => withProjectWriteLock(root, async () => true, "operation");
   await expect(claim()).rejects.toThrow(/占用/);
@@ -1265,7 +1270,7 @@ test("pdf-import R3 close 等待确认时关闭工程，迟到同意不上传，
   const reopened = await invoke({ type: "open", root });
   expect(reopened).toMatchObject({ session: { state: "recovery" }, pdfSourceSnapshotId: expect.any(String) });
   await replyConfirmation(operationId, confirmationId, true);
-  const parsed = await invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const parsed = await query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
   console.log(
     "R3_CLOSE",
     JSON.stringify({ scenario: "pdf", elapsedMs, pending, reopenPosts: counts.posts - postsAtClose, phase }),

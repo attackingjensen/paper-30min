@@ -14,8 +14,9 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import type {
-  CoreCommand,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
 } from "../src/shared/contracts";
@@ -81,8 +82,12 @@ test.afterEach(async () => {
   }
 });
 
-function invoke<T>(command: CoreCommand): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 /** 简单两单元工程：第一段含行内公式 atom，第二段纯文本。 */
@@ -202,17 +207,17 @@ test("reader 默认只读：显式修正入口编辑单元，预览 changeset �
   await expect(preview).toBeVisible();
   await expect(preview).toContainText("内容变化");
   // 预览不推进 current：仍等于初始 revision。
-  const before = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  const before = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(before.currentRevision?.revisionId).toBe(revision.revisionId);
   await host.getByRole("button", { name: "确认发布新 revision" }).click();
   await expect(host).toHaveCount(0);
   await expect(reader.locator(`[data-unit-id="${ids.unitA}"]`)).toContainText("in this corrected study.");
-  const after = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  const after = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(after.currentRevision?.revisionId).not.toBe(before.currentRevision?.revisionId);
   // atom 保留：KaTeX 仍渲染，ID 不变。
   await expect(reader.locator(`[data-atom-id="${ids.atom}"] .katex`)).toBeVisible();
   // source-base 不含本地修正。
-  const sourceBase = await invoke<DocumentTree>({
+  const sourceBase = await query<DocumentTree>({
     type: "coreReadDocument",
     root: created.root,
     revisionId: after.currentRevision!.revisionId,
@@ -233,13 +238,13 @@ test("reader 修正文本丢失 atom 占位被拒绝；草稿保留，取消不�
   await host.getByRole("button", { name: "预览 changeset" }).click();
   await expect(host.locator(".correction-error")).toContainText("占位");
   // current 未变。
-  const current = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(current.currentRevision?.revisionId).toBe(revision.revisionId);
   // 取消修正：草稿清空，正文仍是原文。
   await host.getByRole("button", { name: "取消修正" }).click();
   await expect(host).toHaveCount(0);
   await expect(unit).toContainText("in this study.");
-  const afterCancel = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  const afterCancel = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(afterCancel.currentRevision?.revisionId).toBe(revision.revisionId);
 });
 
@@ -273,8 +278,8 @@ test("reader atom 单独修正入口：同类型内容修正保留 ID，类型�
   // atom ID 保留，来源表示已更新。
   const atom = reader.locator(`.reader-atom[data-atom-id="${ids.atom}"]`);
   await expect(atom).toBeVisible();
-  const current = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
-  const document = await invoke<DocumentTree>({
+  const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  const document = await query<DocumentTree>({
     type: "coreReadDocument",
     root: created.root,
     revisionId: current.currentRevision!.revisionId,
@@ -333,7 +338,7 @@ test("reader 基线被外部推进后修正发布被拒绝，草稿保留且正�
   await refreshWithFocus(reader);
   await expect(host.locator(".correction-error").filter({ hasText: "基线已变化" })).toBeVisible();
   await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeDisabled();
-  const current = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(current.currentRevision?.revisionId).toBe(advanced.revisionId);
   await expect(reader.locator(`[data-unit-id="${ids.unitA}"]`)).toContainText("in this study.");
 });
@@ -356,8 +361,8 @@ test("reader 删除单元经预览发布：旧锚点退役，正文其余单元�
   await expect(host).toHaveCount(0);
   await expect(reader.locator(`[data-unit-id="${ids.unitB}"]`)).toHaveCount(0);
   await expect(reader.locator(`[data-unit-id="${ids.unitA}"]`)).toContainText("Energy equals");
-  const current = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
-  const context = await invoke<{ tombstones: Array<{ nodeId: string }> }>({
+  const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  const context = await query<{ tombstones: Array<{ nodeId: string }> }>({
     type: "coreReadRevisionContext",
     root: created.root,
     revisionId: current.currentRevision!.revisionId,
@@ -469,7 +474,7 @@ async function returnToDraft(action: "仅切换" | "编辑" | "取消") {
   }
   await edit(ids.unitA);
   await expect(input).toBeVisible();
-  const current = await invoke<ProjectCoreSnapshot>({
+  const current = await query<ProjectCoreSnapshot>({
     type: "coreOpen",
     root: created.root,
   });

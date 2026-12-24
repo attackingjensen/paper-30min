@@ -7,7 +7,6 @@ import type {
   ArxivPdfFallbackCommandResult,
   ArxivPdfFallbackImportCommandResult,
   PdfImportCommandResult,
-  ProjectCoreSnapshot,
 } from "../shared/contracts";
 import { Button } from "./ui/Button";
 import { Dialog as Modal } from "./ui/Dialog";
@@ -155,7 +154,7 @@ export function ArxivProjectDialog({
       setDiagnostic(result.diagnostic);
       if (result.root) {
         try {
-          const core = await desktop.invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: result.root });
+          const core = await desktop.query({ type: "coreOpen", root: result.root });
           setReference(core.importRecord?.arxiv?.reference ?? null);
           await onRecovery(result.root);
         } catch (cause) {

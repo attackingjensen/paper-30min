@@ -29,7 +29,7 @@ test("首页用 PDF 新建后重开，新阅读核可读正文或恢复导入", 
   expect(disk.paper.id).toBe(created.paper.id);
   expect.soft(disk.formatVersion, "重开后的工程清单").toBe(2);
   const opened = (await page.evaluate(
-    (root) => window.desktop.invoke({ type: "coreOpen", root }),
+    (root) => window.desktop.query({ type: "coreOpen", root }),
     root,
   )) as ProjectCoreSnapshot;
   expect(opened.manifest.paper).toEqual(disk.paper);

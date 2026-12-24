@@ -1,22 +1,21 @@
 import { ProjectService } from "./project-service.js";
-import { dispatchCoreCommand, isCoreCommand } from "./core-commands.js";
+import { dispatchCoreCommand, runCoreRequest } from "./core-commands.js";
 import { AgentService } from "./agent-service.js";
 import type { ModelConfig } from "./agent-settings.js";
 import type {
   AgentCommand,
   Command,
-  CoreCommand,
   PdfImportMachineConfig,
   TaskCommand,
   PdfUploadConfirmationReply,
 } from "../shared/contracts.js";
-import { defaultAgentSettings } from "../shared/contracts.js";
+import { defaultAgentSettings, isCoreCommand } from "../shared/contracts.js";
 import type { BaiduUploadConfirmationRequest } from "../shared/parsing.js";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, type Dispatcher } from "undici";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { ProductSkills } from "./product-skills.js";
-import { tasks, isTask, type TaskContext } from "./task-registry.js";
+import { tasks, type TaskContext } from "./task-registry.js";
 
 const port = process.parentPort!;
 type Settings = { model: ModelConfig } | { pdf: PdfImportMachineConfig } | { error: string };
@@ -146,13 +145,6 @@ const agent = new AgentService(
   new ProductSkills(path.join(path.dirname(process.argv[2]), "product-skills")),
 );
 
-function runCore<T extends CoreCommand>(command: T, operation: (admitted: T) => Promise<unknown>) {
-  return service.runCore(command, async (admitted) => {
-    if (shuttingDown) throw new Error("工程服务正在关闭。");
-    return operation(admitted);
-  });
-}
-
 port.on(
   "message",
   async ({
@@ -214,18 +206,14 @@ port.on(
       } else if (command?.type === "move") {
         value = await agent.withFileMove(command.root, () => service.dispatch(command));
       } else if (command && isCoreCommand(command)) {
-        if (isTask(command))
-          value = await tasks.run(command, (task) => runCore(command, (inner) => executeTask(data.id, inner, task)));
-        else if (
-          command.type === "coreTasks" ||
-          command.type === "coreTranslationStop" ||
-          command.type === "coreTaskStatus" ||
-          command.type === "coreTaskCancel" ||
-          command.type === "coreArxivCancel"
-        )
-          value = await dispatchCoreCommand(command);
-        else value = await runCore(command, (inner) => dispatchCoreCommand(inner));
-      } else value = await service.dispatch(command!);
+        value = await runCoreRequest(
+          service,
+          command,
+          (inner, task) => executeTask(data.id, inner, task),
+          () => shuttingDown,
+        );
+      } else if (command) value = await service.dispatch(command);
+      else throw new Error("缺少工程操作。");
       port.postMessage({
         id: data.id,
         value,

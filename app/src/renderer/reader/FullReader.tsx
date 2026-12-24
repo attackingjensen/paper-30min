@@ -43,11 +43,7 @@ import {
   readerProjectionUnits,
   type TranslationUnitView,
 } from "../../shared/reader/translation-view";
-import type {
-  TranslationReadCommandResult,
-  TranslationRetranslateScope,
-  TranslationStartCommandResult,
-} from "../../shared/contracts";
+import type { TranslationRetranslateScope, TranslationStartCommandResult } from "../../shared/contracts";
 
 const desktop = window.desktop;
 /** raw block 白名单（与 document-core rawHtmlTags 一致）：渲染层独立消毒，
@@ -494,7 +490,7 @@ export function FullReader({
     (async () => {
       let core: ProjectCoreSnapshot;
       try {
-        core = await desktop.invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+        core = await desktop.query({ type: "coreOpen", root });
       } catch (error) {
         // current 损坏／引用不完整：阅读器自身呈现恢复状态，
         // 不让打开链路整体失败退回启动页。
@@ -509,26 +505,26 @@ export function FullReader({
         return;
       }
       const revision = core.currentRevision;
-      const [treeValue, snapshot, context, verification] = await Promise.all([
-        desktop.invoke<unknown>({
+      const [tree, snapshot, context, verification] = await Promise.all([
+        desktop.query({
           type: "coreReadDocument",
           root,
           revisionId: revision.revisionId,
           tree: "document",
         }),
-        desktop.invoke<Record<string, unknown>>({
+        desktop.query({
           type: "coreReadSource",
           root,
           sourceSnapshotId: revision.sourceSnapshotId,
         }),
-        desktop.invoke<ProjectRevisionContext>({
+        desktop.query({
           type: "coreReadRevisionContext",
           root,
           revisionId: revision.revisionId,
         }),
         // 核验记录缺失不影响阅读；读取失败如实标记，不冒充“无核验记录”。
         desktop
-          .invoke<VerificationRecord[]>({
+          .query({
             type: "corePdfReadVerification",
             root,
             revisionId: revision.revisionId,
@@ -544,7 +540,6 @@ export function FullReader({
       if (disposed || request !== requestRef.current) return;
       // 结构校验由主进程读取路径承担；渲染层对受损 current 仍按投影防御
       // （危险链接降级、raw 白名单消毒），不以拒绝渲染代替安全降级。
-      const tree = treeValue as DocumentTree;
       const projection = buildReaderProjection(tree);
       setState({
         revisionId: revision.revisionId,
@@ -579,7 +574,7 @@ export function FullReader({
     const stop = desktop.watchTranslation(root, (changedLanguage) => {
       if (changedLanguage !== language || disposed) return;
       void desktop
-        .invoke<TranslationReadCommandResult>({ type: "coreTranslationRead", root, revisionId, language })
+        .query({ type: "coreTranslationRead", root, revisionId, language })
         .then((projection) => {
           if (!disposed && stateRef.current?.revisionId === revisionId && languageRef.current === language) {
             setTranslation(projection);
@@ -607,7 +602,7 @@ export function FullReader({
     const target = language;
     let disposed = false;
     void desktop
-      .invoke<TranslationReadCommandResult>({ type: "coreTranslationRead", root, revisionId, language: target })
+      .query({ type: "coreTranslationRead", root, revisionId, language: target })
       .then((projection) => {
         if (!disposed && stateRef.current?.revisionId === revisionId && languageRef.current === target)
           setTranslation(projection);
@@ -1027,7 +1022,7 @@ export function FullReader({
     let cancelled = false;
     setAnnotations([]);
     desktop
-      .invoke<{ sidecar: AnnotationSidecar }>({ type: "coreAnnotationRead", root, revisionId: state.revisionId })
+      .query({ type: "coreAnnotationRead", root, revisionId: state.revisionId })
       .then(({ sidecar }) => {
         if (!cancelled) setAnnotations(sidecar.records);
       })
@@ -1224,7 +1219,7 @@ export function FullReader({
     setTranslationStatus("正在读取译文…");
     const stale = () => epochAtStart !== translationEpoch.current || stateRef.current !== current;
     try {
-      const existing = await desktop.invoke<TranslationReadCommandResult>({
+      const existing = await desktop.query({
         type: "coreTranslationRead",
         root,
         revisionId: current.revisionId,
@@ -1475,7 +1470,7 @@ export function FullReader({
     try {
       await desktop.invoke({ type: "coreTranslationStop", root, language: target });
       if (languageRef.current !== target) return;
-      const projection = await desktop.invoke<TranslationReadCommandResult>({
+      const projection = await desktop.query({
         type: "coreTranslationRead",
         root,
         revisionId: stateRef.current!.revisionId,

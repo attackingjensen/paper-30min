@@ -1,5 +1,5 @@
 import { publishRevision } from "./revision-publication.js";
-import type { CoreCommand } from "../shared/contracts.js";
+import type { ProjectService } from "./project-service.js";
 import {
   canonicalRoot,
   createProject,
@@ -30,13 +30,17 @@ import {
   resumePdfReparse,
 } from "./parsing/pdf-import.js";
 import type { DocumentMergeCandidate } from "./document/merge.js";
-import type {
-  ArxivPdfFallbackImportCommandResult,
-  ArxivUpdateCandidateCommandResult,
-  ArxivUpdateCheckCommandResult,
-  ArxivUpdatePublishCommandResult,
-  PdfImportCommandResult,
-  PdfReparseCommandResult,
+import {
+  isProjectQuery,
+  type CoreCommand,
+  type ProjectQuery,
+  type TaskCommand,
+  type ArxivPdfFallbackImportCommandResult,
+  type ArxivUpdateCandidateCommandResult,
+  type ArxivUpdateCheckCommandResult,
+  type ArxivUpdatePublishCommandResult,
+  type PdfImportCommandResult,
+  type PdfReparseCommandResult,
 } from "../shared/contracts.js";
 import type { BaiduUploadConfirmationRequest } from "../shared/parsing.js";
 import { readDiagnosticArray, type ImportDiagnostic } from "../shared/arxiv.js";
@@ -85,63 +89,82 @@ function arxivTransportFor(baseUrl: string | undefined, signal: AbortSignal): Ar
     arxivFetch(url, { ...options, signal, ...(allowFixtureLoopback ? { allowFixtureLoopback: true } : {}) });
 }
 
-const coreCommandTypes: Record<CoreCommand["type"], true> = {
-  coreTasks: true,
-  coreTaskStatus: true,
-  coreTaskCancel: true,
-  coreAnnotationRead: true,
-  coreAnnotationMutate: true,
-  coreCreate: true,
-  coreOpen: true,
-  corePublishSource: true,
-  coreCommit: true,
-  coreReadSource: true,
-  coreReadRevision: true,
-  coreReadRevisionContext: true,
-  coreReadDocument: true,
-  coreCorrectionPreview: true,
-  coreCorrectionPublish: true,
-  coreMergePublish: true,
-  coreArxivImport: true,
-  coreArxivResume: true,
-  coreArxivPdfFallback: true,
-  coreArxivPdfFallbackImport: true,
-  coreArxivCancel: true,
-  coreArxivCheckUpdate: true,
-  coreArxivUpdateCandidate: true,
-  coreArxivRefetch: true,
-  coreArxivReconvert: true,
-  coreArxivPublishCandidate: true,
-  coreCandidateLoad: true,
-  coreCandidateResolve: true,
-  corePdfSnapshot: true,
-  corePdfTasks: true,
-  corePdfStop: true,
-  corePdfReconvert: true,
-  corePdfPublishCandidate: true,
-  corePdfImport: true,
-  corePdfResume: true,
-  corePdfReparse: true,
-  corePdfResumeReparse: true,
-  corePdfVerify: true,
-  corePdfReadVerification: true,
-  coreTranslationRead: true,
-  coreTranslationStart: true,
-  coreTranslationFillGaps: true,
-  coreTranslationUpdateStale: true,
-  coreTranslationRetranslate: true,
-  coreTranslationStop: true,
-};
-
-export function isCoreCommand(command: { type: string }): command is CoreCommand {
-  return command.type in coreCommandTypes;
-}
-
 /** PDF 云端命令的进程内上下文：配置与确认由主进程／worker 注入，renderer 不持有。 */
 export interface PdfCommandContext {
   config: BaiduPdfParseConfig;
   confirmUpload: (request: BaiduUploadConfirmationRequest) => boolean | Promise<boolean>;
   signal: AbortSignal;
+}
+
+export function runCoreRequest(
+  service: ProjectService,
+  command: CoreCommand,
+  executeTask: (command: TaskCommand, task: TaskContext) => Promise<unknown>,
+  isClosing: () => boolean,
+) {
+  function run<T extends CoreCommand>(request: T, operation: (admitted: T) => Promise<unknown>) {
+    return service.runCore(request, async (admitted) => {
+      if (isClosing()) throw new Error("工程服务正在关闭。");
+      return operation(admitted);
+    });
+  }
+  if (isTask(command)) return tasks.run(command, (task) => run(command, (inner) => executeTask(inner, task)));
+  switch (command.type) {
+    case "coreTasks":
+    case "coreTaskStatus":
+    case "coreTaskCancel":
+    case "coreTranslationStop":
+    case "coreArxivCancel":
+      return dispatchCoreCommand(command);
+    default:
+      return run(command, dispatchCoreCommand);
+  }
+}
+
+async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
+  switch (command.type) {
+    case "coreTasks":
+      return tasks.list(await canonicalRoot(command.root));
+    case "coreTaskStatus":
+      return tasks.status(command.operationId);
+    case "coreAnnotationRead":
+      return readAnnotationStore(command.root, command.revisionId);
+    case "coreTranslationRead": {
+      const projection = await readTranslationProjection(command.root, command.revisionId, command.language);
+      return {
+        ...projection,
+        running: await hasActiveTranslationTask(command.root, command.revisionId, command.language),
+      };
+    }
+    case "coreOpen":
+      return openProject(command.root);
+    case "coreReadSource":
+      return readSourceSnapshot(command.root, command.sourceSnapshotId);
+    case "coreReadRevision":
+      return readRevision(command.root, command.revisionId);
+    case "coreReadRevisionContext":
+      return readRevisionContext(command.root, command.revisionId);
+    case "coreReadDocument":
+      return readRevisionDocument(command.root, command.revisionId, command.tree);
+    case "coreCorrectionPreview":
+      return previewDocumentCorrections({
+        root: command.root,
+        baseRevision: command.baseRevision,
+        corrections: command.corrections,
+        ...(command.revisionId === undefined ? {} : { revisionId: command.revisionId }),
+      });
+    case "coreCandidateLoad":
+      return candidateSummary(
+        await loadUpdateCandidate({
+          root: command.root,
+          revisionId: command.revisionId,
+        }),
+      );
+    case "corePdfTasks":
+      return listBaiduPdfParseTasks(command.root);
+    case "corePdfReadVerification":
+      return readVerificationRecords(command.root, command.revisionId);
+  }
 }
 
 export async function dispatchCoreCommand(
@@ -150,26 +173,14 @@ export async function dispatchCoreCommand(
   translation?: { config: ModelConfig; onCommitted?: () => void },
   task?: TaskContext,
 ): Promise<unknown> {
+  if (isProjectQuery(command)) return queryCore(command);
   if (!task && isTask(command))
     return tasks.run(command, (context) => dispatchCoreCommand(command, pdf, translation, context));
   switch (command.type) {
-    case "coreTasks":
-      return tasks.list(await canonicalRoot(command.root));
-    case "coreTaskStatus":
-      return tasks.status(command.operationId);
     case "coreTaskCancel":
       return tasks.cancel(command.operationId);
-    case "coreAnnotationRead":
-      return readAnnotationStore(command.root, command.revisionId);
     case "coreAnnotationMutate":
       return mutateAnnotation(command.root, command.revisionId, command.mutation);
-    case "coreTranslationRead": {
-      const projection = await readTranslationProjection(command.root, command.revisionId, command.language);
-      return {
-        ...projection,
-        running: await hasActiveTranslationTask(command.root, command.revisionId, command.language),
-      };
-    }
     case "coreTranslationStart":
     case "coreTranslationFillGaps":
     case "coreTranslationUpdateStale":
@@ -212,8 +223,6 @@ export async function dispatchCoreCommand(
       return stopTranslationTasks(command.root, command.language);
     case "coreCreate":
       return createProject({ parent: command.parent, name: command.name });
-    case "coreOpen":
-      return openProject(command.root);
     case "corePublishSource":
       return publishSourceSnapshot({
         root: command.root,
@@ -222,21 +231,6 @@ export async function dispatchCoreCommand(
       });
     case "coreCommit":
       return publishRevision(command);
-    case "coreReadSource":
-      return readSourceSnapshot(command.root, command.sourceSnapshotId);
-    case "coreReadRevision":
-      return readRevision(command.root, command.revisionId);
-    case "coreReadRevisionContext":
-      return readRevisionContext(command.root, command.revisionId);
-    case "coreReadDocument":
-      return readRevisionDocument(command.root, command.revisionId, command.tree);
-    case "coreCorrectionPreview":
-      return previewDocumentCorrections({
-        root: command.root,
-        baseRevision: command.baseRevision,
-        corrections: command.corrections,
-        ...(command.revisionId === undefined ? {} : { revisionId: command.revisionId }),
-      });
     case "coreCorrectionPublish":
       return publishDocumentCorrections({
         root: command.root,
@@ -244,13 +238,6 @@ export async function dispatchCoreCommand(
         revisionId: command.revisionId,
         corrections: command.corrections,
       });
-    case "coreCandidateLoad":
-      return candidateSummary(
-        await loadUpdateCandidate({
-          root: command.root,
-          revisionId: command.revisionId,
-        }),
-      );
     case "coreCandidateResolve":
       return candidateSummary(
         await resolveStoredCandidateConflict({
@@ -264,8 +251,6 @@ export async function dispatchCoreCommand(
       return mergePublish(command);
     case "corePdfSnapshot":
       return snapshotLocalPdf({ root: command.root, source: command.source });
-    case "corePdfTasks":
-      return listBaiduPdfParseTasks(command.root);
     case "corePdfStop":
       return { stopped: stopBaiduPdfParse(command.root, command.parseBatchId) };
     case "corePdfReconvert":
@@ -285,8 +270,6 @@ export async function dispatchCoreCommand(
         anchor: command.anchor,
         actor: command.actor,
       });
-    case "corePdfReadVerification":
-      return readVerificationRecords(command.root, command.revisionId);
     case "coreArxivPdfFallbackImport":
     case "corePdfImport":
     case "corePdfResume":

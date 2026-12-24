@@ -149,7 +149,7 @@ export interface TaskStatus {
 }
 export type TaskCommand = Exclude<
   Extract<CoreCommand, { operationId?: string }>,
-  { type: "coreArxivCancel" | "coreTaskStatus" | "coreTaskCancel" }
+  ProjectQuery | { type: "coreArxivCancel" | "coreTaskCancel" }
 >;
 
 export type CoreCommand =
@@ -638,11 +638,121 @@ export type Command =
   | { type: "resolveFile"; root: string; path: string }
   | CoreCommand;
 
+const coreOperations = {
+  coreTasks: "query",
+  coreTaskStatus: "query",
+  coreTaskCancel: "command",
+  coreAnnotationRead: "query",
+  coreAnnotationMutate: "command",
+  coreCreate: "command",
+  coreOpen: "query",
+  corePublishSource: "command",
+  coreCommit: "command",
+  coreReadSource: "query",
+  coreReadRevision: "query",
+  coreReadRevisionContext: "query",
+  coreReadDocument: "query",
+  coreCorrectionPreview: "query",
+  coreCorrectionPublish: "command",
+  coreMergePublish: "command",
+  coreArxivImport: "command",
+  coreArxivResume: "command",
+  coreArxivPdfFallback: "command",
+  coreArxivPdfFallbackImport: "command",
+  coreArxivCancel: "command",
+  coreArxivCheckUpdate: "command",
+  coreArxivUpdateCandidate: "command",
+  coreArxivRefetch: "command",
+  coreArxivReconvert: "command",
+  coreArxivPublishCandidate: "command",
+  coreCandidateLoad: "query",
+  coreCandidateResolve: "command",
+  corePdfSnapshot: "command",
+  corePdfTasks: "query",
+  corePdfStop: "command",
+  corePdfReconvert: "command",
+  corePdfPublishCandidate: "command",
+  corePdfImport: "command",
+  corePdfResume: "command",
+  corePdfReparse: "command",
+  corePdfResumeReparse: "command",
+  corePdfVerify: "command",
+  corePdfReadVerification: "query",
+  coreTranslationRead: "query",
+  coreTranslationStart: "command",
+  coreTranslationFillGaps: "command",
+  coreTranslationUpdateStale: "command",
+  coreTranslationRetranslate: "command",
+  coreTranslationStop: "command",
+} as const satisfies Record<CoreCommand["type"], "query" | "command">;
+
+export function isCoreCommand(command: { type: string }): command is CoreCommand {
+  return Object.hasOwn(coreOperations, command.type);
+}
+
+const projectOperations = {
+  preferences: "query",
+  setDefault: "command",
+  create: "command",
+  cancelCreate: "command",
+  open: "command",
+  closeProject: "command",
+  refresh: "query",
+  move: "command",
+  read: "query",
+  readMarkdown: "query",
+  saveMarkdown: "command",
+  createNote: "command",
+  readAsset: "query",
+  saveReaderPosition: "command",
+  readPdf: "query",
+  saveWorkspace: "command",
+  savePdfPosition: "command",
+  resolveFile: "query",
+  ...coreOperations,
+} as const satisfies {
+  [K in Command["type"]]: K extends keyof QueryResults ? "query" : "command";
+};
+
+interface QueryResults {
+  preferences: Preferences;
+  refresh: Project;
+  read: string | null;
+  readMarkdown: MarkdownFile;
+  readAsset: ProjectAsset;
+  readPdf: PdfSource;
+  resolveFile: string;
+  coreTasks: TaskStatus[];
+  coreTaskStatus: TaskStatus | null;
+  coreAnnotationRead: { sidecar: import("./annotations/records.js").AnnotationSidecar; hash: string | null };
+  coreOpen: ProjectCoreSnapshot;
+  coreReadSource: SourceSnapshotRecord;
+  coreReadRevision: ProjectRevisionRecord;
+  coreReadRevisionContext: ProjectRevisionContext;
+  coreReadDocument: DocumentTree;
+  coreCorrectionPreview: import("./document/correction.js").CorrectionPreview;
+  coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string };
+  corePdfTasks: PdfParseTaskRecord[];
+  corePdfReadVerification: import("./verification.js").VerificationRecord[];
+  coreTranslationRead: TranslationReadCommandResult;
+}
+
+export type ProjectQuery = Extract<Command, { type: keyof QueryResults }>;
+export type ProjectCommand = Exclude<Command, ProjectQuery>;
+
+export function isProjectQuery(request: Command): request is ProjectQuery {
+  if (typeof request?.type !== "string" || !Object.hasOwn(projectOperations, request.type))
+    throw new Error("不支持的工程操作。");
+  return projectOperations[request.type] === "query";
+}
+
 export interface Desktop {
   parsing<T>(command: ParsingCommand): Promise<T>;
   agent<T>(command: AgentCommand): Promise<T>;
   watchAgent(listener: (state: ChatSession) => void): () => void;
-  invoke<T>(command: Command): Promise<T>;
+  query<Q extends ProjectQuery>(request: Q): Promise<QueryResults[Q["type"]]>;
+  invoke(command: Extract<ProjectCommand, { type: "coreMergePublish" | "coreCommit" }>): Promise<ProjectRevisionRecord>;
+  invoke<T>(command: ProjectCommand): Promise<T>;
   choose(kind: "pdf" | "folder"): Promise<string | null>;
   watchProject(root: string, listener: (error?: string) => void): () => void;
   /** 译文 index 原子推进通知（只携带身份，不携带内容）；renderer 据此重读投影。 */

@@ -265,7 +265,7 @@ export function CorrectionHost({
     setBusy(true);
     setError("");
     try {
-      const result = await desktop.invoke<CorrectionPreview>({
+      const result = await desktop.query({
         type: "coreCorrectionPreview",
         root,
         baseRevision,

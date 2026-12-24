@@ -1,5 +1,4 @@
 // 真实 Electron 翻译回归（SPEC-translation Testing Strategy，paper-30min-crd.2/crd.3）：
-// 生产 preload、project:command IPC、Node utility process 与真实临时 v2 工程；
 // 受控回环模型服务驱动按需启动、渐进阅读、语言切换不 reload、离线重开、
 // 正文修正后的局部 stale 对照与显式更新。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -10,12 +9,11 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type {
   AgentSettings,
-  Command,
-  CoreCommand,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
-  TaskStatus,
   TranslationReadCommandResult,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
@@ -73,8 +71,12 @@ test.afterEach(async () => {
   }
 });
 
-function invoke<T>(command: CoreCommand): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 /** 两个英文单元的真实树：摘要＋正文段落，各一句。long：摘要多句使正文可滚出首屏。 */
@@ -328,7 +330,7 @@ async function waitTranslationIdle(root: string, revisionId: string) {
         page.evaluate(
           ({ r, rev }) =>
             window.desktop
-              .invoke<{ running?: boolean }>({ type: "coreTranslationRead", root: r, revisionId: rev, language: "zh" })
+              .query({ type: "coreTranslationRead", root: r, revisionId: rev, language: "zh" })
               .then((p) => p.running === true),
           { r: root, rev: revisionId },
         ),
@@ -734,7 +736,7 @@ test("translation stale 对照区展开态跨阅读器重载保留", async () =>
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await waitTranslationIdle(
       created.root,
-      (await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
+      (await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
     );
 
     // 修正 abstract 发布新 current：仅 abstract 句 stale。
@@ -787,7 +789,7 @@ test("translation 纯 stale 无 gap：切回语言不空转重发，零新增模
     );
     await waitTranslationIdle(
       created.root,
-      (await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
+      (await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
     );
 
     // 修正 abstract 发布新 current：仅 abstract 句 stale，无 gap。
@@ -908,7 +910,7 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
     const sample = await page.evaluate(
       async ({ root, operationId, revisionId }) => {
         await window.desktop.invoke({ type: "open", root });
-        const status = () => window.desktop.invoke<TaskStatus>({ type: "coreTaskStatus", operationId });
+        const status = () => window.desktop.query({ type: "coreTaskStatus", operationId });
         const run = window.desktop
           .invoke({ type: "coreTranslationStart", root, language: "zh", operationId, expectedBaseRevision: revisionId })
           .then(
@@ -919,10 +921,13 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
         const start = performance.now();
         await window.desktop.invoke({ type: "closeProject", root });
         const closeMs = performance.now() - start;
-        const { phase } = await status();
+        const final = await status();
+        const initial = await accepted;
+        if (!final || !initial) throw new Error("关闭前后的任务状态必须可查。");
+        const { phase } = final;
         return {
           closeMs,
-          accepted: (await accepted).phase,
+          accepted: initial.phase,
           phase,
           startResolved: await run,
           pending: Number(!["cancelled", "completed", "failed", "skipped", "recovery-required"].includes(phase)),
@@ -934,7 +939,7 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
     const before = posts;
     await openFolder(root);
     await expect(page.locator(".full-reader")).toBeVisible();
-    const read = await invoke<TranslationReadCommandResult>({
+    const read = await query<TranslationReadCommandResult>({
       type: "coreTranslationRead",
       root,
       language: "zh",
@@ -961,7 +966,7 @@ for (const stage of ["preparing", "running"] as const) {
     const operationId = randomUUID();
     const target = { root: created.root, language: "zh" as const };
     const read = () =>
-      invoke<TranslationReadCommandResult>({ type: "coreTranslationRead", ...target, revisionId: revision.revisionId });
+      query<TranslationReadCommandResult>({ type: "coreTranslationRead", ...target, revisionId: revision.revisionId });
     const hold = Promise.withResolvers<void>();
     const { server, calls, metaCalls } = controlledServer({
       holdUnit: stage === "running" ? new Map([[ids.body, hold.promise]]) : new Map(),
@@ -971,7 +976,7 @@ for (const stage of ["preparing", "running"] as const) {
       await configureModel(await startServer(server));
       const task = await page.evaluateHandle(
         ({ target, operationId, revisionId, stage }) => {
-          const status = () => window.desktop.invoke<{ phase: string } | null>({ type: "coreTaskStatus", operationId });
+          const status = () => window.desktop.query({ type: "coreTaskStatus", operationId });
           const sent = performance.now();
           const started = window.desktop.invoke({
             type: "coreTranslationStart",
@@ -1167,7 +1172,7 @@ test("translation 全文重译单独确认：取消零请求，确认后逐单�
     await waitTranslationIdle(created.root, revision.revisionId);
     const callsAfterGenerate = calls.length;
     const metaAfterGenerate = metaCalls.length;
-    const revisionBefore = await invoke<{ translationRevision: string | null }>({
+    const revisionBefore = await query<{ translationRevision: string | null }>({
       type: "coreTranslationRead",
       root: created.root,
       revisionId: revision.revisionId,
@@ -1189,7 +1194,7 @@ test("translation 全文重译单独确认：取消零请求，确认后逐单�
       expect(cancelProbe.metaCalls).toEqual([]);
       expect(calls.length).toBe(callsAfterGenerate);
       expect(metaCalls.length).toBe(metaAfterGenerate);
-      const revisionAfterCancel = await invoke<{ translationRevision: string | null }>({
+      const revisionAfterCancel = await query<{ translationRevision: string | null }>({
         type: "coreTranslationRead",
         root: created.root,
         revisionId: revision.revisionId,
@@ -1405,7 +1410,7 @@ test("translation 在途任务期间的显式重译不被静默丢弃：busy 明
       expect(doneB).toMatchObject({ status: "finished" });
       expect(queued.calls).toEqual([ids.abstract, ids.body]);
       // 命令面确定性验证重译结果（renderer DOM 渐进刷新由其他用例覆盖，避免 CI 刷新时序抖动）。
-      const afterRetranslate = await invoke<{
+      const afterRetranslate = await query<{
         units: Array<{
           unitId: string;
           sentences: Array<{ status: string; content: Array<{ kind: string; text?: string }> | null }>;
@@ -1510,7 +1515,7 @@ test("translation 全文重译确认期间正文推进：确认按新 current �
       });
       expect(fresh).toMatchObject({ status: "finished" });
       await waitTranslationIdle(created.root, second.revisionId);
-      const afterFresh = await invoke<{
+      const afterFresh = await query<{
         units: Array<{ unitId: string; sentences: Array<{ content: Array<{ kind: string; text?: string }> | null }> }>;
       }>({ type: "coreTranslationRead", root: created.root, revisionId: second.revisionId, language: "zh" });
       const bodyProjection = afterFresh.units.find((unit) => unit.unitId === ids.body)!;
@@ -1662,26 +1667,26 @@ async function checkLanguageSwitch(refresh: boolean) {
     const chinese = reader.getByRole("button", { name: "中文", exact: true });
     if (refresh) {
       const gate = await desktop.evaluateHandle(({ ipcMain }) => {
-        type Handler = (event: Electron.IpcMainInvokeEvent, command: Command) => Promise<unknown>;
+        type Handler = (event: Electron.IpcMainInvokeEvent, request: ProjectQuery) => Promise<unknown>;
         const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
-        const original = handlers.get("project:command")!;
+        const original = handlers.get("project:query")!;
         const releaseFirstRead = Promise.withResolvers<void>();
         const state = {
           reading: false,
           refreshed: false,
           release() {
-            handlers.set("project:command", original);
+            handlers.set("project:query", original);
             releaseFirstRead.resolve();
           },
         };
-        handlers.set("project:command", async (event, command) => {
-          if (command.type === "coreTranslationRead" && !state.reading) {
+        handlers.set("project:query", async (event, request) => {
+          if (request.type === "coreTranslationRead" && !state.reading) {
             state.reading = true;
-            const [response] = await Promise.all([original(event, command), releaseFirstRead.promise]);
+            const [response] = await Promise.all([original(event, request), releaseFirstRead.promise]);
             return response;
           }
-          const response = await original(event, command);
-          if (command.type === "refresh" && state.reading) state.refreshed = true;
+          const response = await original(event, request);
+          if (request.type === "refresh" && state.reading) state.refreshed = true;
           return response;
         });
         return state;
@@ -1737,7 +1742,7 @@ test("translation 按操作身份停止一个工程，另一个工程继续生�
     const first = start(a.created.root);
     const second = start(b.created.root);
     await expect.poll(() => calls.slice().sort()).toEqual([a.ids.abstract, b.ids.abstract].sort());
-    const list = (root: string) => invoke<Array<{ operationId: string; phase: string }>>({ type: "coreTasks", root });
+    const list = (root: string) => query<Array<{ operationId: string; phase: string }>>({ type: "coreTasks", root });
     const [target] = await list(a.created.root);
     expect(target.phase).toBe("running");
     expect(await invoke({ type: "coreTaskCancel", operationId: target.operationId })).toEqual({ cancelled: true });

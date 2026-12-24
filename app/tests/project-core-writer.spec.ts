@@ -12,7 +12,9 @@ import {
   type CommitRevisionInput,
 } from "../src/main/project-core";
 import { ProjectService } from "../src/main/project-service";
-import { testRevisionFiles } from "./fixtures/document-tree";
+import { runCoreRequest } from "../src/main/core-commands";
+import type { CoreCommand } from "../src/shared/contracts";
+import { testDocumentTree, testRevisionFiles } from "./fixtures/document-tree";
 
 type Reply = ({ ready: string } | { published: string } | { rejected: string }) & { elapsedMs: number };
 
@@ -202,3 +204,51 @@ for (const release of ["正常关闭", "强制终止"]) {
     }
   });
 }
+
+test("project-core 查询译文不启动模型，未知操作与旧基线不能改写正文", async () => {
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-commands-"));
+  const service = new ProjectService(path.join(sandbox, "config.json"));
+  try {
+    const { root, paperId, sourceSnapshotId, baseRevision } = await seed(sandbox, "命令");
+    await service.dispatch({ type: "open", root });
+    const started: string[] = [];
+    const run = (command: CoreCommand) =>
+      runCoreRequest(
+        service,
+        command,
+        async (task) => {
+          started.push(task.type);
+          return { status: "finished" };
+        },
+        () => false,
+      );
+    await expect(
+      run({ type: "coreTranslationRead", root, revisionId: baseRevision, language: "zh" }),
+    ).resolves.toMatchObject({ baseRevision, translationRevision: null, task: null, running: false });
+    await expect(run({ type: "coreTasks", root })).resolves.toEqual([]);
+    expect(started).toEqual([]);
+    await expect(
+      run({ type: "coreTranslationStart", root, language: "zh", expectedBaseRevision: baseRevision }),
+    ).resolves.toMatchObject({ status: "finished" });
+    expect(started).toEqual(["coreTranslationStart"]);
+    await expect(run({ type: "constructor", root } as never)).rejects.toThrow(/不支持的工程操作/);
+    const publish = {
+      type: "coreCommit",
+      root,
+      baseRevision,
+      sourceSnapshotId,
+      files: testRevisionFiles(paperId, "第二版", baseRevision, "基线"),
+    } as const;
+    await run(publish);
+    const current = (await openProject(root)).manifest.paper.currentRevision!;
+    expect(current).not.toBe(baseRevision);
+    await expect(run(publish)).rejects.toThrow(/baseRevision 已过期/);
+    expect((await openProject(root)).manifest.paper.currentRevision).toBe(current);
+    await expect(run({ type: "coreReadDocument", root, revisionId: current, tree: "document" })).resolves.toEqual(
+      testDocumentTree(paperId, "第二版"),
+    );
+  } finally {
+    await service.close();
+    await fs.rm(sandbox, { recursive: true, force: true });
+  }
+});

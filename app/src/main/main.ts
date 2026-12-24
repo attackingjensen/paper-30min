@@ -11,6 +11,7 @@ import type {
   Project,
   ProjectAsset,
 } from "../shared/contracts.js";
+import { isProjectQuery } from "../shared/contracts.js";
 import { AgentSettingsStore } from "./agent-settings.js";
 import { ParsingSettingsStore } from "./parsing-settings.js";
 import type { ParsingCommand } from "../shared/parsing.js";
@@ -236,8 +237,14 @@ async function start() {
     if (!/^https?:\/\//i.test(url)) throw new Error("仅支持打开 HTTP/HTTPS 链接。");
     await shell.openExternal(url);
   });
+  ipcMain.handle("project:query", (event, query: Command) => {
+    trusted(event);
+    if (!isProjectQuery(query)) throw new Error("查询不能执行工程命令。");
+    return request(query);
+  });
   ipcMain.handle("project:command", async (event, command: Command) => {
     trusted(event);
+    if (isProjectQuery(command)) throw new Error("请使用工程查询通道。");
     command = withArxivFixtureEndpoint(command, {
       baseUrl: process.env.PAPER30MIN_ARXIV_BASE_URL,
       testWindow: process.env.PAPER30MIN_TEST_WINDOW,

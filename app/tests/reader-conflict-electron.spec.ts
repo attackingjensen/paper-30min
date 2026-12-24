@@ -16,8 +16,9 @@ import os from "node:os";
 import { createServer, type Server } from "node:http";
 import type {
   ArxivImportCommandResult,
-  CoreCommand,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
   ProjectRevisionRecord,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
@@ -147,8 +148,12 @@ test.afterEach(async () => {
   }
 });
 
-function invoke<T>(command: CoreCommand): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 /** 导入 v1 并制造本地修正：摘要句被本地改写，与 v2 来源改写形成 content 冲突。 */
@@ -165,13 +170,13 @@ async function conflictedProject(name: string) {
   if (!imported.ok) throw new Error(imported.diagnostic.messageKey);
   const root = imported.root;
   const revision = imported.revision;
-  const tree = await invoke<DocumentTree>({
+  const tree = await query<DocumentTree>({
     type: "coreReadDocument",
     root,
     revisionId: revision.revisionId,
     tree: "document",
   });
-  const sourceBase = await invoke<DocumentTree>({
+  const sourceBase = await query<DocumentTree>({
     type: "coreReadDocument",
     root,
     revisionId: revision.revisionId,
@@ -185,7 +190,7 @@ async function conflictedProject(name: string) {
   const sentenceId = unit.sentenceIds[0];
   tree.sentences[sentenceId].content = [{ kind: "text", text: "We study energy and mass. local rewrite" }];
   // 编辑提交携带基线全部受管资产。
-  const revisionRecord = await invoke<ProjectRevisionRecord>({
+  const revisionRecord = await query<ProjectRevisionRecord>({
     type: "coreReadRevision",
     root,
     revisionId: revision.revisionId,
@@ -258,7 +263,7 @@ test("reader 冲突宿主：逐项解决前不能发布，采用 candidate 后�
   await expect(host.locator(".conflict-count")).toContainText("未解决 0");
   await expect(publishButton).toBeEnabled();
   // 解决期间 current 未被推进。
-  const during = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const during = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(during.currentRevision?.revisionId).toBe(edited.revisionId);
   // 阅读流预览可见。
   await host.getByRole("button", { name: "预览发布后阅读流" }).click();
@@ -268,7 +273,7 @@ test("reader 冲突宿主：逐项解决前不能发布，采用 candidate 后�
   // 发布后正文恢复为 candidate 内容，本地改写被显式替换。
   await expect(reader).toContainText("source rewrite", { timeout: 30000 });
   await expect(reader).not.toContainText("local rewrite");
-  const after = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const after = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(after.currentRevision?.revisionId).not.toBe(edited.revisionId);
   await page.screenshot({ path: "test-results/reader-conflict-published.png", fullPage: false });
 });
@@ -296,7 +301,7 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   await expect(same).toHaveClass(/resolved/);
   await expect(same.locator(".conflict-state")).toContainText("保留 current");
   // current 仍是本地修正版本。
-  const current = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(current.currentRevision?.revisionId).toBe(edited.revisionId);
 });
 
@@ -325,19 +330,19 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   }
   await expect(host.getByRole("button", { name: "发布候选为新 current" })).toBeEnabled();
   // 另一操作经 IPC 推进 current。
-  const tree = await invoke<DocumentTree>({
+  const tree = await query<DocumentTree>({
     type: "coreReadDocument",
     root,
     revisionId: edited.revisionId,
     tree: "document",
   });
-  const sourceBase = await invoke<DocumentTree>({
+  const sourceBase = await query<DocumentTree>({
     type: "coreReadDocument",
     root,
     revisionId: edited.revisionId,
     tree: "source-base",
   });
-  const revisionRecord = await invoke<ProjectRevisionRecord>({
+  const revisionRecord = await query<ProjectRevisionRecord>({
     type: "coreReadRevision",
     root,
     revisionId: edited.revisionId,
@@ -370,7 +375,7 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   // 解决结果保留：全部项仍是 resolved。
   for (let index = 0; index < count; index++) await expect(items.nth(index)).toHaveClass(/resolved/);
   // current 是外部推进结果，正文仍可读。
-  const current = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(current.currentRevision?.revisionId).toBe(advanced.revisionId);
   await expect(reader).toContainText("local rewrite");
 });

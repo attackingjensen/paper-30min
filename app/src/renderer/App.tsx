@@ -62,7 +62,7 @@ function originalTab(path: string): Tab {
 }
 
 async function pendingPdf(root: string, sourceSnapshotId: string): Promise<PdfRecovery> {
-  const tasks = await desktop.invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const tasks = await desktop.query({ type: "corePdfTasks", root });
   const task = tasks.find((entry) => entry.parentSourceSnapshotId === sourceSnapshotId);
   return { root, sourceSnapshotId, ...(task ? { task } : {}) };
 }
@@ -228,7 +228,7 @@ export function App() {
       setBusy(false);
     }
   }, []);
-  const reloadPreferences = () => desktop.invoke<Preferences>({ type: "preferences" }).then(setPreferences);
+  const reloadPreferences = () => desktop.query({ type: "preferences" }).then(setPreferences);
   useEffect(() => {
     void run(reloadPreferences);
   }, [run]);
@@ -245,7 +245,7 @@ export function App() {
     setContent(null);
     if (root && current?.path && !isMarkdown(current.path)) {
       desktop
-        .invoke<string | null>({ type: "read", root, path: current.path })
+        .query({ type: "read", root, path: current.path })
         .then((value) => {
           if (!disposed) setContent(value);
         })
@@ -267,7 +267,7 @@ export function App() {
         return;
       }
       void desktop
-        .invoke<Project>({ type: "refresh", root })
+        .query({ type: "refresh", root })
         .then((p) => {
           if (!disposed) {
             projectEpoch.current++;
@@ -288,7 +288,7 @@ export function App() {
   const refresh = useCallback(() => {
     if (root)
       void run(async () => {
-        const next = await desktop.invoke<Project>({ type: "refresh", root });
+        const next = await desktop.query({ type: "refresh", root });
         if (activeRoot.current !== root) return;
         projectEpoch.current++;
         setProject(next);
@@ -361,12 +361,10 @@ export function App() {
       const { core, recentWarning, pdfSourceSnapshotId } = p;
       const recovery = core?.importRecord?.arxiv;
       if (core && core.manifest.paper.currentRevision === null && recovery) {
-        const pdfTasks = await desktop
-          .invoke<PdfParseTaskRecord[]>({ type: "corePdfTasks", root: core.root })
-          .catch((error) => {
-            closeProject(core.root);
-            throw error;
-          });
+        const pdfTasks = await desktop.query({ type: "corePdfTasks", root: core.root }).catch((error) => {
+          closeProject(core.root);
+          throw error;
+        });
         setDialog({
           type: "arxiv",
           recovery: {
@@ -482,8 +480,8 @@ export function App() {
     });
     setCreating(null);
   }
-  async function update(command: Command) {
-    if (command.type === "move" && !(await documents.flush())) {
+  async function update(command: Extract<Command, { type: "move" }>) {
+    if (!(await documents.flush())) {
       setError("Markdown 自动保存尚未完成或存在冲突，暂不能移动文件。");
       return;
     }
@@ -991,7 +989,7 @@ export function App() {
                   root,
                   name: dialog.name,
                 });
-                const next = await desktop.invoke<Project>({ type: "refresh", root });
+                const next = await desktop.query({ type: "refresh", root });
                 if (activeRoot.current !== root) return;
                 setProject(next);
                 void openPath(path);
