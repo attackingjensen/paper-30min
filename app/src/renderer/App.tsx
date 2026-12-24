@@ -338,7 +338,7 @@ export function App() {
   function openPath(filePath: string, activate?: () => void, request?: number) {
     return openTab(
       {
-        key: filePath,
+        key: isMarkdown(filePath) ? (tabs.find((t) => t.path === filePath)?.key ?? crypto.randomUUID()) : filePath,
         path: filePath,
         title: filePath.split("/").at(-1)!,
       },
@@ -368,7 +368,7 @@ export function App() {
     navigationRequest.current++;
     const path = tabs.find((t) => t.key === key)?.path;
     if (path && !(await documents.mayLeave(path))) return;
-    if (path) documents.forget(path);
+    if (path) documents.forget(key, path);
     if (activeRoot.current !== root) return;
     setTabs((currentTabs) => {
       const remaining = currentTabs.filter((t) => t.key !== key);
@@ -529,8 +529,19 @@ export function App() {
       saved[to] = saved[from];
       delete saved[from];
     }
-    setTabs((old) => old.map((t) => (t.path === from ? { ...t, key: to, path: to, title: to.split("/").at(-1)! } : t)));
-    setActive((old) => (old === from ? to : old));
+    setTabs((old) =>
+      old.map((t) =>
+        t.path === from
+          ? {
+              ...t,
+              key: isMarkdown(from) ? t.key : to,
+              path: to,
+              title: to.split("/").at(-1)!,
+            }
+          : t,
+      ),
+    );
+    if (!isMarkdown(from)) setActive((old) => (old === from ? to : old));
   }
   const pdfPath = pdf ? `sources/${pdf.sourceSnapshotId}/paper.pdf` : undefined;
   const separator =
@@ -564,9 +575,11 @@ export function App() {
       );
     if (current.path && isMarkdown(current.path)) {
       const draft = documents.drafts.get(current.path);
-      return draft ? (
+      const pane = documents.views.get(current.key);
+      return draft && pane ? (
         <MarkdownDocument
-          key={root + "/" + current.path}
+          key={JSON.stringify([root, current.key])}
+          pane={pane}
           root={root!}
           draft={draft}
           onChange={() => documents.changed(draft)}
@@ -575,7 +588,7 @@ export function App() {
           onPosition={(position) => {
             const updatePosition = (items: Tab[]) =>
               items.map((t) =>
-                t.path === draft.path && JSON.stringify(t.markdown) !== JSON.stringify(position)
+                t.key === current.key && JSON.stringify(t.markdown) !== JSON.stringify(position)
                   ? { ...t, markdown: position }
                   : t,
               );
