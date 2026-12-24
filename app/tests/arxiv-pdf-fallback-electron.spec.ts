@@ -1,5 +1,4 @@
 // 真实 Electron 高层回归（SPEC-pdf-import Testing Strategy 第 6 条／s08.6）：
-// arXiv 固定版本 PDF 回退的组合交接经生产 preload、project:command IPC 与
 // Node utility process：受控 arXiv fixture 服务提供固定 vN PDF，受控百度服务
 // 提供解析结果；工程与 paper.id 不变，上传确认前零 POST。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -14,7 +13,9 @@ import type {
   ArxivPdfFallbackCommandResult,
   ArxivPdfFallbackImportCommandResult,
   PdfSourceSnapshotRecord,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { absHtml } from "./fixtures/arxiv-abs";
@@ -221,13 +222,17 @@ async function saveParsingSettings() {
   }, endpoint);
 }
 
-function invoke<T>(command: Parameters<Window["desktop"]["invoke"]>[0]): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 let operationSeq = 0;
 const nextOperation = () => `fallback-op-${++operationSeq}`;
-const open = (root: string) => invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+const open = (root: string) => query<ProjectCoreSnapshot>({ type: "coreOpen", root });
 
 async function openFailedArxivCreation(name: string) {
   routes.delete(HTML_PATH);
@@ -322,7 +327,7 @@ test("arxiv-pdf-fallback 真实 Electron 组合交接：固定版本 PDF 快照�
   expect(after.manifest.paper.currentRevision).toBe(result.revision.revisionId);
 
   // 正文来自 PDF 解析而非 HTML；来源谱系为 arXiv 固定版本 PDF。
-  const tree = await invoke<DocumentTree>({
+  const tree = await query<DocumentTree>({
     type: "coreReadDocument",
     root: failed.root,
     revisionId: result.revision.revisionId,
@@ -332,18 +337,18 @@ test("arxiv-pdf-fallback 真实 Electron 组合交接：固定版本 PDF 快照�
     unit.sentenceIds.flatMap((id) => tree.sentences[id].content.map((part) => (part.kind === "text" ? part.text : ""))),
   );
   expect(texts.join(" ")).toContain("Fallback first page");
-  const revision = await invoke<{ sourceSnapshotId: string }>({
+  const revision = await query<{ sourceSnapshotId: string }>({
     type: "coreReadRevision",
     root: failed.root,
     revisionId: result.revision.revisionId,
   });
-  const parseSnapshot = await invoke<{ kind: string; parentSourceSnapshotId: string }>({
+  const parseSnapshot = await query<{ kind: string; parentSourceSnapshotId: string }>({
     type: "coreReadSource",
     root: failed.root,
     sourceSnapshotId: revision.sourceSnapshotId,
   });
   expect(parseSnapshot.kind).toBe("pdf-parse");
-  const pdfSnapshot = await invoke<{ kind: string; arxiv?: { baseId: string; version: number } }>({
+  const pdfSnapshot = await query<{ kind: string; arxiv?: { baseId: string; version: number } }>({
     type: "coreReadSource",
     root: failed.root,
     sourceSnapshotId: parseSnapshot.parentSourceSnapshotId,
@@ -416,7 +421,7 @@ test("arxiv-pdf-fallback 真实 Electron 组合交接：固定版本 PDF 快照�
   await launch();
   const reopened = await open(failed.root);
   expect(reopened.manifest.paper.currentRevision).toBe(result.revision.revisionId);
-  const offlineTree = await invoke<DocumentTree>({
+  const offlineTree = await query<DocumentTree>({
     type: "coreReadDocument",
     root: failed.root,
     revisionId: result.revision.revisionId,

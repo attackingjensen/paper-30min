@@ -7,7 +7,7 @@ import os from "node:os";
 import { createHash } from "node:crypto";
 import { PNG as PngCodec } from "pngjs";
 import type {
-  CoreCommand,
+  ProjectCommand,
   ProjectCoreSnapshot,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
@@ -73,7 +73,7 @@ test.afterEach(async () => {
   }
 });
 
-function invoke<T>(command: CoreCommand): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
 }
 

@@ -1,5 +1,4 @@
 // 真实 Electron 翻译回归（SPEC-translation Testing Strategy，paper-30min-crd.2/crd.3）：
-// 生产 preload、project:command IPC、Node utility process 与真实临时 v2 工程；
 // 受控回环模型服务驱动按需启动、渐进阅读、语言切换不 reload、离线重开、
 // 正文修正后的局部 stale 对照与显式更新。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -10,12 +9,11 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type {
   AgentSettings,
-  Command,
-  CoreCommand,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
-  TaskStatus,
   TranslationReadCommandResult,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
@@ -73,8 +71,12 @@ test.afterEach(async () => {
   }
 });
 
-function invoke<T>(command: CoreCommand): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 /** 两个英文单元的真实树：摘要＋正文段落，各一句。long：摘要多句使正文可滚出首屏。 */
@@ -328,7 +330,7 @@ async function waitTranslationIdle(root: string, revisionId: string) {
         page.evaluate(
           ({ r, rev }) =>
             window.desktop
-              .invoke<{ running?: boolean }>({ type: "coreTranslationRead", root: r, revisionId: rev, language: "zh" })
+              .query({ type: "coreTranslationRead", root: r, revisionId: rev, language: "zh" })
               .then((p) => p.running === true),
           { r: root, rev: revisionId },
         ),
@@ -734,7 +736,7 @@ test("translation stale 对照区展开态跨阅读器重载保留", async () =>
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await waitTranslationIdle(
       created.root,
-      (await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
+      (await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
     );
 
     // 修正 abstract 发布新 current：仅 abstract 句 stale。
@@ -751,7 +753,6 @@ test("translation stale 对照区展开态跨阅读器重载保留", async () =>
     await reader.getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
 
-    // 展开对照区后强制真实重载链路（project:changed → epoch → 全量重读）。
     await abstractSentence.getByRole("button", { name: "查看最新原文" }).click();
     const comparison = abstractSentence.locator(".reader-stale-source");
     await expect(comparison).toContainText("progressive close reading");
@@ -760,7 +761,6 @@ test("translation stale 对照区展开态跨阅读器重载保留", async () =>
     const reloaded = page.locator(".full-reader");
     const reloadedSentence = reloaded.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(reloadedSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
-    // 展开态是用户视图状态：重载后对照区仍展开，可正常收起。
     await expect(reloadedSentence.locator(".reader-stale-source")).toContainText("progressive close reading");
     await reloadedSentence.getByRole("button", { name: "收起原文" }).click();
     await expect(reloadedSentence.locator(".reader-stale-source")).toHaveCount(0);
@@ -787,7 +787,7 @@ test("translation 纯 stale 无 gap：切回语言不空转重发，零新增模
     );
     await waitTranslationIdle(
       created.root,
-      (await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
+      (await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!.revisionId,
     );
 
     // 修正 abstract 发布新 current：仅 abstract 句 stale，无 gap。
@@ -908,7 +908,7 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
     const sample = await page.evaluate(
       async ({ root, operationId, revisionId }) => {
         await window.desktop.invoke({ type: "open", root });
-        const status = () => window.desktop.invoke<TaskStatus>({ type: "coreTaskStatus", operationId });
+        const status = () => window.desktop.query({ type: "coreTaskStatus", operationId });
         const run = window.desktop
           .invoke({ type: "coreTranslationStart", root, language: "zh", operationId, expectedBaseRevision: revisionId })
           .then(
@@ -919,10 +919,13 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
         const start = performance.now();
         await window.desktop.invoke({ type: "closeProject", root });
         const closeMs = performance.now() - start;
-        const { phase } = await status();
+        const final = await status();
+        const initial = await accepted;
+        if (!final || !initial) throw new Error("关闭前后的任务状态必须可查。");
+        const { phase } = final;
         return {
           closeMs,
-          accepted: (await accepted).phase,
+          accepted: initial.phase,
           phase,
           startResolved: await run,
           pending: Number(!["cancelled", "completed", "failed", "skipped", "recovery-required"].includes(phase)),
@@ -934,7 +937,7 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
     const before = posts;
     await openFolder(root);
     await expect(page.locator(".full-reader")).toBeVisible();
-    const read = await invoke<TranslationReadCommandResult>({
+    const read = await query<TranslationReadCommandResult>({
       type: "coreTranslationRead",
       root,
       language: "zh",
@@ -961,7 +964,7 @@ for (const stage of ["preparing", "running"] as const) {
     const operationId = randomUUID();
     const target = { root: created.root, language: "zh" as const };
     const read = () =>
-      invoke<TranslationReadCommandResult>({ type: "coreTranslationRead", ...target, revisionId: revision.revisionId });
+      query<TranslationReadCommandResult>({ type: "coreTranslationRead", ...target, revisionId: revision.revisionId });
     const hold = Promise.withResolvers<void>();
     const { server, calls, metaCalls } = controlledServer({
       holdUnit: stage === "running" ? new Map([[ids.body, hold.promise]]) : new Map(),
@@ -971,7 +974,7 @@ for (const stage of ["preparing", "running"] as const) {
       await configureModel(await startServer(server));
       const task = await page.evaluateHandle(
         ({ target, operationId, revisionId, stage }) => {
-          const status = () => window.desktop.invoke<{ phase: string } | null>({ type: "coreTaskStatus", operationId });
+          const status = () => window.desktop.query({ type: "coreTaskStatus", operationId });
           const sent = performance.now();
           const started = window.desktop.invoke({
             type: "coreTranslationStart",
@@ -1167,7 +1170,7 @@ test("translation 全文重译单独确认：取消零请求，确认后逐单�
     await waitTranslationIdle(created.root, revision.revisionId);
     const callsAfterGenerate = calls.length;
     const metaAfterGenerate = metaCalls.length;
-    const revisionBefore = await invoke<{ translationRevision: string | null }>({
+    const revisionBefore = await query<{ translationRevision: string | null }>({
       type: "coreTranslationRead",
       root: created.root,
       revisionId: revision.revisionId,
@@ -1189,7 +1192,7 @@ test("translation 全文重译单独确认：取消零请求，确认后逐单�
       expect(cancelProbe.metaCalls).toEqual([]);
       expect(calls.length).toBe(callsAfterGenerate);
       expect(metaCalls.length).toBe(metaAfterGenerate);
-      const revisionAfterCancel = await invoke<{ translationRevision: string | null }>({
+      const revisionAfterCancel = await query<{ translationRevision: string | null }>({
         type: "coreTranslationRead",
         root: created.root,
         revisionId: revision.revisionId,
@@ -1405,7 +1408,7 @@ test("translation 在途任务期间的显式重译不被静默丢弃：busy 明
       expect(doneB).toMatchObject({ status: "finished" });
       expect(queued.calls).toEqual([ids.abstract, ids.body]);
       // 命令面确定性验证重译结果（renderer DOM 渐进刷新由其他用例覆盖，避免 CI 刷新时序抖动）。
-      const afterRetranslate = await invoke<{
+      const afterRetranslate = await query<{
         units: Array<{
           unitId: string;
           sentences: Array<{ status: string; content: Array<{ kind: string; text?: string }> | null }>;
@@ -1510,7 +1513,7 @@ test("translation 全文重译确认期间正文推进：确认按新 current �
       });
       expect(fresh).toMatchObject({ status: "finished" });
       await waitTranslationIdle(created.root, second.revisionId);
-      const afterFresh = await invoke<{
+      const afterFresh = await query<{
         units: Array<{ unitId: string; sentences: Array<{ content: Array<{ kind: string; text?: string }> | null }> }>;
       }>({ type: "coreTranslationRead", root: created.root, revisionId: second.revisionId, language: "zh" });
       const bodyProjection = afterFresh.units.find((unit) => unit.unitId === ids.body)!;
@@ -1662,26 +1665,26 @@ async function checkLanguageSwitch(refresh: boolean) {
     const chinese = reader.getByRole("button", { name: "中文", exact: true });
     if (refresh) {
       const gate = await desktop.evaluateHandle(({ ipcMain }) => {
-        type Handler = (event: Electron.IpcMainInvokeEvent, command: Command) => Promise<unknown>;
+        type Handler = (event: Electron.IpcMainInvokeEvent, request: ProjectQuery) => Promise<unknown>;
         const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
-        const original = handlers.get("project:command")!;
+        const original = handlers.get("project:query")!;
         const releaseFirstRead = Promise.withResolvers<void>();
         const state = {
           reading: false,
           refreshed: false,
           release() {
-            handlers.set("project:command", original);
+            handlers.set("project:query", original);
             releaseFirstRead.resolve();
           },
         };
-        handlers.set("project:command", async (event, command) => {
-          if (command.type === "coreTranslationRead" && !state.reading) {
+        handlers.set("project:query", async (event, request) => {
+          if (request.type === "coreTranslationRead" && !state.reading) {
             state.reading = true;
-            const [response] = await Promise.all([original(event, command), releaseFirstRead.promise]);
+            const [response] = await Promise.all([original(event, request), releaseFirstRead.promise]);
             return response;
           }
-          const response = await original(event, command);
-          if (command.type === "refresh" && state.reading) state.refreshed = true;
+          const response = await original(event, request);
+          if (request.type === "refresh" && state.reading) state.refreshed = true;
           return response;
         });
         return state;
@@ -1717,9 +1720,7 @@ async function checkLanguageSwitch(refresh: boolean) {
 }
 
 test("R0 control 无刷新切换中文", async () => checkLanguageSwitch(false));
-if (process.env.PAPER30MIN_AUDIT === "1") {
-  test("R0 audit 工程刷新与切换中文重叠", async () => checkLanguageSwitch(true));
-}
+test("R0 audit 工程刷新与切换中文重叠", async () => checkLanguageSwitch(true));
 
 test("translation 按操作身份停止一个工程，另一个工程继续生成", async () => {
   const a = await englishProject("停止目标");
@@ -1737,7 +1738,7 @@ test("translation 按操作身份停止一个工程，另一个工程继续生�
     const first = start(a.created.root);
     const second = start(b.created.root);
     await expect.poll(() => calls.slice().sort()).toEqual([a.ids.abstract, b.ids.abstract].sort());
-    const list = (root: string) => invoke<Array<{ operationId: string; phase: string }>>({ type: "coreTasks", root });
+    const list = (root: string) => query<Array<{ operationId: string; phase: string }>>({ type: "coreTasks", root });
     const [target] = await list(a.created.root);
     expect(target.phase).toBe("running");
     expect(await invoke({ type: "coreTaskCancel", operationId: target.operationId })).toEqual({ cancelled: true });
@@ -1751,6 +1752,183 @@ test("translation 按操作身份停止一个工程，另一个工程继续生�
     expect(calls).not.toContain(a.ids.body);
   } finally {
     hold.resolve();
+    await stopServer(server);
+  }
+});
+
+test("project-changes 笔记、批注和译文局部刷新，外部 current 更新正文", async () => {
+  await page.addInitScript(() => {
+    let commits = 0;
+    Object.assign(window, {
+      __REACT_DEVTOOLS_GLOBAL_HOOK__: {
+        supportsFiber: true,
+        inject: () => 1,
+        onCommitFiberRoot: () => commits++,
+      },
+      readCommits: () => commits,
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Paper30Min" })).toBeVisible();
+  const {
+    created: { root },
+    ids,
+    tree,
+    revision: { revisionId },
+  } = await englishProject("按对象更新", { long: true, extraParagraph: true });
+  const manifest = path.join(root, "paper30min.json");
+  const initial = await fs.readFile(manifest);
+  const next = randomUUID();
+  const updated = "The external revision is now visible.";
+  await invoke({
+    type: "coreCorrectionPublish",
+    root,
+    baseRevision: revisionId,
+    revisionId: next,
+    corrections: [{ type: "unit-text", unitId: ids.body, expected: unitEditText(tree, ids.body), text: updated }],
+  });
+  const advanced = await fs.readFile(manifest);
+  await fs.writeFile(manifest, initial);
+  await fs.mkdir(path.join(root, "notes"), { recursive: true });
+  const note = path.join(root, "notes", "观察.md");
+  await fs.writeFile(note, "第一版");
+  const hold = Promise.withResolvers<void>();
+  const lastUnit = tree.sections[ids.section].unitIds.at(-1)!;
+  const finish = Promise.withResolvers<void>();
+  const { server, calls } = controlledServer({
+    holdUnit: new Map([
+      [ids.body, hold.promise],
+      [lastUnit, finish.promise],
+    ]),
+  });
+  try {
+    await configureModel(await startServer(server));
+    await openFolder(root);
+    const reader = page.locator(".full-reader");
+    await expect(reader).toHaveAttribute("data-revision-id", revisionId);
+    const traffic = await desktop.evaluateHandle(({ ipcMain, BrowserWindow }) => {
+      type Handler = (event: Electron.IpcMainInvokeEvent, request: ProjectQuery) => Promise<unknown>;
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+      const query = handlers.get("project:query")!;
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const send = contents.send.bind(contents);
+      const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+      const init = () => ({ reads: [] as string[], queryBytes: 0, notifications: 0, eventBytes: 0 });
+      let sample = init();
+      handlers.set("project:query", async (event, request) => {
+        const current = sample;
+        current.reads.push(request.type);
+        const result = await query(event, request);
+        current.queryBytes += size([request, result]);
+        return result;
+      });
+      contents.send = (channel, ...args) => {
+        if (channel === "project:changed") {
+          sample.notifications++;
+          sample.eventBytes += size(args);
+        }
+        send(channel, ...args);
+      };
+      return {
+        notified: () => sample.notifications > 0,
+        reset() {
+          const previous = sample;
+          sample = init();
+          return previous;
+        },
+      };
+    });
+    const commits = () => page.evaluate(() => (window as unknown as { readCommits(): number }).readCommits());
+    expect(await commits()).toBeGreaterThan(0);
+    const sentenceId = tree.units[ids.abstract].sentenceIds.at(-1)!;
+    const measure = async (action: string, change: () => Promise<void>) => {
+      await reader.locator(`[data-sentence-id="${sentenceId}"]`).evaluate((sentence) => {
+        sentence.scrollIntoView({ block: "center", behavior: "instant" });
+      });
+      await selectTranslated(sentenceId, 0, 4, 14);
+      await page.waitForTimeout(350);
+      const before = await reader.evaluateHandle((element) => ({
+        element,
+        top: element.parentElement!.scrollTop,
+        quote: window.getSelection()!.toString(),
+      }));
+      const { top, quote } = await before.evaluate(({ top, quote }) => ({ top, quote }));
+      expect(top).toBeGreaterThan(0);
+      expect(quote).not.toBe("");
+      await traffic.evaluate((meter) => meter.reset());
+      const start = await commits();
+      await change();
+      await page.waitForTimeout(300);
+      const sample = await traffic.evaluate((meter) => meter.reset());
+      const after = await before.evaluate(({ element }) => ({
+        attached: element.isConnected,
+        top: element.parentElement?.scrollTop,
+        quote: window.getSelection()!.toString(),
+      }));
+      await before.dispose();
+      const reactCommits = (await commits()) - start;
+      console.log("project-changes-sample", JSON.stringify({ action, ...sample, reactCommits, ...after }));
+      expect.soft(sample.notifications).toBeGreaterThan(0);
+      if (action === "current") {
+        expect(sample.reads).toContain("coreReadDocument");
+        expect(reactCommits).toBeGreaterThan(0);
+        return;
+      }
+      if (action === "translation") await page.screenshot({ path: test.info().outputPath("reading.png") });
+      expect.soft(sample.reads).not.toContain("coreOpen");
+      expect.soft(after.attached).toBe(true);
+      expect.soft(after.quote).toBe(quote);
+      expect.soft(Math.abs((after.top ?? 0) - top)).toBeLessThanOrEqual(4);
+      expect.soft(sample.reads).not.toContain("coreReadDocument");
+      expect.soft(sample.reads).not.toContain("coreReadSource");
+    };
+    await measure("note", async () => {
+      await fs.writeFile(note, "外部编辑");
+      await expect.poll(() => traffic.evaluate((meter) => meter.notified())).toBe(true);
+    });
+    await measure("annotation", async () => {
+      await invoke({
+        type: "coreAnnotationMutate",
+        root,
+        revisionId,
+        mutation: {
+          action: "create",
+          kind: "note",
+          comment: "来自另一处的批注",
+          selection: {
+            baseRevision: revisionId,
+            originalAnchors: [{ kind: "sentence", unitId: ids.body, sentenceId: ids.bodySentence }],
+            view: { kind: "source" },
+          },
+        },
+      });
+      await expect.soft(reader.getByRole("button", { name: "高亮与批注（1）" })).toBeVisible({ timeout: 4000 });
+    });
+    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(reader.locator(`[data-sentence-id="${sentenceId}"]`)).toHaveAttribute(
+      "data-translation-status",
+      "ready",
+    );
+    const body = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
+    await expect(body).toHaveAttribute("data-translation-status", "gap");
+    await measure("translation", async () => {
+      hold.resolve();
+      await expect(body).toContainText("译文：Translations appear unit by unit");
+    });
+    finish.resolve();
+    await expect(reader).toContainText("译文：This paragraph is still queued.");
+    await waitTranslationIdle(root, revisionId);
+    expect(calls.sort()).toEqual([ids.abstract, ids.body, lastUnit].sort());
+    await reader.getByRole("button", { name: "原文", exact: true }).click();
+    await measure("current", async () => {
+      await fs.writeFile(manifest, advanced);
+      await expect(reader).toHaveAttribute("data-revision-id", next);
+      await expect(reader).toContainText(updated);
+    });
+    await traffic.dispose();
+  } finally {
+    hold.resolve();
+    finish.resolve();
     await stopServer(server);
   }
 });

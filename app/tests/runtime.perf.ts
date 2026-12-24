@@ -159,7 +159,9 @@ for (const paragraphs of [0, 80]) {
         Object.assign(window, { bytes });
         const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
         window.desktop.watchAgent((state) => (bytes.agent += size(state)));
-        window.desktop.watchTranslation(root, (lang) => (bytes.translation += size([root, lang])));
+        window.desktop.watchProject(root, (changes) => {
+          for (const change of changes) if (change.kind === "translation") bytes.translation += size([root, change]);
+        });
       }, root);
       const reader = page.locator(".full-reader");
       const first = reader.locator('[data-unit-id="' + ids.abstract + '"]');

@@ -1,5 +1,4 @@
 // 真实 Electron Full 阅读器回归（SPEC-reader Testing Strategy，paper-30min-qa3.1）：
-// 生产 preload、project:command IPC、Node utility process 与真实临时 v2 工程；
 // 正文只来自 current revision 的 document.json，资产经 paper30min 协议受管读取。
 // 恶意内容用例记录全部网络请求与 pageerror，断言零远端副作用。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -8,8 +7,9 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import type {
-  CoreCommand,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
 } from "../src/shared/contracts";
@@ -75,8 +75,12 @@ test.afterEach(async () => {
   }
 });
 
-function invoke<T>(command: CoreCommand): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 const create = (name: string) => invoke<ProjectCoreSnapshot>({ type: "coreCreate", parent: sandbox, name });
@@ -402,7 +406,7 @@ test("project-session 返回首页后拒绝旧工程写入，搬迁重开后在�
   await expect(readable).toBeVisible();
   const file = await note(moved);
   expect((await fs.stat(path.join(moved, file))).isFile()).toBe(true);
-  const reopened = await invoke<ProjectCoreSnapshot>({ type: "coreOpen", root: moved });
+  const reopened = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: moved });
   expect(reopened.root).toBe(moved);
   expect(reopened.manifest.id).toBe(created.manifest.id);
 });

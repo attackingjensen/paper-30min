@@ -8,6 +8,8 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ChatSession } from "../src/shared/contracts";
 import type {
   CoreCommand,
+  ProjectCommand,
+  ProjectQuery,
   ProjectCoreSnapshot,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
@@ -67,20 +69,22 @@ test.afterEach(async () => {
   }
 });
 
-// Commands travel through the production preload, project:command IPC and the
-// Node utility process; only the byte payloads are assembled inside the page.
-function invoke<T>(command: CoreCommand): Promise<T> {
-  return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+function invoke<T>(command: ProjectCommand): Promise<T> {
+  return page.evaluate((c) => window.desktop.invoke<T>(c), command);
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 const create = (name: string) => invoke<ProjectCoreSnapshot>({ type: "coreCreate", parent: sandbox, name });
-const open = (root: string) => invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+const open = (root: string) => query<ProjectCoreSnapshot>({ type: "coreOpen", root });
 const readRevision = (root: string, revisionId: string) =>
-  invoke<ProjectRevisionRecord>({ type: "coreReadRevision", root, revisionId });
+  query<ProjectRevisionRecord>({ type: "coreReadRevision", root, revisionId });
 const readSource = (root: string, sourceSnapshotId: string) =>
-  invoke<SourceSnapshotRecord>({ type: "coreReadSource", root, sourceSnapshotId });
+  query<SourceSnapshotRecord>({ type: "coreReadSource", root, sourceSnapshotId });
 const readDocument = (root: string, revisionId: string, tree: "document" | "source-base" = "document") =>
-  invoke<DocumentTree>({ type: "coreReadDocument", root, revisionId, tree });
+  query<DocumentTree>({ type: "coreReadDocument", root, revisionId, tree });
 
 async function publishSource(root: string, files: Record<string, string>, metadata?: Record<string, unknown>) {
   return page.evaluate(
@@ -507,4 +511,67 @@ test("project-core 真实 Electron 合并冲突未解决拒绝发布，显式解
   const document = await readDocument(created.root, merged.revisionId);
   expect(trailingText(document)).toEqual({ kind: "text", text: localText });
   expect((await readSource(created.root, sourceV2.sourceSnapshotId)).sourceSnapshotId).toBe(sourceV2.sourceSnapshotId);
+});
+test("project-core 两个工程查询正文、发布候选并拒绝旧基线", async () => {
+  const a = await committedProject("甲");
+  const b = await committedProject("乙", "另一篇");
+  const root = a.created.root;
+  const before = await treeSnapshot(b.created.root);
+  const source = await publishSource(root, { "document.html": "<html>updated</html>" });
+  const candidate = testDocumentTree(a.paperId, "第一版");
+  candidate.sections[testDocumentIds.section].title = "候选标题";
+  const publish = {
+    type: "coreMergePublish" as const,
+    root,
+    baseRevision: a.revision.revisionId,
+    sourceSnapshotId: source.sourceSnapshotId,
+    candidate,
+  };
+  const measure = (command: typeof publish | Extract<CoreCommand, { type: "coreReadDocument" }>) =>
+    page.evaluate(async (request) => {
+      const start = performance.now();
+      let result;
+      try {
+        result =
+          request.type === "coreReadDocument"
+            ? await window.desktop.query(request)
+            : await window.desktop.invoke(request);
+      } catch (error) {
+        result = { error: (error as Error).message };
+      }
+      const ms = performance.now() - start;
+      const bytes = new TextEncoder().encode(JSON.stringify(request) + JSON.stringify(result)).length;
+      return { ms, bytes, result };
+    }, command);
+  const read = await measure({ type: "coreReadDocument", root, revisionId: a.revision.revisionId, tree: "document" });
+  expect(read.result).toEqual(testDocumentTree(a.paperId, "第一版"));
+  const published = await measure(publish);
+  const current = (await readManifest(root)).paper.currentRevision;
+  expect(current).not.toBe(a.revision.revisionId);
+  expect(published.result).toMatchObject({ revisionId: current });
+  expect((await readDocument(root, current)).sections[testDocumentIds.section].title).toBe("候选标题");
+  const after = await treeSnapshot(root);
+  const stale = await measure(publish);
+  expect(stale.result).toMatchObject({ error: expect.stringContaining("baseRevision 已变化") });
+  expect(await treeSnapshot(root)).toEqual(after);
+  expect(await readDocument(b.created.root, b.revision.revisionId)).toEqual(testDocumentTree(b.paperId, "另一篇"));
+  expect(await treeSnapshot(b.created.root)).toEqual(before);
+  for (const [action, { ms, bytes }] of Object.entries({ read, published, stale }))
+    console.log("project-ipc", JSON.stringify({ action, ms, bytes }));
+});
+
+test("project-core 生产桥拒绝未知操作和误入查询通道的写入", async () => {
+  const { root } = await create("只读");
+  const before = await treeSnapshot(root);
+  for (const type of ["agent", "constructor", "coreUnknown"])
+    await expect(page.evaluate((type) => window.desktop.invoke({ type } as never), type)).rejects.toThrow(
+      /不支持的工程操作/,
+    );
+  await expect(
+    page.evaluate((root) => window.desktop.query({ type: "createNote", root, name: "误写" } as never), root),
+  ).rejects.toThrow(/查询不能执行工程命令/);
+  await expect(page.evaluate(() => window.desktop.invoke({ type: "preferences" } as never))).rejects.toThrow(
+    /请使用工程查询通道/,
+  );
+  expect(await treeSnapshot(root)).toEqual(before);
 });

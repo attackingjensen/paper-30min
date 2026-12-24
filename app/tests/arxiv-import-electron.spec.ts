@@ -1,5 +1,4 @@
 // 真实 Electron 高层回归（SPEC-arxiv-import Testing Strategy）：
-// 生产 preload、project:command IPC、Node utility process 与真实 undici transport，
 // 端点经 baseUrl 映射到本地受控 fixture 服务（回环 http，spec §2.4），不访问真实 arXiv。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
@@ -13,8 +12,9 @@ import type {
   ArxivUpdateCandidateCommandResult,
   ArxivUpdateCheckCommandResult,
   ArxivUpdatePublishCommandResult,
-  CoreCommand,
+  ProjectCommand,
   ProjectCoreSnapshot,
+  ProjectQuery,
 } from "../src/shared/contracts";
 import { withProjectWriteLock } from "../src/main/project-writer";
 import type { DocumentTree } from "../src/shared/document/tree";
@@ -135,9 +135,12 @@ test.afterEach(async () => {
   }
 });
 
-// 命令经生产 preload、project:command IPC 与 Node utility process 执行。
-function invoke<T>(command: CoreCommand): Promise<T> {
+function invoke<T>(command: ProjectCommand): Promise<T> {
   return page.evaluate((c) => window.desktop.invoke(c), command) as Promise<T>;
+}
+
+function query<T>(request: ProjectQuery): Promise<T> {
+  return page.evaluate((q) => window.desktop.query(q), request) as Promise<T>;
 }
 
 let operationSeq = 0;
@@ -152,9 +155,9 @@ const importPaper = (name: string, input: string) =>
   });
 const resume = (root: string) =>
   invoke<ArxivImportCommandResult>({ type: "coreArxivResume", root, operationId: `op-${++operationSeq}`, baseUrl });
-const open = (root: string) => invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
+const open = (root: string) => query<ProjectCoreSnapshot>({ type: "coreOpen", root });
 const readDocument = (root: string, revisionId: string) =>
-  invoke<DocumentTree>({ type: "coreReadDocument", root, revisionId, tree: "document" });
+  query<DocumentTree>({ type: "coreReadDocument", root, revisionId, tree: "document" });
 
 function treeTexts(tree: DocumentTree): string[] {
   return Object.values(tree.units).flatMap((unit) =>
@@ -532,7 +535,7 @@ test("arxiv-import 真实 Electron 整体搬迁后快照、current 与资产按�
   expect(reopened.manifest.paper.currentRevision).toBe(result.revision.revisionId);
   const tree = await readDocument(movedRoot, result.revision.revisionId);
   expect(treeTexts(tree).some((text) => text.includes("We study energy and mass."))).toBe(true);
-  const source = await invoke<{ files: Array<{ path: string; sha256: string }> }>({
+  const source = await query<{ files: Array<{ path: string; sha256: string }> }>({
     type: "coreReadSource",
     root: movedRoot,
     sourceSnapshotId: result.revision.sourceSnapshotId,

@@ -9,6 +9,7 @@ export interface MarkdownDraft {
   external?: MarkdownFile | null;
   error: string;
   loading: boolean;
+  readId: number;
   saving: boolean;
   editor?: EditorState;
   mode: "read" | "edit" | "split";
@@ -26,7 +27,6 @@ export const isDirty = (draft: MarkdownDraft) => !!draft.file && draft.text !== 
 export function useMarkdownDocuments(
   root: string | undefined,
   tabs: DocumentTab[],
-  revision: unknown,
   confirmDiscard: () => Promise<boolean>,
   notifySaving: (message: string) => void,
 ) {
@@ -43,14 +43,19 @@ export function useMarkdownDocuments(
 
   const sync = useCallback(
     async (draft: MarkdownDraft) => {
+      const path = draft.path;
+      const readId = ++draft.readId;
+      const latest = () => alive() && drafts.get(path) === draft && draft.readId === readId;
+      if (draft.pendingSave) await draft.pendingSave;
+      if (!latest()) return;
       const baseline = draft.file;
       try {
-        const file = await window.desktop.invoke<MarkdownFile>({
+        const file = await window.desktop.query({
           type: "readMarkdown",
           root: root!,
-          path: draft.path,
+          path,
         });
-        if (!alive() || draft.file !== baseline || draft.saving) return;
+        if (!latest() || draft.file !== baseline || draft.saving) return;
         if (!draft.file || !isDirty(draft) || draft.text === file.text) {
           if (draft.text !== file.text) {
             draft.text = file.text;
@@ -62,7 +67,7 @@ export function useMarkdownDocuments(
           draft.external = undefined;
         } else draft.external = file.version === draft.file.version ? undefined : file;
       } catch (error) {
-        if (!alive() || draft.file !== baseline || draft.saving) return;
+        if (!latest() || draft.file !== baseline || draft.saving) return;
         draft.error = (error as Error).message;
         if (draft.file && draft.error.includes("ENOENT")) {
           draft.external = null;
@@ -70,13 +75,13 @@ export function useMarkdownDocuments(
         }
         // Keep the last loaded text and user's input even when the path disappeared.
       } finally {
-        if (alive()) {
+        if (latest()) {
           draft.loading = false;
           notify();
         }
       }
     },
-    [alive, notify, root],
+    [alive, drafts, notify, root],
   );
   useEffect(() => {
     if (!root) return;
@@ -87,6 +92,7 @@ export function useMarkdownDocuments(
         draft = {
           path: tab.path!,
           revision: 0,
+          readId: 0,
           text: "",
           loading: true,
           saving: false,
@@ -97,10 +103,10 @@ export function useMarkdownDocuments(
           cursor: tab.markdown?.cursor ?? 0,
         };
         drafts.set(tab.path!, draft);
+        void sync(draft);
       }
-      void sync(draft);
     }
-  }, [root, tabs, revision, drafts, sync]);
+  }, [root, tabs, drafts, sync]);
 
   function changed(draft: MarkdownDraft) {
     clearTimeout(draft.saveTimer);
@@ -187,6 +193,11 @@ export function useMarkdownDocuments(
   }
   return {
     drafts,
+    reload: (paths?: ReadonlySet<string>) => {
+      for (const draft of drafts.values()) {
+        if (!paths || paths.has(draft.path)) void sync(draft);
+      }
+    },
     notify,
     changed,
     save,
@@ -202,6 +213,7 @@ export function useMarkdownDocuments(
         drafts.delete(from);
         draft.path = to;
         drafts.set(to, draft);
+        void sync(draft);
       }
     },
   };

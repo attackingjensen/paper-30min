@@ -56,8 +56,6 @@ function SentenceBody({
   const status = translation?.status ?? "ready";
   const parts = translation && translation.status !== "gap" ? translation.parts : sentence.parts;
   // stale 对照：旧译文显著标识，最新原文可展开查看（原文锚点，不冒充译文）。
-  // 展开态优先走 FullReader 提供的持久 store：project:changed 引发的全量重挂载
-  // 不得静默收起用户展开的对照区（paper-30min-70v）。
   const expansion = useContext(StaleExpansionContext);
   const [localExpanded, setLocalExpanded] = useState(false);
   const showSource = expansion ? expansion.has(sentence.sentenceId) : localExpanded;

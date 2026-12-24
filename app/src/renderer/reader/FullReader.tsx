@@ -2,10 +2,10 @@
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
 // 原始 HTML 或云端 Markdown 作为另一份正文。渲染层不发隐式远端请求：
 // 图片经 paper30min 受管协议，外链经主进程受控打开入口。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import type { ProjectCoreSnapshot, ProjectRevisionContext } from "../../shared/contracts";
+import type { ProjectChange, ProjectRevisionContext } from "../../shared/contracts";
 import { readDiagnosticArray, type ImportDiagnostic } from "../../shared/arxiv";
 import "./reader.css";
 import type { DocumentTree } from "../../shared/document/tree";
@@ -43,11 +43,7 @@ import {
   readerProjectionUnits,
   type TranslationUnitView,
 } from "../../shared/reader/translation-view";
-import type {
-  TranslationReadCommandResult,
-  TranslationRetranslateScope,
-  TranslationStartCommandResult,
-} from "../../shared/contracts";
+import type { TranslationRetranslateScope, TranslationStartCommandResult } from "../../shared/contracts";
 
 const desktop = window.desktop;
 /** raw block 白名单（与 document-core rawHtmlTags 一致）：渲染层独立消毒，
@@ -110,9 +106,6 @@ interface ReaderState {
   /** 来源诊断面板输入（SPEC-reader §7）：事实、警告与核验记录。 */
   snapshot: Record<string, unknown>;
   snapshotWarnings: ImportDiagnostic[];
-  verification: VerificationRecord[];
-  /** 核验侧车读取失败（损坏/预算/IO）：与真实无记录区分，正文仍可读。 */
-  verificationError: string | null;
 }
 
 /** 位置通知：changed/removed 的显式提示与 removed 摘录（不参与相似匹配）。 */
@@ -399,6 +392,8 @@ export function FullReader({
   const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
+  const [verification, setVerification] = useState<VerificationRecord[]>([]);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
   const [annotations, setAnnotations] = useState<TextAnnotation[]>([]);
   const [annotationPanel, setAnnotationPanel] = useState(false);
   const [annotationDraft, setAnnotationDraft] = useState<{
@@ -430,9 +425,6 @@ export function FullReader({
   const pendingActionsRef = useRef<TranslationAction[]>([]);
   // 全文重译单独确认（SPEC §8.4）：确认前不发起命令；取消不产生请求。
   const [confirmRetranslateFull, setConfirmRetranslateFull] = useState(false);
-  const translationRootRef = useRef<string | null>(null);
-  // stale 对照区展开态（paper-30min-70v）：按 sentenceId 存续，工程切换清空；
-  // project:changed 引发的全量重挂载不收起用户展开的对照区。toggle 触发重渲染。
   const staleExpandedRef = useRef<Set<string>>(new Set());
   const [, bumpStaleExpansion] = useState(0);
   const staleExpansion = useMemo<StaleExpansionStore>(
@@ -447,7 +439,9 @@ export function FullReader({
     }),
     [],
   );
-  const requestRef = useRef(0);
+  const annotationRequest = useRef(0);
+  const verificationRequest = useRef(0);
+  const translationRead = useRef<Promise<TranslationProjection> | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
   // 恢复请求代际：用户滚动即失效，迟到布局结果不得覆盖新位置。
   const restoreEpoch = useRef(0);
@@ -476,75 +470,125 @@ export function FullReader({
   const languageRef = useRef<TranslationLanguage | null>(null);
   languageRef.current = language;
 
-  useEffect(() => {
-    const request = ++requestRef.current;
-    let disposed = false;
-    setState(null);
-    setStatus("loading");
-    // 工程切换：旧语言投影不得冒充新工程的译文。同工程内的 revision 推进
-    // 不在此清空（译文提交本身会触发 project:changed）；由代际与 revision 守卫兜底。
-    if (translationRootRef.current !== root) {
-      translationRootRef.current = root;
-      translationEpoch.current++;
-      setTranslation(null);
-      setLanguage(null);
-      setTranslationStatus("");
-      staleExpandedRef.current.clear();
+  const refreshSidecars = useEffectEvent((changes?: ProjectChange[]) => {
+    if (!state) return;
+    const { revisionId } = state;
+    if (!changes || changes.some((change) => change.kind === "annotations" && change.revisionId === revisionId)) {
+      const request = ++annotationRequest.current;
+      const current = () => stateRef.current === state && annotationRequest.current === request;
+      void desktop.query({ type: "coreAnnotationRead", root, revisionId }).then(
+        ({ sidecar }) => {
+          if (current()) setAnnotations(sidecar.records);
+        },
+        (error: Error) => {
+          if (current()) setAnnotationMessage(error.message);
+        },
+      );
     }
+    if (!changes || changes.some((change) => change.kind === "verification" && change.revisionId === revisionId)) {
+      const request = ++verificationRequest.current;
+      const current = () => stateRef.current === state && verificationRequest.current === request;
+      void desktop.query({ type: "corePdfReadVerification", root, revisionId }).then(
+        (records) => {
+          if (!current()) return;
+          setVerification(records);
+          setVerificationError(null);
+        },
+        (error: Error) => {
+          if (current())
+            setVerificationError(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+        },
+      );
+    }
+    if (
+      language === null ||
+      (changes &&
+        !changes.some(
+          (change) => change.kind === "translation" && change.revisionId === revisionId && change.language === language,
+        ))
+    )
+      return;
+    const read = desktop.query({ type: "coreTranslationRead", root, revisionId, language });
+    translationRead.current = read;
+    const current = () =>
+      stateRef.current === state && languageRef.current === language && translationRead.current === read;
+    void read.then(
+      (projection) => {
+        if (!current()) return;
+        setTranslation(projection);
+        setTranslationBusy(projection.running === true);
+      },
+      (error: Error) => {
+        if (current())
+          setTranslationStatus(
+            `译文刷新失败：${error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")}`,
+          );
+      },
+    );
+  });
+
+  useEffect(() => {
+    refreshSidecars();
+  }, [state]);
+
+  useEffect(() => {
+    const stop = desktop.watchProject(root, (changes) => {
+      if (changes.some((change) => change.kind === "recover" || change.kind === "current")) {
+        setLocalEpoch((value) => value + 1);
+      } else refreshSidecars(changes);
+    });
+    return () => {
+      translationEpoch.current = 0;
+      stop();
+    };
+  }, [root]);
+
+  useEffect(() => {
+    let disposed = false;
     (async () => {
-      let core: ProjectCoreSnapshot;
-      try {
-        core = await desktop.invoke<ProjectCoreSnapshot>({ type: "coreOpen", root });
-      } catch (error) {
-        // current 损坏／引用不完整：阅读器自身呈现恢复状态，
-        // 不让打开链路整体失败退回启动页。
-        if (disposed || request !== requestRef.current) return;
-        setMessage((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-        setStatus("error");
+      const core = await desktop.query({ type: "coreOpen", root });
+      if (disposed) return;
+      const revision = core.currentRevision;
+      if (revision && stateRef.current?.revisionId === revision.revisionId) {
+        refreshSidecars();
         return;
       }
-      if (disposed || request !== requestRef.current) return;
-      if (!core.currentRevision) {
+      setState(null);
+      translationEpoch.current++;
+      translationRead.current = null;
+      setTranslation(null);
+      setTranslationBusy(false);
+      setTranslationStatus("");
+      setToolbar(null);
+      setAnnotations([]);
+      setVerification([]);
+      setVerificationError(null);
+      if (!revision) {
         setStatus("empty");
         return;
       }
-      const revision = core.currentRevision;
-      const [treeValue, snapshot, context, verification] = await Promise.all([
-        desktop.invoke<unknown>({
+      setStatus("loading");
+      const [tree, snapshot, context] = await Promise.all([
+        desktop.query({
           type: "coreReadDocument",
           root,
           revisionId: revision.revisionId,
           tree: "document",
         }),
-        desktop.invoke<Record<string, unknown>>({
+        desktop.query({
           type: "coreReadSource",
           root,
           sourceSnapshotId: revision.sourceSnapshotId,
         }),
-        desktop.invoke<ProjectRevisionContext>({
+        desktop.query({
           type: "coreReadRevisionContext",
           root,
           revisionId: revision.revisionId,
         }),
-        // 核验记录缺失不影响阅读；读取失败如实标记，不冒充“无核验记录”。
-        desktop
-          .invoke<VerificationRecord[]>({
-            type: "corePdfReadVerification",
-            root,
-            revisionId: revision.revisionId,
-          })
-          .then(
-            (records) => ({ records, error: null as string | null }),
-            (error: Error) => ({
-              records: [] as VerificationRecord[],
-              error: error.message.replace(/^Error invoking remote method '[^']+': Error: /, ""),
-            }),
-          ),
       ]);
-      if (disposed || request !== requestRef.current) return;
+      if (disposed) return;
       // 结构校验由主进程读取路径承担；渲染层对受损 current 仍按投影防御
       // （危险链接降级、raw 白名单消毒），不以拒绝渲染代替安全降级。
-      const tree = treeValue as DocumentTree;
       const projection = buildReaderProjection(tree);
       setState({
         revisionId: revision.revisionId,
@@ -555,13 +599,11 @@ export function FullReader({
         context,
         snapshot,
         snapshotWarnings: readDiagnosticArray(snapshot.warnings),
-        verification: verification.records,
-        verificationError: verification.error,
       });
-      setToolbar(null);
       setStatus("ready");
     })().catch((error: Error) => {
-      if (disposed || request !== requestRef.current) return;
+      if (disposed) return;
+      setState(null);
       setMessage(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
       setStatus("error");
     });
@@ -569,62 +611,6 @@ export function FullReader({
       disposed = true;
     };
   }, [root, epoch, localEpoch]);
-
-  // 渐进刷新：译文 index 每次原子推进即重读当前语言投影；
-  // 只替换句级内容，不重排阅读位置、不强制 reload。
-  useEffect(() => {
-    if (status !== "ready" || !state || language === null) return;
-    const revisionId = state.revisionId;
-    let disposed = false;
-    const stop = desktop.watchTranslation(root, (changedLanguage) => {
-      if (changedLanguage !== language || disposed) return;
-      void desktop
-        .invoke<TranslationReadCommandResult>({ type: "coreTranslationRead", root, revisionId, language })
-        .then((projection) => {
-          if (!disposed && stateRef.current?.revisionId === revisionId && languageRef.current === language) {
-            setTranslation(projection);
-            setTranslationBusy(projection.running === true);
-          }
-        })
-        .catch((error: Error) => {
-          if (!disposed && stateRef.current?.revisionId === revisionId && languageRef.current === language)
-            setTranslationStatus(
-              `译文刷新失败：${error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")}`,
-            );
-        });
-    });
-    return () => {
-      disposed = true;
-      stop();
-    };
-  }, [status, state, root, language]);
-
-  // revision 推进（修正／来源更新发布）：语言视图保持，按新 current 重读迁移后的
-  // 译文投影；旧 revision 投影不得冒充新原文的译文。不自动发起模型请求。
-  useEffect(() => {
-    const revisionId = stateRef.current?.revisionId;
-    if (status !== "ready" || !revisionId || language === null) return;
-    const target = language;
-    let disposed = false;
-    void desktop
-      .invoke<TranslationReadCommandResult>({ type: "coreTranslationRead", root, revisionId, language: target })
-      .then((projection) => {
-        if (!disposed && stateRef.current?.revisionId === revisionId && languageRef.current === target)
-          setTranslation(projection);
-      })
-      .catch((error: Error) => {
-        if (!disposed && stateRef.current?.revisionId === revisionId && languageRef.current === target) {
-          // 读取失败不保留旧 revision 的 ready 内容：清除投影并给出可行动错误。
-          setTranslation(null);
-          setTranslationStatus(
-            `译文读取失败：${error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")}请重试语言切换。`,
-          );
-        }
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [status, state, root, language]);
 
   // 正文推进后，旧 revision 排队的显式动作不得在新 current 上自动执行
   // （重译授权已绑定 expectedBaseRevision）；清空并提示重新发起。
@@ -655,7 +641,6 @@ export function FullReader({
       ? translation
       : null;
 
-  // 语言视图句级投影：选区索引与渲染共用同一 memo，translation:changed 渐进刷新。
   // 投影身份显式键控 (revisionId, language)：语言互切或 revision 推进后，
   // 旧投影在新读取完成前不得进入渲染（迟到/失败响应不冒充当前视图）。
   const translationViews = useMemo(
@@ -1022,23 +1007,6 @@ export function FullReader({
     setToolbar(null);
   }
 
-  useEffect(() => {
-    if (!state) return;
-    let cancelled = false;
-    setAnnotations([]);
-    desktop
-      .invoke<{ sidecar: AnnotationSidecar }>({ type: "coreAnnotationRead", root, revisionId: state.revisionId })
-      .then(({ sidecar }) => {
-        if (!cancelled) setAnnotations(sidecar.records);
-      })
-      .catch((error: Error) => {
-        if (!cancelled) setAnnotationMessage(error.message);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [root, state]);
-
   async function mutateAnnotation(mutation: AnnotationMutation) {
     if (!state || annotationBusy) return;
     setAnnotationBusy(true);
@@ -1050,12 +1018,15 @@ export function FullReader({
         revisionId: state.revisionId,
         mutation,
       });
+      if (!articleRef.current || stateRef.current !== state) return;
+      annotationRequest.current++;
       setAnnotations(result.sidecar.records);
       setAnnotationDraft(null);
       setAnnotationComment("");
       setToolbar(null);
       window.getSelection()?.removeAllRanges();
     } catch (error) {
+      if (stateRef.current !== state) return;
       setAnnotationMessage((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
     } finally {
       setAnnotationBusy(false);
@@ -1097,8 +1068,8 @@ export function FullReader({
     return collected;
   }, [state, panelOpen]);
   const verificationSummary = useMemo(
-    () => (state ? summarizeVerification(state.tree, state.verification) : null),
-    [state],
+    () => (state ? summarizeVerification(state.tree, verification) : null),
+    [state, verification],
   );
   function locateBlock(blockId: string) {
     const article = articleRef.current;
@@ -1224,12 +1195,24 @@ export function FullReader({
     setTranslationStatus("正在读取译文…");
     const stale = () => epochAtStart !== translationEpoch.current || stateRef.current !== current;
     try {
-      const existing = await desktop.invoke<TranslationReadCommandResult>({
+      let read = desktop.query({
         type: "coreTranslationRead",
         root,
         revisionId: current.revisionId,
         language: target,
       });
+      translationRead.current = read;
+      let existing: TranslationProjection;
+      for (;;) {
+        try {
+          existing = await read;
+          if (read === translationRead.current) break;
+        } catch (error) {
+          if (read === translationRead.current) throw error;
+        }
+        if (stale() || !translationRead.current) return;
+        read = translationRead.current;
+      }
       if (stale()) return;
       setTranslation(existing);
       setTranslationBusy(existing.running === true);
@@ -1302,6 +1285,7 @@ export function FullReader({
         expectedBaseRevision: current.revisionId,
       });
       if (stale()) return;
+      translationRead.current = null;
       if (started.status === "finished") {
         setTranslation(started.projection);
         setTranslationBusy(started.projection.running === true);
@@ -1333,8 +1317,6 @@ export function FullReader({
     }
   }
 
-  // 显式补译／更新过期译文／强制重译（SPEC-translation §8）：补译与更新只处理目标状态，
-  // 重译逐单元原子替换 ready/stale/gap；费用提示与任务状态可见，渐进刷新由 translation:changed 承担。
   async function runTranslationAction(action: TranslationAction) {
     if (!state || language === null) return;
     if (translationBusy) {
@@ -1374,6 +1356,7 @@ export function FullReader({
             },
       );
       if (stale()) return;
+      translationRead.current = null;
       if (result.status === "finished") {
         setTranslation(result.projection);
         setTranslationBusy(result.projection.running === true);
@@ -1401,8 +1384,7 @@ export function FullReader({
         setTranslation(result.projection);
         if (result.reason === "busy") {
           // 本地 busy 滞后于主进程：动作放回队首，保持在途状态；
-          // 不改 pendingActions 状态（避免 busy 期间的排空效应把动作移丢），
-          // 由 translation:changed/停止/重读把 busy 落定后再排空。
+          // 保留 pendingActions 状态，等待任务落定后再排空。
           pendingActionsRef.current = [action, ...pendingActionsRef.current];
           setTranslationBusy(true);
           setTranslationStatus("该语言已有翻译任务在运行，动作已排队，译文将渐进出现。");
@@ -1471,25 +1453,27 @@ export function FullReader({
     pendingActionsRef.current = [];
     setPendingActions([]);
     setConfirmRetranslateFull(false);
-    ++translationEpoch.current;
+    const epochAtStart = ++translationEpoch.current;
+    const stale = () => epochAtStart !== translationEpoch.current || stateRef.current !== state;
     try {
       await desktop.invoke({ type: "coreTranslationStop", root, language: target });
-      if (languageRef.current !== target) return;
-      const projection = await desktop.invoke<TranslationReadCommandResult>({
+      if (stale()) return;
+      const read = desktop.query({
         type: "coreTranslationRead",
         root,
-        revisionId: stateRef.current!.revisionId,
+        revisionId: state.revisionId,
         language: target,
       });
-      if (languageRef.current === target) {
-        setTranslation(projection);
-        setTranslationBusy(projection.running === true);
-      }
+      translationRead.current = read;
+      const projection = await read;
+      if (stale()) return;
+      if (translationRead.current === read) setTranslation(projection);
       setTranslationStatus("已停止翻译：未发送批次已取消；已完成的译文保留，在途请求可能已产生费用。");
     } catch (error) {
-      setTranslationStatus((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+      if (!stale())
+        setTranslationStatus((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
     } finally {
-      setTranslationBusy(false);
+      if (!stale()) setTranslationBusy(false);
     }
   }
 
@@ -1666,10 +1650,10 @@ export function FullReader({
             verification={
               verificationSummary && {
                 counts: verificationSummary.counts,
-                records: state.verification,
+                records: verification,
               }
             }
-            verificationError={state.verificationError}
+            verificationError={verificationError}
             onLocate={locateBlock}
           />
         )}

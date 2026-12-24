@@ -2,12 +2,39 @@ import { contextBridge, ipcRenderer } from "electron";
 import type {
   AgentCommand,
   ChatSession,
-  Command,
+  ProjectCommand,
+  ProjectChange,
+  ProjectChangeBatch,
   Desktop,
   PdfUploadConfirmation,
   PdfUploadConfirmationReply,
 } from "../shared/contracts.js";
 import type { ParsingCommand } from "../shared/parsing.js";
+
+interface Subscription {
+  id: string;
+  sequence: number;
+  listeners: Set<(changes: ProjectChange[]) => void>;
+}
+
+const subscriptions = new Map<string, Subscription>();
+
+function subscribe(root: string) {
+  const entry: Subscription = { id: crypto.randomUUID(), sequence: 0, listeners: new Set() };
+  subscriptions.set(root, entry);
+  void ipcRenderer.invoke("project:watch", root, entry.id).catch((error: Error) => {
+    for (const listener of entry.listeners) listener([{ kind: "error", message: error.message }]);
+  });
+  return entry;
+}
+
+ipcRenderer.on("project:changed", (_event, batch: ProjectChangeBatch) => {
+  const entry = subscriptions.get(batch.root);
+  if (!entry || entry.id !== batch.subscription || batch.sequence <= entry.sequence) return;
+  const changes: ProjectChange[] = batch.sequence === entry.sequence + 1 ? batch.changes : [{ kind: "recover" }];
+  entry.sequence = batch.sequence;
+  for (const listener of entry.listeners) listener(changes);
+});
 
 const desktop: Desktop = {
   parsing: <T,>(command: ParsingCommand) => ipcRenderer.invoke("parsing:command", command) as Promise<T>,
@@ -17,24 +44,17 @@ const desktop: Desktop = {
     ipcRenderer.on("agent:changed", changed);
     return () => ipcRenderer.removeListener("agent:changed", changed);
   },
-  invoke: <T,>(command: Command) => ipcRenderer.invoke("project:command", command) as Promise<T>,
-  watchProject: (root, listener) => {
-    const changed = (_event: Electron.IpcRendererEvent, changedRoot: string, error?: string) => {
-      if (changedRoot === root) listener(error);
-    };
-    ipcRenderer.on("project:changed", changed);
-    void ipcRenderer.invoke("project:watch", root).catch((error) => listener(error.message));
+  query: (query) => ipcRenderer.invoke("project:query", query),
+  invoke: <T,>(command: ProjectCommand) => ipcRenderer.invoke("project:command", command) as Promise<T>,
+  watchProject(root, listener) {
+    const entry = subscriptions.get(root) ?? subscribe(root);
+    const notify = (changes: ProjectChange[]) => listener(changes);
+    entry.listeners.add(notify);
     return () => {
-      ipcRenderer.removeListener("project:changed", changed);
-      void ipcRenderer.invoke("project:watch", null).catch(() => {});
+      if (!entry.listeners.delete(notify) || entry.listeners.size) return;
+      subscriptions.delete(root);
+      void ipcRenderer.invoke("project:watch", null, entry.id).catch(() => {});
     };
-  },
-  watchTranslation: (root, listener) => {
-    const changed = (_event: Electron.IpcRendererEvent, changedRoot: string, language: "zh" | "en") => {
-      if (changedRoot === root) listener(language);
-    };
-    ipcRenderer.on("translation:changed", changed);
-    return () => ipcRenderer.removeListener("translation:changed", changed);
   },
   openLink: (url) => ipcRenderer.invoke("project:openLink", url),
   choose: (kind) => ipcRenderer.invoke("project:choose", kind),
