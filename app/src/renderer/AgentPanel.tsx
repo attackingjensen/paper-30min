@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { SessionDrafts } from "./session-drafts";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -24,41 +25,34 @@ import type { AgentCommand, AgentSettings, ChatSession, ThinkingLevel, ChatTool 
 export function AgentPanel({
   root,
   onSettings,
-  initialView,
-  onViewChange,
+  drafts,
+  inputRef,
   onOpenFile,
-  askDraft,
 }: {
   root: string;
   onSettings: () => void;
-  initialView?: { active: string; text: string; attachments?: ChatAttachment[] };
-  onViewChange: (view: { active: string; text: string; attachments?: ChatAttachment[] }) => void;
+  drafts: SessionDrafts;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
   onOpenFile: (path: string) => void;
-  /** Full 阅读器选区提问草稿：追加到输入框，不自动发送。 */
-  askDraft?: { id: number; text: string } | null;
 }) {
+  const [listed, setListed] = useState(false);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [active, setActive] = useState(initialView?.active ?? "");
-  const [text, setText] = useState(initialView?.text ?? "");
-  const [attachments, setAttachments] = useState<ChatAttachment[]>(initialView?.attachments ?? []);
+  const view = useSyncExternalStore(drafts.subscribe, drafts.snapshot);
+  const { active, text, attachments } = view;
   const [materials, setMaterials] = useState<ChatAttachment[]>([]);
   const [mention, setMention] = useState<{ from: number; to: number; query: string }>();
   const [choice, setChoice] = useState(0);
   const [preview, setPreview] = useState<{ title: string; text: string }>();
-  const inputRef = useRef<HTMLTextAreaElement>(null);
   const choices = materials.filter((item) =>
     `${item.label} ${item.value}`.toLowerCase().includes(mention?.query.toLowerCase() ?? ""),
   );
-  function addAttachments(items: ChatAttachment[]) {
-    setAttachments((old) => [
-      ...old,
-      ...items.filter((item) => !old.some((value) => value.kind === item.kind && value.value === item.value)),
-    ]);
-  }
   function choose(item: ChatAttachment) {
     if (!mention) return;
-    setText(text.slice(0, mention.from) + text.slice(mention.to));
-    addAttachments([item]);
+    const exists = attachments.some((value) => value.kind === item.kind && value.value === item.value);
+    drafts.edit({
+      text: text.slice(0, mention.from) + text.slice(mention.to),
+      attachments: exists ? attachments : [...attachments, item],
+    });
     setMention(undefined);
     inputRef.current?.focus();
   }
@@ -92,17 +86,6 @@ export function AgentPanel({
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
-  useEffect(() => {
-    onViewChange({ active, text, attachments });
-  }, [active, text, attachments, onViewChange]);
-  // 选区提问草稿按 id 去重追加；只进入输入框，发送仍由用户显式触发。
-  const lastAskDraft = useRef(0);
-  useEffect(() => {
-    if (!askDraft || askDraft.id === lastAskDraft.current) return;
-    lastAskDraft.current = askDraft.id;
-    setText((old) => (old ? `${old}\n${askDraft.text}` : askDraft.text));
-    inputRef.current?.focus();
-  }, [askDraft]);
   const update = useCallback(
     (state: ChatSession) => {
       if (state.root !== root) return;
@@ -116,6 +99,7 @@ export function AgentPanel({
   );
   useEffect(() => {
     let disposed = false;
+    const initial = drafts.snapshot();
     const unsubscribe = window.desktop.watchAgent((state) => {
       if (!disposed) update(state);
     });
@@ -124,7 +108,15 @@ export function AgentPanel({
       .then((items) => {
         if (disposed) return;
         for (const item of items) update(item);
-        setActive((id) => id || items[0]?.id || "");
+        setListed(true);
+        const selected = drafts.snapshot();
+        if (
+          !selected.text &&
+          !selected.attachments.length &&
+          !items.some((item) => item.id === selected.active) &&
+          selected === initial
+        )
+          drafts.select(items[0]?.id ?? "");
       })
       .catch((e) => {
         if (!disposed) setError(e.message);
@@ -133,7 +125,7 @@ export function AgentPanel({
       disposed = true;
       unsubscribe();
     };
-  }, [root, update]);
+  }, [root, update, drafts]);
   useEffect(() => {
     let disposed = false;
     void window.desktop
@@ -149,6 +141,8 @@ export function AgentPanel({
     };
   }, []);
   const current = sessions.find((s) => s.id === active);
+  const detached = listed ? drafts.detached(sessions) : [];
+  const restoring = !listed && !!active && !current;
   const selectedModel = catalog?.models.find((model) => model.id === catalog.selectedModelId);
   async function selectModel(modelId: string, thinking?: ThinkingLevel) {
     try {
@@ -178,7 +172,7 @@ export function AgentPanel({
       if (select) {
         follow.current = true;
         setAwayFromBottom(false);
-        setActive(state.id);
+        drafts.select(state.id);
       }
       return state;
     } catch (e) {
@@ -191,19 +185,25 @@ export function AgentPanel({
     if ((!text.trim() && !attachments.length) || pending) return;
     follow.current = true;
     setAwayFromBottom(false);
-    const conversation = current ?? (await command({ type: "create", root }, true));
-    if (!conversation) return;
+    let submitted = view;
+    if (restoring) return;
+    if (!current) {
+      const created = await command({ type: "create", root });
+      if (!created) return;
+      const bound = drafts.bind(created.id, view);
+      if (!bound) return;
+      submitted = bound;
+    }
     if (
       await command({
         type: "send",
         root,
-        id: conversation.id,
+        id: submitted.active,
         text,
         attachments,
       })
     ) {
-      setText("");
-      setAttachments([]);
+      drafts.sent(submitted);
       setPreview(undefined);
     }
   }
@@ -213,7 +213,7 @@ export function AgentPanel({
         <Sparkles />
         <span>Agent</span>
         <div className="session-switch">
-          {sessions.length > 0 && (
+          {(sessions.length > 0 || detached.length > 0) && (
             <>
               <select
                 aria-label="会话"
@@ -221,15 +221,18 @@ export function AgentPanel({
                 onChange={(e) => {
                   follow.current = true;
                   setAwayFromBottom(false);
-                  setActive(e.target.value);
-                  setText("");
-                  setAttachments([]);
+                  drafts.select(e.target.value);
                   setPreview(undefined);
                   setMention(undefined);
                   setError("");
                 }}
               >
-                {!active && <option value="">选择会话</option>}
+                {!active && !detached.includes("") && <option value="">选择会话</option>}
+                {detached.map((id) => (
+                  <option key={id} value={id}>
+                    未发送的草稿 {id.slice(0, 8)}
+                  </option>
+                ))}
                 {sessions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.title}
@@ -246,8 +249,6 @@ export function AgentPanel({
           disabled={pending}
           onClick={async () => {
             if (!(await command({ type: "create", root }, true))) return;
-            setText("");
-            setAttachments([]);
             setPreview(undefined);
             setMention(undefined);
           }}
@@ -370,7 +371,7 @@ export function AgentPanel({
                 <button
                   aria-label={`移除 ${item.label}`}
                   onClick={() => {
-                    setAttachments((old) => old.filter((value) => value !== item));
+                    drafts.edit({ attachments: attachments.filter((value) => value !== item) });
                     setPreview(undefined);
                   }}
                 >
@@ -417,7 +418,7 @@ export function AgentPanel({
             value={text}
             maxLength={100000}
             onChange={(e) => {
-              setText(e.target.value);
+              drafts.edit({ text: e.target.value });
               updateMention(e.target);
             }}
             onSelect={(event) => updateMention(event.currentTarget)}
@@ -447,7 +448,7 @@ export function AgentPanel({
               if (event.ctrlKey) {
                 const input = event.currentTarget;
                 input.setRangeText("\n", input.selectionStart, input.selectionEnd, "end");
-                setText(input.value);
+                drafts.edit({ text: input.value });
               } else if (!event.repeat) {
                 void send();
               }
@@ -544,7 +545,7 @@ export function AgentPanel({
               )}
               <IconButton
                 label={current?.busy ? "补充消息" : "发送消息"}
-                disabled={pending || (!text.trim() && !attachments.length) || current?.stopping}
+                disabled={restoring || pending || (!text.trim() && !attachments.length) || current?.stopping}
                 onClick={() => void send()}
               >
                 <ArrowUp />

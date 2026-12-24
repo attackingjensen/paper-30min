@@ -1,3 +1,4 @@
+import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { EditorState } from "@codemirror/state";
 import type { DocumentTab, MarkdownFile, MarkdownSave } from "../shared/contracts";
@@ -11,16 +12,21 @@ export interface MarkdownDraft {
   loading: boolean;
   readId: number;
   saving: boolean;
-  editor?: EditorState;
-  mode: "read" | "edit" | "split";
-  scroll: number;
-  readScroll: number;
-  cursor: number;
   revision: number;
   composing?: boolean;
   saveTimer?: ReturnType<typeof setTimeout>;
   pendingSave?: Promise<void>;
 }
+export interface MarkdownView {
+  editor?: EditorState;
+  snapshot?: ReturnType<EditorView["scrollSnapshot"]>;
+  mode: "read" | "edit" | "split";
+  scroll: number;
+  readScroll: number;
+  cursor: number;
+  text?: string;
+}
+
 export const isMarkdown = (path?: string) => !!path && /\.(md|markdown)$/i.test(path);
 export const isDirty = (draft: MarkdownDraft) => !!draft.file && draft.text !== draft.file.text;
 
@@ -31,11 +37,16 @@ export function useMarkdownDocuments(
   notifySaving: (message: string) => void,
 ) {
   const [, render] = useReducer((n) => n + 1, 0);
-  const store = useRef<{ root?: string; drafts: Map<string, MarkdownDraft> }>({
+  const store = useRef<{
+    root?: string;
+    drafts: Map<string, MarkdownDraft>;
+    views: Map<string, MarkdownView>;
+  }>({
     drafts: new Map(),
+    views: new Map(),
   });
-  if (store.current.root !== root) store.current = { root, drafts: new Map() };
-  const drafts = store.current.drafts;
+  if (store.current.root !== root) store.current = { root, drafts: new Map(), views: new Map() };
+  const { drafts, views } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
     if (alive()) render();
@@ -59,7 +70,6 @@ export function useMarkdownDocuments(
         if (!draft.file || !isDirty(draft) || draft.text === file.text) {
           if (draft.text !== file.text) {
             draft.text = file.text;
-            draft.editor = undefined;
             draft.revision++;
           }
           draft.error = "";
@@ -73,7 +83,6 @@ export function useMarkdownDocuments(
           draft.external = null;
           draft.error = "文件已被删除或移动，你的内容仍保留在此标签中。";
         }
-        // Keep the last loaded text and user's input even when the path disappeared.
       } finally {
         if (latest()) {
           draft.loading = false;
@@ -97,16 +106,21 @@ export function useMarkdownDocuments(
           loading: true,
           saving: false,
           error: "",
-          mode: tab.markdown?.mode ?? "read",
-          scroll: tab.markdown?.scroll ?? 0,
-          readScroll: tab.markdown?.readScroll ?? 0,
-          cursor: tab.markdown?.cursor ?? 0,
         };
         drafts.set(tab.path!, draft);
         void sync(draft);
       }
+      if (!views.has(tab.key)) {
+        views.set(tab.key, {
+          mode: tab.markdown?.mode ?? "read",
+          scroll: tab.markdown?.scroll ?? 0,
+          readScroll: tab.markdown?.readScroll ?? 0,
+          cursor: tab.markdown?.cursor ?? 0,
+        });
+        notify();
+      }
     }
-  }, [root, tabs, drafts, sync]);
+  }, [root, tabs, drafts, views, notify, sync]);
 
   function changed(draft: MarkdownDraft) {
     clearTimeout(draft.saveTimer);
@@ -193,6 +207,7 @@ export function useMarkdownDocuments(
   }
   return {
     drafts,
+    views,
     reload: (paths?: ReadonlySet<string>) => {
       for (const draft of drafts.values()) {
         if (!paths || paths.has(draft.path)) void sync(draft);
@@ -203,7 +218,9 @@ export function useMarkdownDocuments(
     save,
     flush,
     mayLeave,
-    forget: (path: string) => {
+    forget: (key: string, path: string) => {
+      views.delete(key);
+      if (tabs.some((tab) => tab.key !== key && tab.path === path)) return;
       clearTimeout(drafts.get(path)?.saveTimer);
       drafts.delete(path);
     },

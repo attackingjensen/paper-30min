@@ -1,3 +1,4 @@
+import { CorrectionDrafts } from "./reader/correction-draft";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -35,7 +36,7 @@ import { usePanelLayout } from "./usePanelLayout";
 import { PdfReader } from "./PdfReader";
 import { MarkdownDocument } from "./MarkdownDocument";
 import { AgentPanel } from "./AgentPanel";
-import type { ChatAttachment } from "../shared/chat-input";
+import { SessionDrafts } from "./session-drafts";
 import type { ParsingSettings, PdfParseTaskRecord } from "../shared/parsing";
 import type { ReadingPosition } from "../shared/reader/position";
 import { AgentSettingsForm } from "./AgentSettingsForm";
@@ -107,9 +108,7 @@ export function App() {
   const directoryRequest = useRef(0);
   const [readerRefresh, setReaderRefresh] = useState(0);
   const [fileRefresh, setFileRefresh] = useState(0);
-  // Full 阅读器选区提问：进入右侧持续对话草稿，不自动发送。
-  const [askDraft, setAskDraft] = useState<{ id: number; text: string } | null>(null);
-  const askDraftId = useRef(0);
+  const composer = useRef<HTMLTextAreaElement>(null);
   function confirmAction(request: ConfirmationRequest): Promise<boolean> {
     if (confirmationReply.current) return Promise.resolve(false);
     const { promise, resolve } = Promise.withResolvers<boolean>();
@@ -181,6 +180,17 @@ export function App() {
       if (!activeRoot.current) setError(error.message);
     });
   }
+  const correctionTabs = useRef(new Map<string, CorrectionDrafts>());
+  useEffect(() => {
+    const protect = (event: BeforeUnloadEvent) => {
+      if ([...correctionTabs.current.values()].some((tab) => tab.size)) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, []);
   const documents = useMarkdownDocuments(
     root,
     tabs,
@@ -193,7 +203,15 @@ export function App() {
     setError,
   );
   const positions = useRef<Record<string, Record<string, PdfPosition>>>({});
-  const agentViews = useRef<Record<string, { active: string; text: string; attachments?: ChatAttachment[] }>>({});
+  const agentViews = useRef(new Map<string, SessionDrafts>());
+  function sessionDrafts(directory: string) {
+    let drafts = agentViews.current.get(directory);
+    if (!drafts) {
+      drafts = new SessionDrafts();
+      agentViews.current.set(directory, drafts);
+    }
+    return drafts;
+  }
   // Full 阅读器逻辑位置：按工程 root 隔离（tab key 固定为 paper），
   // reader 捕获后经 saveReaderPosition 持久化；重开工程按锚点恢复。
   const readerPositions = useRef<Record<string, ReadingPosition>>({});
@@ -338,7 +356,7 @@ export function App() {
   function openPath(filePath: string, activate?: () => void, request?: number) {
     return openTab(
       {
-        key: filePath,
+        key: isMarkdown(filePath) ? (tabs.find((t) => t.path === filePath)?.key ?? crypto.randomUUID()) : filePath,
         path: filePath,
         title: filePath.split("/").at(-1)!,
       },
@@ -368,7 +386,21 @@ export function App() {
     navigationRequest.current++;
     const path = tabs.find((t) => t.key === key)?.path;
     if (path && !(await documents.mayLeave(path))) return;
-    if (path) documents.forget(path);
+    if (root && key === "paper") {
+      const id = JSON.stringify([root, key]);
+      const drafts = correctionTabs.current.get(id);
+      if (
+        drafts?.size &&
+        !(await confirmAction({
+          title: "放弃未发布的修正",
+          description: "关闭此页签会丢弃 " + drafts.size + " 份修正草稿。确定关闭吗？",
+          confirmLabel: "放弃并关闭",
+        }))
+      )
+        return;
+      correctionTabs.current.delete(id);
+    }
+    if (path) documents.forget(key, path);
     if (activeRoot.current !== root) return;
     setTabs((currentTabs) => {
       const remaining = currentTabs.filter((t) => t.key !== key);
@@ -529,8 +561,19 @@ export function App() {
       saved[to] = saved[from];
       delete saved[from];
     }
-    setTabs((old) => old.map((t) => (t.path === from ? { ...t, key: to, path: to, title: to.split("/").at(-1)! } : t)));
-    setActive((old) => (old === from ? to : old));
+    setTabs((old) =>
+      old.map((t) =>
+        t.path === from
+          ? {
+              ...t,
+              key: isMarkdown(from) ? t.key : to,
+              path: to,
+              title: to.split("/").at(-1)!,
+            }
+          : t,
+      ),
+    );
+    if (!isMarkdown(from)) setActive((old) => (old === from ? to : old));
   }
   const pdfPath = pdf ? `sources/${pdf.sourceSnapshotId}/paper.pdf` : undefined;
   const separator =
@@ -548,25 +591,38 @@ export function App() {
   }
   function contentView() {
     if (!current) return <EmptyState>尚未打开文档</EmptyState>;
-    if (!current.path && current.key === "paper" && root)
+    if (!current.path && current.key === "paper" && root) {
+      const id = JSON.stringify([root, current.key]);
+      let drafts = correctionTabs.current.get(id);
+      if (!drafts) {
+        drafts = new CorrectionDrafts();
+        correctionTabs.current.set(id, drafts);
+      }
       return (
         <FullReader
-          key={root}
+          key={id}
+          drafts={drafts}
           root={root}
           epoch={readerRefresh}
           savedPosition={readerPositions.current[root] ?? null}
           onPosition={(position) => saveReaderPosition(root, position)}
-          onAsk={(text) => {
+          onAsk={(action) => {
+            sessionDrafts(root).ask(action);
             setRight(true);
-            setAskDraft({ id: ++askDraftId.current, text });
+            requestAnimationFrame(() => {
+              if (activeRoot.current === root) composer.current?.focus();
+            });
           }}
         />
       );
+    }
     if (current.path && isMarkdown(current.path)) {
       const draft = documents.drafts.get(current.path);
-      return draft ? (
+      const pane = documents.views.get(current.key);
+      return draft && pane ? (
         <MarkdownDocument
-          key={root + "/" + current.path}
+          key={JSON.stringify([root, current.key])}
+          pane={pane}
           root={root!}
           draft={draft}
           onChange={() => documents.changed(draft)}
@@ -575,7 +631,7 @@ export function App() {
           onPosition={(position) => {
             const updatePosition = (items: Tab[]) =>
               items.map((t) =>
-                t.path === draft.path && JSON.stringify(t.markdown) !== JSON.stringify(position)
+                t.key === current.key && JSON.stringify(t.markdown) !== JSON.stringify(position)
                   ? { ...t, markdown: position }
                   : t,
               );
@@ -958,11 +1014,8 @@ export function App() {
                   key={root}
                   root={root!}
                   onSettings={() => setSettings("agent")}
-                  initialView={agentViews.current[root!]}
-                  askDraft={askDraft}
-                  onViewChange={(view) => {
-                    agentViews.current[root!] = view;
-                  }}
+                  drafts={sessionDrafts(root!)}
+                  inputRef={composer}
                 />
               </div>
             </div>

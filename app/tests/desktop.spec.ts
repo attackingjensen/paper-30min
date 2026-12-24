@@ -1,3 +1,4 @@
+import { measureWorkspace } from "./workspace-sample";
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import path from "node:path";
@@ -2341,6 +2342,90 @@ test("Markdown 组合输入、撤销与保存失败不破坏原文件", async ()
 
   await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
   await expect.poll(() => fs.readFile(note, "utf8")).toBe("# 中文输入\r\n原文\r\n恢复输入");
+  await cdp.detach();
+});
+
+test("Markdown 保存中切换页签，往返设置并改名后仍在原位置编辑", async () => {
+  await create(fixture, path.join(sandbox, "projects"));
+  const notes = path.join(sandbox, "projects/研究工程/notes");
+  const original = "正文\n".repeat(150) + "AB";
+  await fs.writeFile(path.join(notes, "甲.md"), original);
+  await page.getByRole("button", { name: "笔记", exact: true }).click();
+  const cdp = await page.context().newCDPSession(page);
+  const heap = async () => {
+    await cdp.send("HeapProfiler.collectGarbage");
+    return (await cdp.send("Runtime.getHeapUsage")).usedSize;
+  };
+  const before = process.env.PAPER30MIN_WORKSPACE_SAMPLE ? await heap() : undefined;
+  await page.getByRole("button", { name: "甲.md", exact: true }).click();
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Markdown 源码" });
+  await editor.press("Control+End");
+  await editor.press("ArrowLeft");
+  await measureWorkspace(page, "key", async () => {
+    await editor.press("x");
+    await expect(editor).toContainText("AxB");
+  });
+  const scroll = page.locator(".cm-scroller");
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await measureWorkspace(page, "save", async () => {
+    await editor.press("Control+s");
+    await expect.poll(() => fs.readFile(path.join(notes, "甲.md"), "utf8")).toBe(original.replace("AB", "AxB"));
+  });
+  if (before !== undefined) console.log("workspace-heap-delta", (await heap()) - before);
+  const gate = await desktop.evaluateHandle(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, command: { type: string }) => Promise<unknown>;
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+    const invoke = handlers.get("project:command")!;
+    const pending = Promise.withResolvers<void>();
+    const state = {
+      held: false,
+      release() {
+        pending.resolve();
+        handlers.set("project:command", invoke);
+      },
+    };
+    handlers.set("project:command", async (event, command) => {
+      if (command.type === "saveMarkdown") {
+        state.held = true;
+        await pending.promise;
+      }
+      return invoke(event, command);
+    });
+    return state;
+  });
+  try {
+    await editor.press("y");
+    await editor.press("Control+s");
+    await expect.poll(() => gate.evaluate((g) => g.held)).toBe(true);
+    const top = await scroll.evaluate((el) => {
+      el.scrollTop = 1000;
+      return el.scrollTop;
+    });
+    expect(top).toBe(1000);
+    await page.getByRole("tab", { name: "笔记", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await measureWorkspace(page, "tab", async () => {
+      await page.getByRole("tab", { name: /甲.md/ }).click();
+      await expect(editor).toBeVisible();
+    });
+    await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(top);
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await page.getByRole("button", { name: "返回工作台", exact: true }).click();
+    await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(top);
+    await editor.press("z");
+    await expect(editor).toContainText("AxyzB");
+  } finally {
+    await gate.evaluate((g) => g.release());
+  }
+  await page.getByRole("button", { name: "改名或移动" }).click();
+  await page.getByLabel("工程内相对路径").fill("notes/乙.md");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "乙.md" })).toBeVisible();
+  await editor.press("w");
+  await editor.press("Control+s");
+  await expect.poll(() => fs.readFile(path.join(notes, "乙.md"), "utf8")).toBe(original.replace("AB", "AxyzwB"));
+  expect(await fs.readdir(notes)).not.toContain("甲.md");
   await cdp.detach();
 });
 

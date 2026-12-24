@@ -1,8 +1,9 @@
+import type { CorrectionDrafts } from "./correction-draft";
 // Full 全文阅读器（SPEC-reader §1–2，paper-30min-qa3.1）。
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
 // 原始 HTML 或云端 Markdown 作为另一份正文。渲染层不发隐式远端请求：
 // 图片经 paper30min 受管协议，外链经主进程受控打开入口。
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useSyncExternalStore, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { ProjectChange, ProjectRevisionContext } from "../../shared/contracts";
@@ -373,6 +374,7 @@ interface SelectionToolbarState {
 }
 
 export function FullReader({
+  drafts,
   root,
   epoch = 0,
   onAsk,
@@ -380,9 +382,10 @@ export function FullReader({
   onPosition,
 }: {
   root: string;
+  drafts: CorrectionDrafts;
   epoch?: number;
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
-  onAsk?: (draft: string) => void;
+  onAsk?: (action: { text: string }) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
   savedPosition?: ReadingPosition | null;
   /** 位置捕获回调：workspace 决定持久化时机；reader 不直接写文件。 */
@@ -406,7 +409,7 @@ export function FullReader({
   const [notice, setNotice] = useState<PositionNotice | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
-  const [correctingUnit, setCorrectingUnit] = useState<string | null>(null);
+  const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.current);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
   const [candidate, setCandidate] = useState<(DocumentMergeResult & { root: string; sourceSnapshotId: string }) | null>(
     null,
@@ -1003,7 +1006,7 @@ export function FullReader({
     const body = toolbar.quote
       ? `> ${toolbar.quote.split("\n").join("\n> ")}\n\n（上下文：${toolbar.context}）`
       : "（该选区包含无法精确映射的内容，已按块级锚点降级。）";
-    onAsk(`${header}\n${body}\n\n`);
+    onAsk({ text: `${header}\n${body}\n\n` });
     setToolbar(null);
   }
 
@@ -1670,17 +1673,24 @@ export function FullReader({
             }}
           />
         )}
+        {Array.from(drafts.targets()).map(
+          (id) =>
+            !state.tree.units[id] &&
+            id !== correctingUnit && (
+              <Button key={id} onClick={() => drafts.select(id)}>
+                找回已删除单元的草稿 {id.slice(0, 8)}
+              </Button>
+            ),
+        )}
         {correctingUnit && (
           <CorrectionHost
             key={`${state.revisionId}:${correctingUnit}`}
             root={root}
-            tab="paper"
+            drafts={drafts}
             tree={state.tree}
             baseRevision={state.revisionId}
             unitId={correctingUnit}
-            onClose={() => setCorrectingUnit(null)}
             onPublished={() => {
-              setCorrectingUnit(null);
               setLocalEpoch((value) => value + 1);
             }}
           />
@@ -1717,7 +1727,7 @@ export function FullReader({
                 <UnitView
                   key={item.blockId}
                   item={item}
-                  onCorrect={language === null ? (unitId) => setCorrectingUnit(unitId) : undefined}
+                  onCorrect={language === null ? (unitId) => drafts.select(unitId) : undefined}
                   onNavigate={navigateUnit}
                   translation={translatedUnit?.(item.unitId)}
                   onRetranslate={

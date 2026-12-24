@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invertedEffects } from "@codemirror/commands";
 import { EditorState, StateField, StateEffect } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -6,7 +6,7 @@ import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { markdownRenderer as renderer } from "../shared/markdown-references";
 import "katex/dist/katex.min.css";
-import { isDirty, type MarkdownDraft } from "./useMarkdownDocuments";
+import { isDirty, type MarkdownDraft, type MarkdownView } from "./useMarkdownDocuments";
 import "./markdown.css";
 import { Button } from "./ui/Button";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
@@ -41,6 +41,7 @@ function localPath(documentPath: string, href: string): string | null {
 export function MarkdownDocument({
   root,
   draft,
+  pane,
   onChange,
   onSave,
   onOpen,
@@ -48,10 +49,11 @@ export function MarkdownDocument({
 }: {
   root: string;
   draft: MarkdownDraft;
+  pane: MarkdownView;
   onChange: () => void;
   onSave: () => void;
   onOpen: (path: string) => void;
-  onPosition: (position: { mode: MarkdownDraft["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
+  onPosition: (position: { mode: MarkdownView["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLElement>(null);
@@ -65,93 +67,102 @@ export function MarkdownDocument({
     positionTimer.current = setTimeout(
       () =>
         callbacks.current.onPosition({
-          mode: draft.mode,
-          scroll: draft.scroll,
-          readScroll: draft.readScroll,
-          cursor: draft.cursor,
+          mode: pane.mode,
+          scroll: pane.scroll,
+          readScroll: pane.readScroll,
+          cursor: pane.cursor,
         }),
       180,
     );
-  }, [draft]);
+  }, [pane]);
   const readOnly = /^sources\//i.test(draft.path);
-  const editing = !readOnly && draft.mode !== "read";
-  useEffect(() => {
+  const editing = !readOnly && pane.mode !== "read";
+  useLayoutEffect(() => {
     if (!host.current || !editing || !draft.file) return;
-    const state =
-      draft.editor ??
-      EditorState.create({
-        doc: normalize(draft.text),
-        selection: {
-          anchor: Math.min(draft.cursor, normalize(draft.text).length),
+    const extensions = [
+      basicSetup,
+      lineEndings.init(() => draft.text.match(/\r\n|\r|\n/g) ?? []),
+      invertedEffects.of((transaction) =>
+        transaction.docChanged ? [restoreEndings.of(transaction.startState.field(lineEndings))] : [],
+      ),
+      markdown(),
+      EditorView.lineWrapping,
+      EditorView.domEventHandlers({
+        compositionstart() {
+          draft.composing = true;
+          callbacks.current.onChange();
         },
-        extensions: [
-          basicSetup,
-          lineEndings.init(() => draft.text.match(/\r\n|\r|\n/g) ?? []),
-          invertedEffects.of((transaction) =>
-            transaction.docChanged ? [restoreEndings.of(transaction.startState.field(lineEndings))] : [],
-          ),
-          markdown(),
-          EditorView.lineWrapping,
-          EditorView.domEventHandlers({
-            compositionstart() {
-              draft.composing = true;
-              callbacks.current.onChange();
+        compositionend() {
+          draft.composing = false;
+          callbacks.current.onChange();
+        },
+      }),
+      EditorView.contentAttributes.of({
+        "aria-label": "Markdown 源码",
+        spellcheck: "false",
+      }),
+      keymap.of([
+        {
+          key: "Mod-s",
+          run: () => {
+            callbacks.current.onSave();
+            return true;
+          },
+        },
+      ]),
+      EditorView.theme({
+        "&": { height: "100%", fontSize: "14px" },
+        ".cm-scroller": {
+          overflow: "auto",
+          fontFamily: "Consolas, 'Microsoft YaHei', monospace",
+        },
+        ".cm-content": { padding: "18px 0" },
+        "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
+          backgroundColor: "var(--accent-soft) !important",
+        },
+      }),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          const endings = update.state.field(lineEndings);
+          let index = 0;
+          draft.text = update.state.doc.toString().replace(/\n/g, () => endings[index++]);
+          pane.text = draft.text;
+          callbacks.current.onChange();
+        }
+        pane.editor = update.state;
+        pane.cursor = update.state.selection.main.head;
+      }),
+    ];
+    const snapshot = pane.text === draft.text ? pane.snapshot : undefined;
+    const state =
+      pane.editor && pane.text === draft.text
+        ? pane.editor.update({
+            effects: StateEffect.reconfigure.of(extensions),
+          }).state
+        : EditorState.create({
+            doc: normalize(draft.text),
+            selection: {
+              anchor: Math.min(pane.cursor, normalize(draft.text).length),
             },
-            compositionend() {
-              draft.composing = false;
-              callbacks.current.onChange();
-            },
-          }),
-          EditorView.contentAttributes.of({
-            "aria-label": "Markdown 源码",
-            spellcheck: "false",
-          }),
-          keymap.of([
-            {
-              key: "Mod-s",
-              run: () => {
-                callbacks.current.onSave();
-                return true;
-              },
-            },
-          ]),
-          EditorView.theme({
-            "&": { height: "100%", fontSize: "14px" },
-            ".cm-scroller": {
-              overflow: "auto",
-              fontFamily: "Consolas, 'Microsoft YaHei', monospace",
-            },
-            ".cm-content": { padding: "18px 0" },
-            "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-              backgroundColor: "var(--accent-soft) !important",
-            },
-          }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
-              const endings = update.state.field(lineEndings);
-              let index = 0;
-              draft.text = update.state.doc.toString().replace(/\n/g, () => endings[index++]);
-              callbacks.current.onChange();
-            }
-            draft.editor = update.state;
-            draft.cursor = update.state.selection.main.head;
-          }),
-        ],
-      });
-    const view = new EditorView({ state, parent: host.current });
-    view.scrollDOM.scrollTop = draft.scroll;
+            extensions,
+          });
+    pane.text = draft.text;
+    pane.editor = state;
+    const view = new EditorView({ state, parent: host.current, scrollTo: snapshot });
+    if (!snapshot) view.scrollDOM.scrollTop = pane.scroll;
     const scrolled = () => {
-      draft.scroll = view.scrollDOM.scrollTop;
+      pane.scroll = view.scrollDOM.scrollTop;
       recordPosition();
     };
     view.scrollDOM.addEventListener("scroll", scrolled);
     return () => {
-      draft.scroll = view.scrollDOM.scrollTop;
+      pane.snapshot = view.scrollSnapshot();
+      pane.scroll = view.scrollDOM.scrollTop;
       callbacks.current.onPosition({
-        mode: draft.mode,
-        scroll: draft.scroll,
-        readScroll: draft.readScroll,
-        cursor: draft.cursor,
+        mode: pane.mode,
+        scroll: pane.scroll,
+        readScroll: pane.readScroll,
+        cursor: pane.cursor,
       });
       view.scrollDOM.removeEventListener("scroll", scrolled);
       view.destroy();
@@ -160,18 +171,18 @@ export function MarkdownDocument({
         callbacks.current.onChange();
       }
     };
-  }, [draft, editing, draft.loading, draft.revision, recordPosition]);
+  }, [pane, draft, editing, draft.loading, draft.revision, recordPosition]);
   useEffect(() => {
-    if (preview.current) preview.current.scrollTop = draft.readScroll;
-  }, [draft, draft.mode, draft.loading]);
+    if (preview.current) preview.current.scrollTop = pane.readScroll;
+  }, [pane, pane.mode, draft.loading]);
   useEffect(() => {
     const flush = () => {
       clearTimeout(positionTimer.current);
       callbacks.current.onPosition({
-        mode: draft.mode,
-        scroll: draft.scroll,
-        readScroll: draft.readScroll,
-        cursor: draft.cursor,
+        mode: pane.mode,
+        scroll: pane.scroll,
+        readScroll: pane.readScroll,
+        cursor: pane.cursor,
       });
     };
     window.addEventListener("beforeunload", flush);
@@ -179,7 +190,7 @@ export function MarkdownDocument({
       window.removeEventListener("beforeunload", flush);
       flush();
     };
-  }, [draft]);
+  }, [pane]);
 
   const html = useMemo(() => {
     const tokens = renderer.parse(draft.text.replace(/^\uFEFF/, ""), {});
@@ -205,15 +216,14 @@ export function MarkdownDocument({
     return renderer.renderer.render(tokens, renderer.options, {});
   }, [draft.text, draft.path, root]);
 
-  // Drafts are mutable: location checks must use the snapshot that produced the preview.
-  function mode(value: MarkdownDraft["mode"]) {
-    draft.mode = value;
+  function mode(value: MarkdownView["mode"]) {
+    pane.mode = value;
     onChange();
     onPosition({
       mode: value,
-      scroll: draft.scroll,
-      readScroll: draft.readScroll,
-      cursor: draft.cursor,
+      scroll: pane.scroll,
+      readScroll: pane.readScroll,
+      cursor: pane.cursor,
     });
   }
   if (draft.loading) return <EmptyState>正在读取文档…</EmptyState>;
@@ -233,8 +243,8 @@ export function MarkdownDocument({
             ).map(([id, label]) => (
               <Button
                 key={id}
-                aria-pressed={draft.mode === id}
-                className={draft.mode === id ? "active" : ""}
+                aria-pressed={pane.mode === id}
+                className={pane.mode === id ? "active" : ""}
                 onClick={() => mode(id)}
               >
                 {label}
@@ -279,15 +289,15 @@ export function MarkdownDocument({
           </label>
         </div>
       )}
-      <div className={"markdown-panes " + (readOnly ? "read" : draft.mode)}>
+      <div className={"markdown-panes " + (readOnly ? "read" : pane.mode)}>
         {editing && <div ref={host} className="markdown-editor" />}
-        {(readOnly || draft.mode !== "edit") && (
+        {(readOnly || pane.mode !== "edit") && (
           <article
             ref={preview}
             className="markdown-preview"
             aria-label="Markdown 阅读"
             onScroll={(event) => {
-              draft.readScroll = event.currentTarget.scrollTop;
+              pane.readScroll = event.currentTarget.scrollTop;
               recordPosition();
             }}
             onClick={(event) => {
