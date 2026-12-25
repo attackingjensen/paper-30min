@@ -20,7 +20,15 @@ import { IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
 import type { ChatAttachment } from "../shared/chat-input";
 import "./agent.css";
-import type { AgentCommand, AgentSettings, ChatSession, ThinkingLevel, ChatTool } from "../shared/contracts";
+import type {
+  AgentCommand,
+  AgentSettings,
+  ChatSession,
+  ChatUpdate,
+  ThinkingLevel,
+  ChatTool,
+} from "../shared/contracts";
+import { mergeChatUpdate } from "../shared/chat-updates";
 
 export function AgentPanel({
   root,
@@ -37,6 +45,7 @@ export function AgentPanel({
 }) {
   const [listed, setListed] = useState(false);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const latest = useRef(new Map<string, ChatSession>());
   const view = useSyncExternalStore(drafts.subscribe, drafts.snapshot);
   const { active, text, attachments } = view;
   const [materials, setMaterials] = useState<ChatAttachment[]>([]);
@@ -87,22 +96,42 @@ export function AgentPanel({
   const follow = useRef(true);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const update = useCallback(
-    (state: ChatSession) => {
-      if (state.root !== root) return;
-      setSessions((old) => {
-        const previous = old.find((s) => s.id === state.id);
-        if (previous && previous.revision > state.revision) return old;
-        return previous ? old.map((s) => (s.id === state.id ? state : s)) : [...old, state];
-      });
+    (event: ChatUpdate) => {
+      if (event.root !== root) return;
+      const previous = latest.current.get(event.id);
+      const next = mergeChatUpdate(previous, event);
+      if (!next || next === previous) return next;
+      latest.current.set(next.id, next);
+      setSessions([...latest.current.values()]);
+      return next;
     },
     [root],
   );
   useEffect(() => {
     let disposed = false;
     const initial = drafts.snapshot();
-    const unsubscribe = window.desktop.watchAgent((state) => {
-      if (!disposed) update(state);
-    });
+    const recovering = new Map<string, ChatUpdate>();
+    function receive(event: ChatUpdate) {
+      if (disposed || event.root !== root || update(event)) return;
+      const { id } = event;
+      const pending = recovering.get(id);
+      if (!pending || pending.revision < event.revision) recovering.set(id, event);
+      if (pending) return;
+      void window.desktop
+        .agent<ChatSession>({ type: "open", root, id })
+        .then((snapshot) => {
+          if (disposed) return;
+          update(snapshot);
+          const latestEvent = recovering.get(id)!;
+          recovering.delete(id);
+          update(latestEvent);
+        })
+        .catch((e) => {
+          recovering.delete(id);
+          if (!disposed) setError(e.message);
+        });
+    }
+    const unsubscribe = window.desktop.watchAgent(receive);
     void window.desktop
       .agent<ChatSession[]>({ type: "list", root })
       .then((items) => {

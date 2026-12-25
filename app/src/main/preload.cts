@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
   AgentCommand,
-  ChatSession,
+  ChatUpdate,
   ProjectCommand,
   ProjectChange,
   ProjectChangeBatch,
@@ -40,7 +40,7 @@ const desktop: Desktop = {
   parsing: <T,>(command: ParsingCommand) => ipcRenderer.invoke("parsing:command", command) as Promise<T>,
   agent: <T,>(command: AgentCommand) => ipcRenderer.invoke("agent:command", command) as Promise<T>,
   watchAgent: (listener) => {
-    const changed = (_event: Electron.IpcRendererEvent, state: ChatSession) => listener(state);
+    const changed = (_event: Electron.IpcRendererEvent, update: ChatUpdate) => listener(update);
     ipcRenderer.on("agent:changed", changed);
     return () => ipcRenderer.removeListener("agent:changed", changed);
   },

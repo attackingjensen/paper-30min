@@ -16,7 +16,11 @@ import {
   readTranslationProjection,
   translationSentenceDigests,
 } from "../src/main/translation/store";
-import { createTranslationModelSession, TranslationModelRequestError } from "../src/main/translation/model-request";
+import { modelSnapshot } from "../src/main/model-config";
+import {
+  createTranslationModelSession as openTranslation,
+  TranslationModelRequestError,
+} from "../src/main/translation/model-request";
 import { createTranslationModelInput } from "../src/main/translation/model-io";
 import { buildReaderProjection, type ReaderUnitContent } from "../src/shared/reader/projection";
 import { createDocumentChangeset } from "../src/shared/document/changeset";
@@ -56,6 +60,10 @@ async function committedProject(name: string) {
   const item = projection.items.find((candidate) => candidate.kind === "unit");
   if (!item || item.kind !== "unit") throw new Error("测试单元不存在。");
   return { created, revision, tree, unit: item as ReaderUnitContent };
+}
+
+function createTranslationModelSession(config: ModelConfig) {
+  return openTranslation(modelSnapshot(config));
 }
 
 function modelConfig(baseUrl: string, key = secret): ModelConfig {
@@ -152,11 +160,16 @@ test.describe("translation 缓存、凭据与机器配置边界", () => {
     process.env.PAPER30MIN_TEST_WINDOW = "hidden";
     try {
       const config = modelConfig(endpoint);
-      const result = await runProjectTranslation({ root: created.root, language: "zh", config });
+      const running = runProjectTranslation({ root: created.root, language: "zh", config });
+      config.keys.default = "replacement";
+      config.models[0].model = "replacement-model";
+      config.services[0].baseUrl = "http://127.0.0.1:1/v1";
+      const result = await running;
       expect(result.status).toBe("finished");
       expect(requests.length).toBeGreaterThan(0);
       // 凭据只出现在请求 Authorization；请求体（模型输入）不含密钥与代理凭据。
       for (const request of requests) {
+        expect(JSON.parse(request.body).model).toBe("controlled-translate");
         expect(request.authorization).toBe(`Bearer ${secret}`);
         expect(request.body).not.toContain(secret);
         expect(request.body).not.toContain("proxy-pass");

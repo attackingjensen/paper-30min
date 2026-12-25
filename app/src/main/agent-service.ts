@@ -19,7 +19,15 @@ import { streamSimple as responses } from "@earendil-works/pi-ai/api/openai-resp
 import { streamSimple as anthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as httpFetch, type Dispatcher } from "undici";
-import type { AgentCommand, ChatMessage, ChatSession, ThinkingLevel } from "../shared/contracts.js";
+import type {
+  AgentCommand,
+  ChatMessage,
+  ChatSession,
+  ChatUpdate,
+  ChatStreamUpdate,
+  ThinkingLevel,
+} from "../shared/contracts.js";
+import { modelSnapshot, requireModel } from "./model-config.js";
 import type { ModelConfig } from "./agent-settings.js";
 import { ProjectService, type AgentProject } from "./project-service.js";
 import { withProjectWriteLock } from "./project-writer.js";
@@ -33,12 +41,25 @@ import { ProductSkills } from "./product-skills.js";
 import type { ProductSkill } from "../shared/product-skills.js";
 
 type SessionCommand = Exclude<AgentCommand, { type: "settings" | "saveSettings" | "selectModel" }>;
-type Settings = ModelConfig | (() => Promise<ModelConfig>);
+type ReadSettings = () => Promise<ModelConfig>;
+type ConversationCommand =
+  | Extract<SessionCommand, { type: "create" | "list" | "open" | "branch" }>
+  | (Extract<SessionCommand, { type: "send" }> & { config: ModelConfig });
+
+function chatModel(config: ModelConfig) {
+  return {
+    ...requireModel(modelSnapshot(config), "请先在设置中配置 Agent 模型与 API 密钥。"),
+    secrets: [...Object.values(config.keys), ...(config.exaKey ? [config.exaKey] : [])],
+    exaKey: config.exaKey,
+    exaKeyError: config.exaKeyError,
+  };
+}
 
 interface Conversation {
   projectSessionId: string;
   manager: SessionManager;
   state: ChatSession;
+  snapshotRevision: number;
   session?: AgentSession;
   network?: Dispatcher;
   unsubscribe?: () => void;
@@ -194,7 +215,7 @@ export class AgentService {
   private pending = new Set<Promise<unknown>>();
   private movingFiles = new Set<string>();
   constructor(
-    private publish: (state: ChatSession) => void,
+    private publish: (update: ChatUpdate) => void,
     private projects: ProjectService,
     private skills = new ProductSkills(),
   ) {}
@@ -233,6 +254,7 @@ export class AgentService {
   }
   private emit(c: Conversation) {
     c.state.revision++;
+    c.snapshotRevision = c.state.revision;
     if (!this.closing) this.publish(structuredClone(c.state));
   }
   private sync(c: Conversation) {
@@ -291,6 +313,7 @@ export class AgentService {
   private add({ root, sessionId }: AgentProject, manager: SessionManager) {
     const c: Conversation = {
       projectSessionId: sessionId,
+      snapshotRevision: 0,
       manager,
       state: {
         root,
@@ -333,17 +356,8 @@ export class AgentService {
     if (!file || (await fs.lstat(file)).isSymbolicLink()) throw new Error("找不到此会话。");
     return this.add(project, await openSession(root, file));
   }
-  private async prepare(c: Conversation, config: ModelConfig, project: AgentProject) {
-    const selected = config.models.find((m) => m.id === config.selectedModelId);
-    const service = config.services.find((s) => s.id === selected?.serviceId);
-    if (service && config.unreadableKeys.includes(service.id))
-      throw new Error("此服务的 API 密钥无法读取，请在设置中替换或移除。");
-    const apiKey = service ? config.keys[service.id] : undefined;
-    const secrets = [...Object.values(config.keys), ...(config.exaKey ? [config.exaKey] : [])];
-    if (!selected?.model || !service?.baseUrl || !apiKey) throw new Error("请先在设置中配置 Agent 模型与 API 密钥。");
-    c.unsubscribe?.();
-    c.session?.dispose();
-    await c.network?.destroy();
+  private async prepare(c: Conversation, config: ReturnType<typeof chatModel>, project: AgentProject) {
+    const { selected, service, apiKey, secrets } = config;
     const network =
       config.proxy === "custom"
         ? new ProxyAgent(config.proxyUrl)
@@ -502,30 +516,36 @@ export class AgentService {
       if (event.type === "message_update") {
         const m = event.message;
         if (m.role === "assistant") {
-          const messages = c.state.messages.filter((m) => m.id !== "streaming");
-          c.state.messages = [
-            ...messages,
-            {
-              id: "streaming",
-              role: "assistant",
-              text: textOf(m),
-              thinking: thinkingOf(m),
-              tools: m.content.flatMap((block): ChatTool[] =>
-                block.type === "toolCall"
-                  ? [
-                      {
-                        id: block.id,
-                        name: block.name,
-                        arguments: block.arguments,
-                        status: "running",
-                        output: "",
-                      },
-                    ]
-                  : [],
-              ),
-            },
-          ];
-          this.emit(c);
+          const message: ChatStreamUpdate["message"] = {
+            id: "streaming",
+            role: "assistant",
+            text: textOf(m),
+            thinking: thinkingOf(m),
+            tools: m.content.flatMap((block): ChatTool[] =>
+              block.type === "toolCall"
+                ? [
+                    {
+                      id: block.id,
+                      name: block.name,
+                      arguments: block.arguments,
+                      status: "running",
+                      output: "",
+                    },
+                  ]
+                : [],
+            ),
+          };
+          const { messages, root, id } = c.state;
+          if (messages.at(-1)?.id === "streaming") messages.pop();
+          messages.push(message);
+          this.publish({
+            root,
+            id,
+            busy: true,
+            revision: ++c.state.revision,
+            baseRevision: c.snapshotRevision,
+            message: structuredClone(message),
+          });
         }
       }
       if (
@@ -560,9 +580,9 @@ export class AgentService {
         c.state.error = failure(event.message.errorMessage);
     });
   }
-  async dispatch(command: SessionCommand, config: Settings) {
+  async dispatch(command: SessionCommand, readSettings: ReadSettings) {
     if (this.closing) throw new Error("应用正在退出。");
-    const request = this.handle(command, config);
+    const request = this.handle(command, readSettings);
     this.pending.add(request);
     try {
       return await request;
@@ -573,7 +593,7 @@ export class AgentService {
 
   private async handle(
     command: SessionCommand,
-    config: Settings,
+    readSettings: ReadSettings,
   ): Promise<ChatSession | ChatSession[] | ChatAttachment[] | ProductSkill | ProductSkill[]> {
     if (command.type === "listSkills") return this.skills.list();
     if (command.type === "saveSkill") return this.skills.save(command.id, command.content, command.version);
@@ -589,13 +609,13 @@ export class AgentService {
     if (this.closing) throw new Error("应用正在退出。");
     if (this.movingFiles.has(root)) throw new Error("工程正在移动文件，请稍后再操作会话。");
     if (command.type === "materials") return chatMaterials(this.projects, root, this.skills);
-    const model = typeof config === "function" ? await config() : config;
+    const request = command.type === "send" ? { ...command, config: await readSettings() } : command;
     if (this.closing) throw new Error("应用正在退出。");
     const release =
       command.type === "list" || command.type === "open" ? undefined : await this.projects.retainAgentWriter(project);
     try {
       if (this.closing) throw new Error("应用正在退出。");
-      return await this.dispatchSession(command, project, model, acceptedAt);
+      return await this.dispatchSession(request, project, acceptedAt);
     } finally {
       const c = command.type === "send" ? this.conversations.get(this.key(root, command.id)) : undefined;
       if (release && c?.run) c.run = c.run.finally(release);
@@ -615,12 +635,7 @@ export class AgentService {
     await c.run;
   }
 
-  private async dispatchSession(
-    command: Extract<AgentCommand, { type: "create" | "list" | "open" | "branch" | "send" }>,
-    project: AgentProject,
-    config: ModelConfig,
-    acceptedAt: number,
-  ) {
+  private async dispatchSession(command: ConversationCommand, project: AgentProject, acceptedAt: number) {
     const { root } = project;
     for (const [key, c] of this.conversations) {
       if (c.state.root !== root || c.projectSessionId === project.sessionId) continue;
@@ -674,21 +689,17 @@ export class AgentService {
     )
       throw new Error("会话正在准备、停止或退出，请稍后再试。");
     if (c.state.busy) {
-      if (c.activeModelId !== config.selectedModelId) throw new Error("已切换模型，请等待当前回复完成后再发送。");
+      if (c.activeModelId !== command.config.selectedModelId)
+        throw new Error("已切换模型，请等待当前回复完成后再发送。");
       await c.session!.followUp(prompt);
       c.state.queued = c.session!.getFollowUpMessages().slice();
       this.emit(c);
       return c.state;
     }
-    const model = config.models.find((item) => item.id === config.selectedModelId);
-    const service = config.services.find((item) => item.id === model?.serviceId);
-    if (service && config.unreadableKeys.includes(service.id))
-      throw new Error("此服务的 API 密钥无法读取，请在设置中替换或移除。");
-    if (!model?.model || !service?.baseUrl || !config.keys[service.id])
-      throw new Error("请先在设置中配置 Agent 模型与 API 密钥。");
+    const model = chatModel(command.config);
     c.initializing = true;
     c.runController = new AbortController();
-    c.activeModelId = config.selectedModelId;
+    c.activeModelId = model.selected.id;
     c.state.busy = true;
     c.state.error = undefined;
     c.state.stopping = false;
@@ -702,7 +713,7 @@ export class AgentService {
       .getBranch()
       .findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
     c.run = (async () => {
-      await this.prepare(c, config, project);
+      await this.prepare(c, model, project);
       c.initializing = false;
       if (!this.closing && !c.state.stopping) await c.session!.prompt(prompt);
     })()
