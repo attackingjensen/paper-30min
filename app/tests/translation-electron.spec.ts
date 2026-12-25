@@ -7,6 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   AgentSettings,
   ChatSession,
@@ -1858,6 +1859,179 @@ test("translation 回切后最后一个单元失败，没有新译文也能结�
     expect(calls.filter((id) => id === ids.body)).toHaveLength(2);
   } finally {
     body.resolve();
+    await stopServer(server);
+  }
+});
+
+test("R7 长对话输出期间阅读与输入，停止后重开保留完整片段", async () => {
+  const {
+    created: { root },
+    ids,
+  } = await englishProject("长对话", { long: true });
+  const history = "Previously discussed reading evidence. ".repeat(800);
+  const pieces = Array.from({ length: 120 }, (_, i) => "段落" + i + " " + "Paper evidence ".repeat(8) + "\n\n");
+  const resume = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let requests = 0;
+  const server = createServer(async (request, response) => {
+    request.resume();
+    const round = ++requests;
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    const send = (content: string | null) =>
+      response.write(
+        "data: " +
+          JSON.stringify({
+            id: "long",
+            object: "chat.completion.chunk",
+            model: "controlled-translate",
+            choices: [{ index: 0, delta: content ? { content } : {}, finish_reason: content ? null : "stop" }],
+          }) +
+          "\n\n",
+      );
+    if (round === 1) send(history);
+    else {
+      for (const [index, piece] of pieces.entries()) {
+        if (index === 70) await resume.promise;
+        if (response.destroyed) return;
+        send(piece);
+        await delay(16);
+      }
+      await finish.promise;
+    }
+    send(null);
+    response.end("data: [DONE]\n\n");
+  });
+  try {
+    await configureModel(await startServer(server));
+    await openFolder(root);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const composer = page.getByLabel("Agent 消息");
+    const stop = button("停止回复");
+    const cdp = await page.context().newCDPSession(page);
+    const heap = async () => {
+      await cdp.send("HeapProfiler.collectGarbage");
+      return (await cdp.send("Runtime.getHeapUsage")).usedSize;
+    };
+    await expect(composer).toBeVisible();
+    const before = await heap();
+    const meters = await page.evaluateHandle(() => {
+      const rounds = [0, 0];
+      let round = 0;
+      const encoder = new TextEncoder();
+      const unsubscribe = window.desktop.watchAgent((event) => {
+        rounds[round] += encoder.encode(JSON.stringify(event)).length;
+      });
+      return { rounds, next: () => round++, unsubscribe };
+    });
+    await composer.fill("历史问题");
+    await button("发送消息").click();
+    await expect(page.locator(".message-text").last()).toHaveText(history);
+    await expect(stop).toHaveCount(0);
+    await meters.evaluate((m) => m.next());
+    const id = await page.getByLabel("会话", { exact: true }).inputValue();
+    const mutations = await page.evaluateHandle(() => {
+      const counts = { history: 0, live: 0 };
+      const old = document.querySelector(".assistant .message-text")!;
+      const observer = new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.target === old) counts.history++;
+          else if (r.target instanceof Element && r.target.matches(".assistant .message-text")) counts.live++;
+        }
+      });
+      observer.observe(document.querySelector(".chat")!, { subtree: true, childList: true });
+      return { counts, stop: () => observer.disconnect() };
+    });
+    await composer.fill("继续讨论");
+    await button("发送消息").click();
+    const last = page.locator(".message-text").last();
+    await expect(last).toContainText("段落0 ");
+    const reader = page.locator(".main");
+    const top = await reader.evaluate((el) => {
+      el.scrollTop = 150;
+      return el.scrollTop;
+    });
+    expect(top).toBeGreaterThan(0);
+    const timings: number[] = [];
+    await composer.focus();
+    for (let i = 0; i < 20; i++) {
+      const start = performance.now();
+      await page.keyboard.insertText("字");
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+      timings.push(performance.now() - start);
+    }
+    await expect(composer).toHaveValue("字".repeat(20));
+    const selected = await page
+      .locator(`[data-sentence-id="${ids.abstractSentence}"]`)
+      .first()
+      .evaluate((el) => {
+        const selection = getSelection()!;
+        selection.selectAllChildren(el);
+        return selection.toString();
+      });
+    expect(selected).toContain("We study");
+    await expect(last).toContainText("段落69 ");
+    await page.locator(".chat").hover();
+    await page.mouse.wheel(0, -100000);
+    await expect(button("回到最新消息")).toBeVisible();
+    const chatTop = await page.locator(".chat").evaluate(async (el) => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return el.scrollTop;
+    });
+    expect(chatTop).toBeLessThan(500);
+    resume.resolve();
+    await expect(last).toContainText("段落119 ", { timeout: 30000 });
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe(selected);
+    expect(await reader.evaluate((el) => el.scrollTop)).toBe(top);
+    expect(await page.locator(".chat").evaluate((el) => el.scrollTop)).toBe(chatTop);
+    const during = await heap();
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    const bytes = await meters.evaluate((m) => {
+      m.unsubscribe();
+      return m.rounds;
+    });
+    const changes = await mutations.evaluate((m) => {
+      m.stop();
+      return m.counts;
+    });
+    await mutations.dispose();
+    await meters.dispose();
+    await composer.fill("");
+    await button("所有工程").click();
+    await expect(button("打开工程文件夹")).toBeVisible();
+    const closed = await heap();
+    await openFolder(root);
+    await expect(page.getByLabel("会话", { exact: true })).toHaveValue(id);
+    await expect(page.locator(".chat-message")).toHaveCount(4);
+    await expect(last).toContainText("段落119 ");
+    const session = await page.evaluate(
+      ({ root, id }) => window.desktop.agent<ChatSession>({ type: "open", root, id }),
+      { root, id },
+    );
+    expect(session.messages.map((m) => m.text)).toEqual(["历史问题", history, "继续讨论", pieces.join("")]);
+    expect(session.messages.at(-1)?.status).toBe("aborted");
+    expect(requests).toBe(2);
+    expect(changes.history).toBe(0);
+    expect(changes.live).toBeGreaterThan(0);
+    expect(bytes[0]).toBeGreaterThan(history.length);
+    expect(bytes[1]).toBeGreaterThan(pieces.join("").length);
+    console.log(
+      "R72",
+      JSON.stringify({
+        bytes,
+        changes,
+        before,
+        during,
+        closed,
+        ms: timings,
+        p95: timings.toSorted((a, b) => a - b)[18],
+      }),
+    );
+  } finally {
+    resume.resolve();
+    finish.resolve();
     await stopServer(server);
   }
 });
