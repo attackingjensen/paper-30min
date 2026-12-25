@@ -8,7 +8,7 @@ import { streamSimple as completions } from "@earendil-works/pi-ai/api/openai-co
 import { streamSimple as responses } from "@earendil-works/pi-ai/api/openai-responses";
 import { streamSimple as anthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as httpFetch, type Dispatcher } from "undici";
-import type { ModelConfig } from "../agent-settings.js";
+import { requireModel, type ModelSnapshot } from "../model-config.js";
 import type { TranslationCacheGenerator } from "./response-cache.js";
 import {
   maximumUnitBytes,
@@ -50,16 +50,8 @@ export interface TranslationModelSession {
   close: () => Promise<void>;
 }
 
-/** 任务开始时固定 provider/model 配置；任务期间配置变化不影响在途请求。 */
-export function createTranslationModelSession(config: ModelConfig): TranslationModelSession {
-  const selected = config.models.find((model) => model.id === config.selectedModelId);
-  const service = config.services.find((candidate) => candidate.id === selected?.serviceId);
-  const apiKey = service ? config.keys[service.id] : undefined;
-  if (!selected?.model || !service?.baseUrl || !apiKey)
-    throw new Error("请先在设置中配置模型与 API 密钥，再开始翻译。");
-  if (service && config.unreadableKeys.includes(service.id))
-    throw new Error("此服务的 API 密钥无法读取，请在设置中替换或移除。");
-
+export function createTranslationModelSession(config: ModelSnapshot): TranslationModelSession {
+  const { selected, service, apiKey } = requireModel(config, "请先在设置中配置模型与 API 密钥，再开始翻译。");
   const loopback = translationFixtureGate(service.baseUrl);
   const url = new URL(service.baseUrl);
   if (!loopback && (url.protocol !== "https:" || url.username || url.password || url.search || url.hash))

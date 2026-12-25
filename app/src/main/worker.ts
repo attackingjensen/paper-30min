@@ -9,7 +9,7 @@ import type {
   TaskCommand,
   PdfUploadConfirmationReply,
 } from "../shared/contracts.js";
-import { defaultAgentSettings, isCoreCommand } from "../shared/contracts.js";
+import { isCoreCommand } from "../shared/contracts.js";
 import type { BaiduUploadConfirmationRequest } from "../shared/parsing.js";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, type Dispatcher } from "undici";
 import { randomUUID } from "node:crypto";
@@ -195,12 +195,7 @@ port.on(
           command.command.type === "selectModel"
         )
           throw new Error("无效的模型命令。");
-        value = await agent.dispatch(
-          command.command,
-          command.command.type === "send"
-            ? () => modelFor(data.id)
-            : { ...defaultAgentSettings, keys: {}, unreadableKeys: [] },
-        );
+        value = await agent.dispatch(command.command, () => modelFor(data.id));
       } else if (command?.type === "closeProject") {
         value = await service.drainProject(command.root, (root) => tasks.stopProject(root));
       } else if (command?.type === "move") {

@@ -20,6 +20,7 @@ import {
 } from "../../shared/translation/contracts.js";
 
 import { openProject, readRevisionDocument } from "../project-core.js";
+import { modelSnapshot, type ModelSnapshot } from "../model-config.js";
 import type { ModelConfig } from "../agent-settings.js";
 import { createTranslationModelSession } from "./model-request.js";
 import {
@@ -122,6 +123,8 @@ export async function runProjectTranslation(
       runProjectTranslation(input, context),
     );
   }
+  const { config, ...options } = input;
+  const model = modelSnapshot(config);
   const opened = await openProject(input.root);
   if (!opened.currentRevision) return { status: "skipped", reason: "no-current", projection: null };
   const baseRevision = opened.currentRevision.revisionId;
@@ -143,14 +146,14 @@ export async function runProjectTranslation(
 
   running.add(key);
   try {
-    return await execute(input, task, opened.root, baseRevision);
+    return await execute({ ...options, model }, task, opened.root, baseRevision);
   } finally {
     running.delete(key);
     input.onChanged?.(baseRevision);
   }
 }
 async function execute(
-  input: TranslationRunInput,
+  input: Omit<TranslationRunInput, "config"> & { model: ModelSnapshot },
   task: TaskContext,
   root: string,
   baseRevision: string,
@@ -242,7 +245,8 @@ async function execute(
   if (targets.length === 0 && !metaNeedsWork)
     return { status: "skipped", reason: "already-generated", projection: projectionWithSource };
 
-  const selected = input.config.models.find((model) => model.id === input.config.selectedModelId)!;
+  const { selected } = input.model;
+  if (!selected) throw new Error("请先在设置中配置模型与 API 密钥，再开始翻译。");
   // 正文自动尝试指纹：同会话同 root＋baseRevision＋language＋model＋gap 内容最多一次。
   // meta 目标独立按状态筛选（每次 generate 至多一次），不并入正文指纹，
   // 避免 meta 提交后指纹变化导致正文限次失效。
@@ -268,7 +272,7 @@ async function execute(
     return { status: "skipped", reason: "already-generated", projection: projectionWithSource };
   const attempt = mode === "generate" && !unitSkipped ? fingerprint : previousFingerprint;
 
-  const session = createTranslationModelSession(input.config);
+  const session = createTranslationModelSession(input.model);
   // 可重建响应缓存（SPEC §9）：键含 provider/model 与协议版本；损坏/失败静默降级。
   const responseCache = createTranslationResponseCache(root);
   const modelBudget = {

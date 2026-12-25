@@ -29,14 +29,19 @@ test("Pi 回首页仍能接收回复，应用退出时停止准备和流式，�
   const config = { ...structuredClone(defaultAgentSettings), keys: { default: "fixture" }, unreadableKeys: [] };
   config.models[0].model = "controlled";
   config.services[0].baseUrl = `http://127.0.0.1:${port}/v1`;
+  const noSettings = async (): Promise<never> => {
+    throw new Error("会话管理不应读取模型设置");
+  };
   const create = async (name: string) => {
     const { root } = await createProject({ parent: directory, name });
-    return (await agent.dispatch({ type: "create", root }, config)) as ChatSession;
+    return (await agent.dispatch({ type: "create", root }, noSettings)) as ChatSession;
   };
-  const send = ({ root, id }: ChatSession, text: string) => agent.dispatch({ type: "send", root, id, text }, config);
+  const send = ({ root, id }: ChatSession, text: string) =>
+    agent.dispatch({ type: "send", root, id, text }, async () => config);
   try {
     const a = await create("A");
     const b = await create("B");
+    expect(await agent.dispatch({ type: "list", root: a.root }, noSettings)).toMatchObject([{ id: a.id }]);
     const waiting = Promise.withResolvers<void>();
     const settings = Promise.withResolvers<typeof config>();
     const delayed = agent.dispatch({ type: "send", root: a.root, id: a.id, text: "已撤销的消息" }, () => {
@@ -44,7 +49,7 @@ test("Pi 回首页仍能接收回复，应用退出时停止准备和流式，�
       return settings.promise;
     });
     await waiting.promise;
-    await agent.dispatch({ type: "stop", root: a.root, id: a.id }, config);
+    await agent.dispatch({ type: "stop", root: a.root, id: a.id }, noSettings);
     settings.resolve(config);
     await expect(delayed).rejects.toThrow();
     expect(requests).toHaveLength(0);
@@ -73,7 +78,7 @@ test("Pi 回首页仍能接收回复，应用退出时停止准备和流式，�
     expect(requests).toHaveLength(2);
     const reader = new AgentService(() => undefined, projects);
     try {
-      const restored = (await reader.dispatch({ type: "open", root: b.root, id: b.id }, config)) as ChatSession;
+      const restored = (await reader.dispatch({ type: "open", root: b.root, id: b.id }, noSettings)) as ChatSession;
       expect(restored.busy).toBe(false);
       expect(restored.messages).toContainEqual(
         expect.objectContaining({ role: "assistant", text: "已收到", status: "aborted" }),
