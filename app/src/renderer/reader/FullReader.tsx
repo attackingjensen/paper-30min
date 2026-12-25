@@ -3,7 +3,7 @@ import type { CorrectionDrafts } from "./correction-draft";
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
 // 原始 HTML 或云端 Markdown 作为另一份正文。渲染层不发隐式远端请求：
 // 图片经 paper30min 受管协议，外链经主进程受控打开入口。
-import { useSyncExternalStore, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useSyncExternalStore, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, memo } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { ProjectChange, ProjectRevisionContext } from "../../shared/contracts";
@@ -28,23 +28,15 @@ import { SourcePanel, sourcePanelFacts } from "./SourcePanel";
 import { CorrectionHost } from "./CorrectionHost";
 import { ConflictHost } from "./ConflictHost";
 import { TranslationControls } from "./TranslationControls";
+import { TranslationSession, type TranslationRequest } from "./translation-session";
 import { StaleExpansionProvider, UnitBody, type StaleExpansionStore } from "./ReaderSentence";
 import { Button } from "../ui/Button";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
 import type { ArxivUpdateCandidateCommandResult, ArxivUpdateCheckCommandResult } from "../../shared/contracts";
 import type { DocumentMergeResult } from "../../shared/document/merge";
-import {
-  detectSourceLanguage,
-  type TranslationLanguage,
-  type TranslationProjection,
-  type TranslationRawProjection,
-} from "../../shared/translation/contracts";
-import {
-  buildTranslationUnitViews,
-  readerProjectionUnits,
-  type TranslationUnitView,
-} from "../../shared/reader/translation-view";
-import type { TranslationRetranslateScope, TranslationStartCommandResult } from "../../shared/contracts";
+import type { TranslationProjection, TranslationRawProjection } from "../../shared/translation/contracts";
+import type { TranslationUnitView } from "../../shared/reader/translation-view";
+import type { TranslationStartCommandResult } from "../../shared/contracts";
 
 const desktop = window.desktop;
 /** raw block 白名单（与 document-core rawHtmlTags 一致）：渲染层独立消毒，
@@ -97,10 +89,18 @@ interface ReaderSourceFacts {
   canonicalId: string | null;
 }
 
+interface PreparedBlocks {
+  formulas: Map<string, string>;
+  diagnostics: ReaderDiagnostic[];
+  projectionCount: number;
+}
+
 interface ReaderState {
+  root: string;
   revisionId: string;
   tree: DocumentTree;
   projection: ReaderProjection;
+  blocks: PreparedBlocks;
   index: SelectionIndex;
   facts: ReaderSourceFacts;
   context: ProjectRevisionContext;
@@ -154,24 +154,42 @@ function sourceFacts(snapshot: Record<string, unknown>): ReaderSourceFacts {
   };
 }
 
-function FormulaView({ item }: { item: Extract<ReaderItem, { kind: "formula" }> }) {
-  let rendered: string | null = null;
-  if (item.source.format === "latex") {
+function prepareBlocks(projection: ReaderProjection): PreparedBlocks {
+  const diagnostics = collectReaderDiagnostics(projection);
+  const projectionCount = diagnostics.length;
+  const formulas = new Map<string, string>();
+  for (const item of projection.items) {
+    if (item.kind !== "formula" || item.source.format !== "latex") continue;
     try {
-      rendered = katex.renderToString(item.source.value, {
+      const html = katex.renderToString(item.source.value, {
         throwOnError: true,
         trust: false,
         strict: "ignore",
         displayMode: true,
       });
+      formulas.set(item.blockId, html);
     } catch {
-      rendered = null;
+      diagnostics.push({
+        code: "formula-render-failed",
+        message: "公式渲染失败，保留来源表示与诊断。",
+        blockId: item.blockId,
+      });
     }
   }
+  return { formulas, diagnostics, projectionCount };
+}
+
+const FormulaView = memo(function FormulaView({
+  item,
+  rendered,
+}: {
+  item: Extract<ReaderItem, { kind: "formula" }>;
+  rendered: string | undefined;
+}) {
   return (
     <div className="reader-formula" data-block-id={item.blockId}>
       <div className="reader-formula-scroll">
-        {rendered !== null ? (
+        {rendered !== undefined ? (
           <div dangerouslySetInnerHTML={{ __html: rendered }} />
         ) : item.source.format === "mathml" ? (
           <div dangerouslySetInnerHTML={{ __html: item.source.value }} />
@@ -179,7 +197,7 @@ function FormulaView({ item }: { item: Extract<ReaderItem, { kind: "formula" }> 
           <pre className="reader-formula-source">{item.source.value}</pre>
         )}
       </div>
-      {rendered === null && item.source.format === "latex" && (
+      {rendered === undefined && item.source.format === "latex" && (
         <p className="reader-warning" role="note">
           公式渲染失败，保留来源表示与诊断。
         </p>
@@ -187,7 +205,7 @@ function FormulaView({ item }: { item: Extract<ReaderItem, { kind: "formula" }> 
       {item.text && <p className="reader-formula-text">{item.text}</p>}
     </div>
   );
-}
+});
 /** 语言视图的单元重译入口（SPEC §8.4）：正文、图注、表标题与表格单元共用。 */
 function UnitRetranslateButton({ unitId, onRetranslate }: { unitId: string; onRetranslate: (unitId: string) => void }) {
   return (
@@ -203,15 +221,13 @@ function UnitRetranslateButton({ unitId, onRetranslate }: { unitId: string; onRe
 
 function FigureView({
   item,
-  root,
-  revisionPath,
+  src,
   onNavigate,
   translatedUnit,
   onRetranslate,
 }: {
   item: Extract<ReaderItem, { kind: "figure" }>;
-  root: string;
-  revisionPath: string;
+  src: string;
   onNavigate: (unitId: string) => void;
   translatedUnit?: (unitId: string) => TranslationUnitView | undefined;
   onRetranslate?: (unitId: string) => void;
@@ -220,13 +236,10 @@ function FigureView({
   const captionText =
     item.caption?.sentences.flatMap((s) => s.parts.map((p) => (p.kind === "text" ? p.text : p.atom.text))).join("") ??
     "图片";
-  const src = item.asset
-    ? "paper30min://project/image?" + new URLSearchParams({ root, path: `${revisionPath}/${item.asset.path}` })
-    : "";
   return (
     <figure className="reader-figure" data-block-id={item.blockId}>
       {item.asset && !failed ? (
-        <img src={src} alt={captionText} loading="lazy" onError={() => setFailed(true)} />
+        <img src={src} alt={captionText} loading="lazy" decoding="async" onError={() => setFailed(true)} />
       ) : (
         <div className="reader-figure-missing" role="img" aria-label={captionText}>
           图片不可用
@@ -301,7 +314,7 @@ function RawView({
   translation?: TranslationRawProjection;
 }) {
   // 渲染层按白名单独立消毒；结构限制必须可见，文本投影保证辅助技术可读。
-  const html = sanitizeRawHtml(item.html);
+  const html = useMemo(() => sanitizeRawHtml(item.html), [item.html]);
   return (
     <div className="reader-raw" data-block-id={item.blockId}>
       <div className="reader-raw-html" dangerouslySetInnerHTML={{ __html: html }} />
@@ -355,11 +368,91 @@ function UnitView({
   );
 }
 
-/** 显式译文维护动作（SPEC §8）：补译、stale 更新与强制重译共用排队与渐进刷新。 */
-type TranslationAction =
-  | { kind: "fill-gaps" }
-  | { kind: "update-stale" }
-  | { kind: "retranslate"; scope: TranslationRetranslateScope };
+const ReaderBlocks = memo(function ReaderBlocks({
+  state,
+  view,
+  drafts,
+  onNavigate,
+  onRetranslate,
+}: {
+  state: ReaderState;
+  view: { projection: TranslationProjection; units: TranslationUnitView[] } | null;
+  drafts: CorrectionDrafts;
+  onNavigate: (unitId: string) => void;
+  onRetranslate?: (unitId: string) => void;
+}) {
+  const { root, revisionId, projection, blocks } = state;
+  const units = view && new Map(view.units.map((unit) => [unit.unitId, unit]));
+  const translatedUnit = units ? (unitId: string) => units.get(unitId) : undefined;
+  const sections = view?.projection.sections;
+  const rawBlocks = view?.projection.rawBlocks;
+  const onCorrect = onRetranslate ? undefined : (unitId: string) => drafts.select(unitId);
+  return projection.items.map((item) => {
+    switch (item.kind) {
+      case "section": {
+        if (!item.title) return null;
+        const Level = (item.depth <= 5 ? `h${item.depth + 1}` : "h6") as "h2" | "h3" | "h4" | "h5" | "h6";
+        const sectionTranslation = sections?.find((entry) => entry.sectionId === item.sectionId);
+        return (
+          <Level key={`section-${item.sectionId}`} data-section-id={item.sectionId}>
+            {sectionTranslation && sectionTranslation.status !== "gap" ? sectionTranslation.content : item.title}
+            {sectionTranslation?.status === "stale" && <span className="reader-translation-note stale">已过期</span>}
+            {sectionTranslation?.status === "stale" && (
+              <span className="reader-stale-source">最新原文：{sectionTranslation.source}</span>
+            )}
+          </Level>
+        );
+      }
+      case "unit":
+        return (
+          <UnitView
+            key={item.blockId}
+            item={item}
+            onCorrect={onCorrect}
+            onNavigate={onNavigate}
+            translation={translatedUnit?.(item.unitId)}
+            onRetranslate={onRetranslate}
+          />
+        );
+      case "formula":
+        return <FormulaView key={item.blockId} item={item} rendered={blocks.formulas.get(item.blockId)} />;
+      case "figure": {
+        const src = item.asset
+          ? "paper30min://project/image?" +
+            new URLSearchParams({ root, path: `paper/revisions/${revisionId}/${item.asset.path}` })
+          : "";
+        return (
+          <FigureView
+            key={`${item.blockId}:${src}`}
+            item={item}
+            src={src}
+            onNavigate={onNavigate}
+            translatedUnit={translatedUnit}
+            onRetranslate={onRetranslate}
+          />
+        );
+      }
+      case "table":
+        return (
+          <TableView
+            key={item.blockId}
+            item={item}
+            onNavigate={onNavigate}
+            translatedUnit={translatedUnit}
+            onRetranslate={onRetranslate}
+          />
+        );
+      case "raw":
+        return (
+          <RawView
+            key={item.blockId}
+            item={item}
+            translation={rawBlocks?.find((entry) => entry.blockId === item.blockId)}
+          />
+        );
+    }
+  });
+});
 
 /** 选区工具条状态：逻辑映射结果＋视口坐标；revision/代际切换即失效。
  * view 区分原文/译文选区：译文 quote 不得冒充原文锚点写入原 anchor。 */
@@ -417,61 +510,89 @@ export function FullReader({
   const [updateStatus, setUpdateStatus] = useState("");
   const [updateBusy, setUpdateBusy] = useState(false);
   const [localEpoch, setLocalEpoch] = useState(0);
-  // 语言视图（SPEC-translation §5）：null 为原文；译文投影由主进程验证后只读消费。
-  const [language, setLanguage] = useState<TranslationLanguage | null>(null);
-  const [translation, setTranslation] = useState<TranslationProjection | null>(null);
-  const [translationBusy, setTranslationBusy] = useState(false);
-  const [translationStatus, setTranslationStatus] = useState("");
-  const translationEpoch = useRef(0);
-  // 显式动作 FIFO 排队：在途任务期间点击补译/更新/重译不丢弃，落定后按序执行。
-  const [pendingActions, setPendingActions] = useState<TranslationAction[]>([]);
-  const pendingActionsRef = useRef<TranslationAction[]>([]);
+  const [translations] = useState(() => new TranslationSession());
+  const [translationState, setTranslationState] = useState(() => translations.snapshot());
+  const { language, view } = translationState;
+  const translation = view?.projection ?? null;
+  const translationViews = view?.units ?? null;
   // 全文重译单独确认（SPEC §8.4）：确认前不发起命令；取消不产生请求。
   const [confirmRetranslateFull, setConfirmRetranslateFull] = useState(false);
-  const staleExpandedRef = useRef<Set<string>>(new Set());
-  const [, bumpStaleExpansion] = useState(0);
+  const [expanded, setExpanded] = useState(() => new Set<string>());
   const staleExpansion = useMemo<StaleExpansionStore>(
     () => ({
-      has: (sentenceId) => staleExpandedRef.current.has(sentenceId),
-      toggle: (sentenceId) => {
-        const expanded = staleExpandedRef.current;
-        if (expanded.has(sentenceId)) expanded.delete(sentenceId);
-        else expanded.add(sentenceId);
-        bumpStaleExpansion((value) => value + 1);
-      },
+      has: (sentenceId) => expanded.has(sentenceId),
+      toggle: (sentenceId) =>
+        setExpanded((current) => {
+          const next = new Set(current);
+          if (!next.delete(sentenceId)) next.add(sentenceId);
+          return next;
+        }),
     }),
-    [],
+    [expanded],
   );
   const annotationRequest = useRef(0);
   const verificationRequest = useRef(0);
-  const translationRead = useRef<Promise<TranslationProjection> | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
-  // 恢复请求代际：用户滚动即失效，迟到布局结果不得覆盖新位置。
-  const restoreEpoch = useRef(0);
+  const activeRestore = useRef<(() => void) | null>(null);
   // 用户真实滚动意图（wheel/触摸/键盘）：程序化恢复滚动不算。
   const userScrolled = useRef(false);
   // 程序化滚动归属：记录 scrollTo 之后浏览器实际落点（含钳制），
   // scroll 事件落在该位置即程序化；其余一律用户意图，恢复让位（§5.6）。
   const expectedScrollTop = useRef<number | null>(null);
-  const programmaticScrollTo = (container: HTMLElement, top: number) => {
+  const atExpectedPosition = useCallback((container: HTMLElement) => {
+    const expected = expectedScrollTop.current;
+    return expected !== null && Math.abs(container.scrollTop - expected) <= 2;
+  }, []);
+  const programmaticScrollTo = useCallback((container: HTMLElement, top: number) => {
     if (Math.abs(container.scrollTop - top) <= 1) return;
     container.scrollTo({ top, behavior: "instant" });
     // 读回实际落点：末尾锚点会被浏览器钳制，归属必须按钳制后位置比较。
     expectedScrollTop.current = container.scrollTop;
-  };
-  const cancelRestore = () => {
+  }, []);
+  const cancelRestore = useCallback(() => {
     userScrolled.current = true;
-    restoreEpoch.current++;
+    activeRestore.current?.();
     expectedScrollTop.current = null;
-  };
+  }, []);
   const savedRef = useRef(savedPosition);
   savedRef.current = savedPosition;
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
   const stateRef = useRef<ReaderState | null>(null);
   stateRef.current = state;
-  const languageRef = useRef<TranslationLanguage | null>(null);
+  const languageRef = useRef(language);
   languageRef.current = language;
+
+  const { translate, sendTranslation } = useMemo(() => {
+    function translate(request: TranslationRequest | null) {
+      setTranslationState(translations.snapshot());
+      if (request) void sendTranslation(request);
+    }
+
+    async function sendTranslation(request: TranslationRequest) {
+      let next: TranslationRequest | null;
+      try {
+        if (request.type === "coreTranslationRead") {
+          next = translations.read(request, await desktop.query(request));
+        } else if (request.type === "coreTranslationStop") {
+          await desktop.invoke(request);
+          next = translations.stopped(request);
+        } else {
+          next = translations.completed(request, await desktop.invoke<TranslationStartCommandResult>(request));
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        next = translations.failed(request, reason.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+      }
+      translate(next);
+    }
+
+    return { translate, sendTranslation };
+  }, [translations]);
+  const retranslateUnit = useCallback(
+    (unitId: string) => translate(translations.maintain({ kind: "unit", unitId })),
+    [translate, translations],
+  );
 
   const refreshSidecars = useEffectEvent((changes?: ProjectChange[]) => {
     if (!state) return;
@@ -511,23 +632,8 @@ export function FullReader({
         ))
     )
       return;
-    const read = desktop.query({ type: "coreTranslationRead", root, revisionId, language });
-    translationRead.current = read;
-    const current = () =>
-      stateRef.current === state && languageRef.current === language && translationRead.current === read;
-    void read.then(
-      (projection) => {
-        if (!current()) return;
-        setTranslation(projection);
-        setTranslationBusy(projection.running === true);
-      },
-      (error: Error) => {
-        if (current())
-          setTranslationStatus(
-            `译文刷新失败：${error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")}`,
-          );
-      },
-    );
+    const read = translations.refresh({ root, revisionId });
+    if (read) void sendTranslation(read);
   });
 
   useEffect(() => {
@@ -541,10 +647,10 @@ export function FullReader({
       } else refreshSidecars(changes);
     });
     return () => {
-      translationEpoch.current = 0;
+      translations.document(null);
       stop();
     };
-  }, [root]);
+  }, [root, translations]);
 
   useEffect(() => {
     let disposed = false;
@@ -552,16 +658,14 @@ export function FullReader({
       const core = await desktop.query({ type: "coreOpen", root });
       if (disposed) return;
       const revision = core.currentRevision;
-      if (revision && stateRef.current?.revisionId === revision.revisionId) {
+      if (revision && stateRef.current?.root === root && stateRef.current.revisionId === revision.revisionId) {
         refreshSidecars();
         return;
       }
       setState(null);
-      translationEpoch.current++;
-      translationRead.current = null;
-      setTranslation(null);
-      setTranslationBusy(false);
-      setTranslationStatus("");
+      translations.document(null);
+      setTranslationState(translations.snapshot());
+      setConfirmRetranslateFull(false);
       setToolbar(null);
       setAnnotations([]);
       setVerification([]);
@@ -593,19 +697,24 @@ export function FullReader({
       // 结构校验由主进程读取路径承担；渲染层对受损 current 仍按投影防御
       // （危险链接降级、raw 白名单消毒），不以拒绝渲染代替安全降级。
       const projection = buildReaderProjection(tree);
-      setState({
+      const next: ReaderState = {
+        root,
         revisionId: revision.revisionId,
         tree,
         projection,
+        blocks: prepareBlocks(projection),
         index: buildSelectionIndex(projection),
         facts: sourceFacts(snapshot),
         context,
         snapshot,
         snapshotWarnings: readDiagnosticArray(snapshot.warnings),
-      });
+      };
+      translations.document(next);
+      setState(next);
       setStatus("ready");
     })().catch((error: Error) => {
       if (disposed) return;
+      translations.document(null);
       setState(null);
       setMessage(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
       setStatus("error");
@@ -613,50 +722,8 @@ export function FullReader({
     return () => {
       disposed = true;
     };
-  }, [root, epoch, localEpoch]);
+  }, [root, epoch, localEpoch, translations]);
 
-  // 正文推进后，旧 revision 排队的显式动作不得在新 current 上自动执行
-  // （重译授权已绑定 expectedBaseRevision）；清空并提示重新发起。
-  const queuedRevisionRef = useRef<string | null>(null);
-  useEffect(() => {
-    const revisionId = state?.revisionId ?? null;
-    if (pendingActions.length > 0) {
-      if (queuedRevisionRef.current === null) queuedRevisionRef.current = revisionId;
-      else if (queuedRevisionRef.current !== revisionId) {
-        queuedRevisionRef.current = null;
-        pendingActionsRef.current = [];
-        setPendingActions([]);
-        setTranslationStatus("正文已更新：排队的译文动作已取消，请按新正文重新发起。");
-      }
-    } else {
-      queuedRevisionRef.current = null;
-    }
-  }, [state, pendingActions]);
-
-  // 元数据与正文共用同一身份守卫：revision 推进或语言互切后，旧投影的
-  // 标题/raw 不得在新读取完成前按 ready 显示。
-  const activeTranslation =
-    language !== null &&
-    translation &&
-    state &&
-    translation.language === language &&
-    translation.baseRevision === state.revisionId
-      ? translation
-      : null;
-
-  // 投影身份显式键控 (revisionId, language)：语言互切或 revision 推进后，
-  // 旧投影在新读取完成前不得进入渲染（迟到/失败响应不冒充当前视图）。
-  const translationViews = useMemo(
-    () =>
-      language !== null &&
-      translation &&
-      state &&
-      translation.language === language &&
-      translation.baseRevision === state.revisionId
-        ? buildTranslationUnitViews(readerProjectionUnits(state.projection), translation)
-        : null,
-    [language, translation, state],
-  );
   const translationIndex = useMemo<TranslationSelectionIndex | null>(
     () =>
       translationViews && state && translation
@@ -843,7 +910,7 @@ export function FullReader({
         pendingTranslationAnchor.offsetWithinAnchor,
     );
     programmaticScrollTo(container, top);
-  }, [status, state, translationLayoutKey, pendingTranslationAnchor, capturePosition]);
+  }, [status, state, translationLayoutKey, pendingTranslationAnchor, capturePosition, programmaticScrollTo]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -851,13 +918,8 @@ export function FullReader({
     if (!container) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
-      const expected = expectedScrollTop.current;
-      // 落在程序化实际落点即恢复/resize/定位自身滚动；其余视为用户意图。
-      if (expected !== null && Math.abs(container.scrollTop - expected) <= 2) {
-        expectedScrollTop.current = null;
-      } else {
-        cancelRestore();
-      }
+      if (!atExpectedPosition(container)) cancelRestore();
+      else if (!activeRestore.current) expectedScrollTop.current = null;
       clearTimeout(timer);
       timer = setTimeout(() => {
         const position = capturePosition();
@@ -883,7 +945,7 @@ export function FullReader({
       const position = capturePosition();
       if (position && position.revisionId === stateRef.current?.revisionId) onPositionRef.current?.(position);
     };
-  }, [status, capturePosition]);
+  }, [status, capturePosition, atExpectedPosition, cancelRestore]);
 
   // 恢复（SPEC-reader §5.2–5.5）：先按锚点定位已挂载目标，等字体/图片/公式
   // 布局稳定后恢复锚内相对偏移；removed 按父 section 显式回退并展示摘录。
@@ -893,12 +955,6 @@ export function FullReader({
     const container = articleRef.current?.parentElement;
     const article = articleRef.current;
     if (!saved || !container || !article) return;
-    const epochAtStart = ++restoreEpoch.current;
-    userScrolled.current = false;
-    // 恢复窗口内禁用浏览器滚动锚定：KaTeX 字体度量等上方高度漂移
-    // 会静默平移 scrollTop 且不触发 scroll 事件，与锚点恢复互相打架。
-    const previousOverflowAnchor = container.style.overflowAnchor;
-    container.style.overflowAnchor = "none";
     const resolution = resolveReadingPosition(saved, {
       tree: state.tree,
       projection: state.projection,
@@ -916,13 +972,19 @@ export function FullReader({
           },
     );
     const offset = resolution.status === "removed" ? 0 : resolution.offsetWithinAnchor;
-    let disposed = false;
-    let resizeObserver: ResizeObserver | null = null;
-    let mutationObserver: MutationObserver | null = null;
-    const timers: number[] = [];
-    let interval: number | null = null;
+    const previousOverflowAnchor = container.style.overflowAnchor;
+    const finish = () => {
+      if (activeRestore.current !== finish) return;
+      activeRestore.current = null;
+      window.clearTimeout(timeout);
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      container.style.overflowAnchor = previousOverflowAnchor;
+    };
     const align = () => {
-      if (disposed || epochAtStart !== restoreEpoch.current || userScrolled.current) return;
+      if (activeRestore.current !== finish) return;
+      // DOM 变化可能先于 scroll 事件送达，此时也要让位给用户的新位置。
+      if (!atExpectedPosition(container)) return cancelRestore();
       const element = target ? article.querySelector<HTMLElement>(positionAnchorSelector(target)) : null;
       if (target && !element) return;
       const top = Math.max(
@@ -933,41 +995,18 @@ export function FullReader({
       );
       programmaticScrollTo(container, top);
     };
-    // 首帧同步对齐：不等 fonts.ready。离屏/隐藏窗口帧生成可能迟到，
-    // 恢复必须先落在当前布局上，字体度量漂移由 observer/兜底核对修正。
+    const resizeObserver = new ResizeObserver(align);
+    const mutationObserver = new MutationObserver(align);
+    const timeout = window.setTimeout(finish, 2000);
+    activeRestore.current = finish;
+    userScrolled.current = false;
+    container.style.overflowAnchor = "none";
+    expectedScrollTop.current = container.scrollTop;
     align();
-    // 图片/公式懒加载与 KaTeX 字体度量都会改变高度：尺寸与子树变化
-    // 都按同一锚点重对齐；用户滚动即整体失效。
-    resizeObserver = new ResizeObserver(align);
     resizeObserver.observe(article);
-    mutationObserver = new MutationObserver(align);
     mutationObserver.observe(article, { childList: true, subtree: true, characterData: true });
-    timers.push(
-      window.setTimeout(() => {
-        resizeObserver?.disconnect();
-        resizeObserver = null;
-        mutationObserver?.disconnect();
-        mutationObserver = null;
-      }, 2000),
-    );
-    // 兜底核对：字体度量/懒加载可能在 observer 静默期后仍改变上方高度；
-    // 周期性按同一锚点核对，仍受代际与用户滚动约束。
-    interval = window.setInterval(align, 400);
-    timers.push(
-      window.setTimeout(() => {
-        if (interval !== null) window.clearInterval(interval);
-        interval = null;
-      }, 8000),
-    );
-    return () => {
-      disposed = true;
-      for (const timer of timers) window.clearTimeout(timer);
-      if (interval !== null) window.clearInterval(interval);
-      resizeObserver?.disconnect();
-      mutationObserver?.disconnect();
-      container.style.overflowAnchor = previousOverflowAnchor;
-    };
-  }, [status, state]);
+    return finish;
+  }, [status, state, atExpectedPosition, cancelRestore, programmaticScrollTo]);
 
   // resize/布局变化：以当前锚点为中心重定位，不追求旧绝对像素（§5.3）。
   useEffect(() => {
@@ -997,7 +1036,7 @@ export function FullReader({
       window.removeEventListener("resize", onResize);
       clearTimeout(timer);
     };
-  }, [status, capturePosition]);
+  }, [status, capturePosition, programmaticScrollTo]);
 
   function ask(mode: "解释" | "提问") {
     if (!toolbar || !onAsk) return;
@@ -1043,72 +1082,30 @@ export function FullReader({
     setToolbar(null);
   }
 
-  // 来源诊断（SPEC-reader §7）：投影内结构化诊断＋渲染层公式失败诊断；
-  // 核验四态按节点聚合，不产生质量分数。公式失败诊断只在面板打开时计算，
-  // 避免初始加载对每个独立公式重复一次 KaTeX 渲染。
-  const diagnostics = useMemo<ReaderDiagnostic[]>(() => {
-    if (!state) return [];
-    const collected = collectReaderDiagnostics(state.projection);
-    if (panelOpen) {
-      for (const item of state.projection.items) {
-        if (item.kind !== "formula" || item.source.format !== "latex") continue;
-        try {
-          katex.renderToString(item.source.value, {
-            throwOnError: true,
-            trust: false,
-            strict: "ignore",
-            displayMode: true,
-          });
-        } catch {
-          collected.push({
-            code: "formula-render-failed",
-            message: "公式渲染失败，保留来源表示与诊断。",
-            blockId: item.blockId,
-          });
-        }
-      }
-    }
-    return collected;
-  }, [state, panelOpen]);
   const verificationSummary = useMemo(
     () => (state ? summarizeVerification(state.tree, verification) : null),
     [state, verification],
   );
-  function locateBlock(blockId: string) {
-    const article = articleRef.current;
-    const container = article?.parentElement;
-    const target = article?.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`);
-    if (!article || !container || !target) return;
-    const top = Math.max(
-      0,
-      container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24,
-    );
-    // 显式定位是用户导航意图：取消进行中的恢复，避免兜底核对拉回旧锚点。
-    cancelRestore();
-    programmaticScrollTo(container, top);
-    target.classList.add("reader-jump-target");
-    target.setAttribute("tabindex", "-1");
-    target.focus({ preventScroll: true });
-    window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
-  }
-
-  // atom 交叉引用/脚注跳转：与诊断定位同一导航语义（取消恢复、程序化归属）。
-  function navigateUnit(unitId: string) {
-    const article = articleRef.current;
-    const container = article?.parentElement;
-    const target = article?.querySelector<HTMLElement>(`[data-unit-id="${unitId}"]`);
-    if (!article || !container || !target) return;
-    const top = Math.max(
-      0,
-      container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24,
-    );
-    cancelRestore();
-    programmaticScrollTo(container, top);
-    target.classList.add("reader-jump-target");
-    target.setAttribute("tabindex", "-1");
-    target.focus({ preventScroll: true });
-    window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
-  }
+  const jumpTo = useCallback(
+    (selector: string) => {
+      const article = articleRef.current;
+      const container = article?.parentElement;
+      const target = article?.querySelector<HTMLElement>(selector);
+      if (!container || !target) return;
+      const top = Math.max(
+        0,
+        container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24,
+      );
+      cancelRestore();
+      programmaticScrollTo(container, top);
+      target.classList.add("reader-jump-target");
+      target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+      window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
+    },
+    [cancelRestore, programmaticScrollTo],
+  );
+  const navigateUnit = useCallback((unitId: string) => jumpTo(`[data-unit-id="${unitId}"]`), [jumpTo]);
 
   // 来源更新入口（SPEC-reader §9.1）：显式检查新版本并构建候选；
   // 候选进入冲突宿主，确认发布前 current 不变。
@@ -1173,313 +1170,6 @@ export function FullReader({
     }
   }
 
-  // 语言切换（SPEC-translation §1/§5）：原文即回；首次进入无译文语言才启动任务，
-  // 已有译文只切换视图。任务期间渐进刷新投影，不重排阅读位置、不强制 reload。
-  async function switchLanguage(target: TranslationLanguage | null) {
-    if (!state) return;
-    // 语言切换不清空显式动作队列：动作已绑定发起时 revision，落定后仍按序执行；
-    // 仅全文重译确认态随视图切换失效（需按当前视图重新确认）。
-    setConfirmRetranslateFull(false);
-    const epochAtStart = ++translationEpoch.current;
-    const current = state;
-    if (target === null) {
-      setLanguage(null);
-      setTranslation(null);
-      setTranslationStatus("");
-      setTranslationBusy(false);
-      setToolbar(null);
-      return;
-    }
-    // 语言互切：旧语言投影立即退出渲染（memo 身份键控兜底），读取期间显示原文锚点 gap。
-    setTranslation(null);
-    setLanguage(target);
-    setToolbar(null);
-    setTranslationBusy(true);
-    setTranslationStatus("正在读取译文…");
-    const stale = () => epochAtStart !== translationEpoch.current || stateRef.current !== current;
-    try {
-      let read = desktop.query({
-        type: "coreTranslationRead",
-        root,
-        revisionId: current.revisionId,
-        language: target,
-      });
-      translationRead.current = read;
-      let existing: TranslationProjection;
-      for (;;) {
-        try {
-          existing = await read;
-          if (read === translationRead.current) break;
-        } catch (error) {
-          if (read === translationRead.current) throw error;
-        }
-        if (stale() || !translationRead.current) return;
-        read = translationRead.current;
-      }
-      if (stale()) return;
-      setTranslation(existing);
-      setTranslationBusy(existing.running === true);
-      const sourceLanguage = existing.sourceLanguage ?? detectSourceLanguage(current.tree);
-      if (sourceLanguage === null) {
-        setTranslationStatus("无法确定原文语言，未启动翻译；正文仍以原文显示。");
-        return;
-      }
-      if (sourceLanguage === target) {
-        setTranslationStatus("目标语言与原文相同，不创建翻译任务。");
-        return;
-      }
-      // 已有译文只切换视图：全部原文单元的句子都 ready 才算完成；
-      // 未提交单元（gap）不在 index 中，不能因“已提交部分全 ready”误判完成。
-      const sourceUnits = readerProjectionUnits(current.projection);
-      const readyByUnit = new Map(
-        existing.units.map((unit) => [
-          unit.unitId,
-          new Set(
-            unit.sentences.filter((sentence) => sentence.status === "ready").map((sentence) => sentence.sentenceId),
-          ),
-        ]),
-      );
-      const metaStatuses = [
-        ...(existing.paperTitle ? [existing.paperTitle.status] : []),
-        ...(existing.sections ?? []).map((section) => section.status),
-        ...(existing.rawBlocks ?? []).map((raw) => raw.status),
-      ];
-      const allReady =
-        existing.translationRevision !== null &&
-        sourceUnits.length > 0 &&
-        metaStatuses.every((status) => status === "ready") &&
-        sourceUnits.every((unit) => {
-          const ready = readyByUnit.get(unit.unitId);
-          return (
-            ready !== undefined &&
-            unit.sentences.length > 0 &&
-            unit.sentences.every((sentence) => ready.has(sentence.sentenceId))
-          );
-        });
-      if (allReady) {
-        setTranslationStatus("");
-        return;
-      }
-      // 纯 stale（无 gap）：start 只处理 gap，重发只会 already-generated 空转并
-      // 引发读盘/布局抖动（paper-30min-70v）。stale 更新走显式「更新过期译文」。
-      // gap 判定与 translationCounts 同口径：未提交句即 gap（含不在 index 的单元）。
-      const statusByUnit = new Map(
-        existing.units.map((unit) => [
-          unit.unitId,
-          new Map(unit.sentences.map((sentence) => [sentence.sentenceId, sentence.status])),
-        ]),
-      );
-      const hasGap =
-        metaStatuses.some((status) => status === "gap") ||
-        sourceUnits.some((unit) =>
-          unit.sentences.some(
-            (sentence) => (statusByUnit.get(unit.unitId)?.get(sentence.sentenceId) ?? "gap") === "gap",
-          ),
-        );
-      if (!hasGap) {
-        setTranslationStatus("");
-        return;
-      }
-      setTranslationStatus(`正在生成${target === "zh" ? "中文" : "英文"}译文（可能产生模型费用）…`);
-      const started = await desktop.invoke<TranslationStartCommandResult>({
-        type: "coreTranslationStart",
-        root,
-        language: target,
-        expectedBaseRevision: current.revisionId,
-      });
-      if (stale()) return;
-      translationRead.current = null;
-      if (started.status === "finished") {
-        setTranslation(started.projection);
-        setTranslationBusy(started.projection.running === true);
-        const gaps = started.units.filter((unit) => unit.status === "gap");
-        setTranslationStatus(gaps.length > 0 ? `译文已渐进发布；${gaps.length} 个单元暂为缺口，可稍后补译。` : "");
-      } else if (started.projection) {
-        setTranslation(started.projection);
-        setTranslationBusy(started.projection.running === true);
-        const gaps = started.projection.task?.gaps ?? [];
-        setTranslationStatus(
-          started.reason === "busy"
-            ? "该语言已有翻译任务在运行，译文将渐进出现。"
-            : started.reason === "revision-changed"
-              ? "正文已更新，本次未启动翻译；请按新正文重新切换语言。"
-              : gaps.length > 0
-                ? `译文已渐进发布；${gaps.length} 个单元暂为缺口，可稍后补译。`
-                : "",
-        );
-      } else {
-        setTranslationStatus("翻译任务未启动：正文尚未发布或已有同语言任务。");
-        if (epochAtStart === translationEpoch.current) setTranslationBusy(false);
-      }
-    } catch (error) {
-      if (stale()) return;
-      setTranslationStatus((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-    } finally {
-      // 代际被后续动作取代时由新动作管理 busy；此处不得把新任务的 busy 清掉。
-      if (epochAtStart === translationEpoch.current) setTranslationBusy(false);
-    }
-  }
-
-  async function runTranslationAction(action: TranslationAction) {
-    if (!state || language === null) return;
-    if (translationBusy) {
-      enqueueTranslationAction(action);
-      return;
-    }
-    const target = language;
-    const epochAtStart = ++translationEpoch.current;
-    const current = state;
-    const stale = () => epochAtStart !== translationEpoch.current || stateRef.current !== current;
-    setTranslationBusy(true);
-    setTranslationStatus(
-      action.kind === "fill-gaps"
-        ? `正在补译${target === "zh" ? "中文" : "英文"}缺口（可能产生模型费用）…`
-        : action.kind === "update-stale"
-          ? `正在更新过期译文（可能产生模型费用）…`
-          : action.scope.kind === "full"
-            ? `正在全文重译（可能产生模型费用）…`
-            : `正在重译单元（可能产生模型费用）…`,
-    );
-    let busySkipped = false;
-    try {
-      const result = await desktop.invoke<TranslationStartCommandResult>(
-        action.kind === "retranslate"
-          ? {
-              type: "coreTranslationRetranslate",
-              root,
-              language: target,
-              scope: action.scope,
-              expectedBaseRevision: current.revisionId,
-            }
-          : {
-              type: action.kind === "fill-gaps" ? "coreTranslationFillGaps" : "coreTranslationUpdateStale",
-              root,
-              language: target,
-              expectedBaseRevision: current.revisionId,
-            },
-      );
-      if (stale()) return;
-      translationRead.current = null;
-      if (result.status === "finished") {
-        setTranslation(result.projection);
-        setTranslationBusy(result.projection.running === true);
-        const failedUnits = result.units.filter((unit) => unit.status === "gap" && unit.unitId !== "meta");
-        const metaFailed = result.units.some((unit) => unit.status === "gap" && unit.unitId === "meta");
-        const failureNote = `${failedUnits.length > 0 ? `${failedUnits.length} 个单元` : ""}${
-          failedUnits.length > 0 && metaFailed ? "与" : ""
-        }${metaFailed ? "标题/raw 元数据" : ""}`;
-        setTranslationStatus(
-          failedUnits.length > 0 || metaFailed
-            ? action.kind === "fill-gaps"
-              ? `补译完成；仍有 ${failedUnits.length} 个单元缺口，可检查模型后重试。`
-              : action.kind === "update-stale"
-                ? `过期译文更新完成；${failureNote}更新失败，旧译文继续以过期显示。`
-                : `重译完成；${failureNote}重译失败，旧译文保留。`
-            : action.kind === "fill-gaps"
-              ? "缺口补译完成。"
-              : action.kind === "update-stale"
-                ? "过期译文已更新。"
-                : action.scope.kind === "full"
-                  ? "全文重译完成。"
-                  : "单元重译完成。",
-        );
-      } else if (result.projection) {
-        setTranslation(result.projection);
-        if (result.reason === "busy") {
-          // 本地 busy 滞后于主进程：动作放回队首，保持在途状态；
-          // 保留 pendingActions 状态，等待任务落定后再排空。
-          pendingActionsRef.current = [action, ...pendingActionsRef.current];
-          setTranslationBusy(true);
-          setTranslationStatus("该语言已有翻译任务在运行，动作已排队，译文将渐进出现。");
-          busySkipped = true;
-          return;
-        } else {
-          setTranslationBusy(result.projection.running === true);
-          setTranslationStatus(
-            result.reason === "revision-changed"
-              ? "正文已更新，重译未执行；请按新正文重新发起重译。"
-              : action.kind === "fill-gaps"
-                ? "没有需要补译的缺口。"
-                : action.kind === "update-stale"
-                  ? "没有需要更新的过期译文。"
-                  : "没有可重译的内容。",
-          );
-        }
-      }
-    } catch (error) {
-      if (stale()) return;
-      setTranslationStatus((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-    } finally {
-      // busy-skip 已保持 busy；其余路径队列未空时保持 busy，点击继续排队不插队。
-      if (epochAtStart === translationEpoch.current && !busySkipped)
-        setTranslationBusy(pendingActionsRef.current.length > 0);
-    }
-  }
-
-  // FIFO 排队：同目标去重；full 重译吸收先前排队的 unit 重译（其结果将被覆盖）。
-  function enqueueTranslationAction(action: TranslationAction) {
-    const queue = pendingActionsRef.current;
-    const duplicate = queue.some(
-      (queued) =>
-        queued.kind === action.kind &&
-        (queued.kind !== "retranslate" ||
-          (action.kind === "retranslate" &&
-            (queued.scope.kind === "full" ||
-              (action.scope.kind === "unit" && queued.scope.unitId === action.scope.unitId)))),
-    );
-    if (!duplicate) {
-      const next =
-        action.kind === "retranslate" && action.scope.kind === "full"
-          ? queue.filter((queued) => queued.kind !== "retranslate" || queued.scope.kind !== "unit")
-          : queue;
-      pendingActionsRef.current = [...next, action];
-      setPendingActions(pendingActionsRef.current);
-    }
-  }
-
-  // 在途任务落定（busy 解除）后按 FIFO 执行排队动作；busy-skip 回队的动作也经此排空。
-  const runActionRef = useRef(runTranslationAction);
-  runActionRef.current = runTranslationAction;
-  useEffect(() => {
-    if (!translationBusy && pendingActionsRef.current.length > 0) {
-      const [action, ...rest] = pendingActionsRef.current;
-      pendingActionsRef.current = rest;
-      setPendingActions(rest);
-      void runActionRef.current(action);
-    }
-  }, [translationBusy, pendingActions]);
-  // 用户停止（SPEC-translation §6.5）：取消未发送批次；已在途请求可能已产生
-  // 费用，完成且合法的结果仍会保存。停止后同指纹不再自动补试，手动补译可再发起。
-  async function stopTranslation() {
-    if (!state || language === null) return;
-    const target = language;
-    pendingActionsRef.current = [];
-    setPendingActions([]);
-    setConfirmRetranslateFull(false);
-    const epochAtStart = ++translationEpoch.current;
-    const stale = () => epochAtStart !== translationEpoch.current || stateRef.current !== state;
-    try {
-      await desktop.invoke({ type: "coreTranslationStop", root, language: target });
-      if (stale()) return;
-      const read = desktop.query({
-        type: "coreTranslationRead",
-        root,
-        revisionId: state.revisionId,
-        language: target,
-      });
-      translationRead.current = read;
-      const projection = await read;
-      if (stale()) return;
-      if (translationRead.current === read) setTranslation(projection);
-      setTranslationStatus("已停止翻译：未发送批次已取消；已完成的译文保留，在途请求可能已产生费用。");
-    } catch (error) {
-      if (!stale())
-        setTranslationStatus((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-    } finally {
-      if (!stale()) setTranslationBusy(false);
-    }
-  }
-
   if (status === "loading") return <EmptyState>正在读取正文…</EmptyState>;
   if (status === "empty")
     return (
@@ -1494,31 +1184,8 @@ export function FullReader({
       </InlineMessage>
     );
 
-  const { projection, facts } = state;
-  const revisionPath = `paper/revisions/${state.revisionId}`;
-  // 语言视图：句级投影 memo 与选区索引共用；未提交单元全部为 gap。
-  const translationViewMap = translationViews ? new Map(translationViews.map((view) => [view.unitId, view])) : null;
-  const translatedUnit = translationViewMap ? (unitId: string) => translationViewMap.get(unitId) : undefined;
-  // 缺口与过期计数（含标题/raw 元数据）：显式动作入口只在存在目标状态时出现。
-  const translationCounts = (() => {
-    const counts = { gaps: 0, stale: 0 };
-    if (translationViewMap)
-      for (const view of translationViewMap.values())
-        for (const sentence of view.sentences) {
-          if (sentence.status === "gap") counts.gaps++;
-          else if (sentence.status === "stale") counts.stale++;
-        }
-    const metaStatuses = [
-      ...(activeTranslation?.paperTitle ? [activeTranslation.paperTitle.status] : []),
-      ...(activeTranslation?.sections ?? []).map((section) => section.status),
-      ...(activeTranslation?.rawBlocks ?? []).map((raw) => raw.status),
-    ];
-    for (const status of metaStatuses) {
-      if (status === "gap") counts.gaps++;
-      else if (status === "stale") counts.stale++;
-    }
-    return counts;
-  })();
+  const { facts, blocks } = state;
+  const diagnosticCount = panelOpen ? blocks.diagnostics.length : blocks.projectionCount;
   return (
     <StaleExpansionProvider value={staleExpansion}>
       <article
@@ -1531,22 +1198,22 @@ export function FullReader({
       >
         <header className="reader-header">
           <h1 data-paper-title>
-            {activeTranslation?.paperTitle && activeTranslation.paperTitle.status !== "gap"
-              ? activeTranslation.paperTitle.content
+            {translation?.paperTitle && translation.paperTitle.status !== "gap"
+              ? translation.paperTitle.content
               : (facts.title ?? "未命名论文")}
-            {activeTranslation?.paperTitle?.status === "stale" && (
+            {translation?.paperTitle?.status === "stale" && (
               <span className="reader-translation-note stale">已过期</span>
             )}
           </h1>
-          {activeTranslation?.paperTitle?.status === "stale" && (
+          {translation?.paperTitle?.status === "stale" && (
             <p className="reader-stale-source" data-paper-title-source>
-              最新原文：{activeTranslation.paperTitle.source}
+              最新原文：{translation.paperTitle.source}
             </p>
           )}
           {facts.authors.length > 0 && <p className="reader-authors">{facts.authors.join("、")}</p>}
           {facts.canonicalId && <p className="reader-source muted">arXiv {facts.canonicalId}</p>}
           <Button className="reader-source-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
-            来源与诊断{diagnostics.length > 0 ? `（${diagnostics.length} 条正文诊断）` : ""}
+            来源与诊断{diagnosticCount > 0 ? `（${diagnosticCount} 条正文诊断）` : ""}
           </Button>
           <Button aria-expanded={annotationPanel} onClick={() => setAnnotationPanel(!annotationPanel)}>
             高亮与批注（{annotations.length}）
@@ -1620,23 +1287,28 @@ export function FullReader({
           {updateStatus && <InlineMessage className="reader-update-status">{updateStatus}</InlineMessage>}
           <TranslationControls
             language={language}
-            busy={translationBusy}
-            status={translationStatus}
-            gaps={translationCounts.gaps}
-            stale={translationCounts.stale}
+            busy={translationState.waiting || translationState.running}
+            status={translationState.status}
+            gaps={view?.gaps ?? 0}
+            stale={view?.stale ?? 0}
             hasProjection={translation !== null}
-            confirmingFullRetranslate={
-              confirmRetranslateFull && state !== null && translation?.baseRevision === state.revisionId
-            }
-            onSwitch={(target) => void switchLanguage(target)}
-            onAction={(action) => void runTranslationAction({ kind: action })}
+            confirmingFullRetranslate={confirmRetranslateFull && translation !== null}
+            onSwitch={(target) => {
+              setConfirmRetranslateFull(false);
+              setToolbar(null);
+              translate(translations.select(target));
+            }}
+            onAction={(action) => translate(translations.maintain(action))}
             onRetranslateFull={() => setConfirmRetranslateFull(true)}
             onConfirmFullRetranslate={() => {
               setConfirmRetranslateFull(false);
-              void runTranslationAction({ kind: "retranslate", scope: { kind: "full" } });
+              translate(translations.maintain({ kind: "full" }));
             }}
             onCancelFullRetranslate={() => setConfirmRetranslateFull(false)}
-            onStop={() => void stopTranslation()}
+            onStop={() => {
+              setConfirmRetranslateFull(false);
+              translate(translations.stop());
+            }}
           />
         </header>
         {panelOpen && (
@@ -1649,7 +1321,7 @@ export function FullReader({
                 ? readDiagnosticArray((meta as Record<string, unknown>).warnings)
                 : [];
             })()}
-            diagnostics={diagnostics}
+            diagnostics={blocks.diagnostics}
             verification={
               verificationSummary && {
                 counts: verificationSummary.counts,
@@ -1657,7 +1329,7 @@ export function FullReader({
               }
             }
             verificationError={verificationError}
-            onLocate={locateBlock}
+            onLocate={(blockId) => jumpTo(`[data-block-id="${blockId}"]`)}
           />
         )}
         {candidate && (
@@ -1702,83 +1374,13 @@ export function FullReader({
             <Button onClick={() => setNotice(null)}>知道了</Button>
           </InlineMessage>
         )}
-        {projection.items.map((item, index) => {
-          switch (item.kind) {
-            case "section": {
-              if (!item.title) return null;
-              const Level = (item.depth <= 5 ? `h${item.depth + 1}` : "h6") as "h2" | "h3" | "h4" | "h5" | "h6";
-              const sectionTranslation = activeTranslation?.sections?.find(
-                (entry) => entry.sectionId === item.sectionId,
-              );
-              return (
-                <Level key={`section-${item.sectionId}`} data-section-id={item.sectionId}>
-                  {sectionTranslation && sectionTranslation.status !== "gap" ? sectionTranslation.content : item.title}
-                  {sectionTranslation?.status === "stale" && (
-                    <span className="reader-translation-note stale">已过期</span>
-                  )}
-                  {sectionTranslation?.status === "stale" && (
-                    <span className="reader-stale-source">最新原文：{sectionTranslation.source}</span>
-                  )}
-                </Level>
-              );
-            }
-            case "unit":
-              return (
-                <UnitView
-                  key={item.blockId}
-                  item={item}
-                  onCorrect={language === null ? (unitId) => drafts.select(unitId) : undefined}
-                  onNavigate={navigateUnit}
-                  translation={translatedUnit?.(item.unitId)}
-                  onRetranslate={
-                    language !== null
-                      ? (unitId) => void runTranslationAction({ kind: "retranslate", scope: { kind: "unit", unitId } })
-                      : undefined
-                  }
-                />
-              );
-            case "formula":
-              return <FormulaView key={item.blockId} item={item} />;
-            case "figure":
-              return (
-                <FigureView
-                  key={`${state.revisionId}-${item.blockId}-${index}`}
-                  item={item}
-                  root={root}
-                  revisionPath={revisionPath}
-                  onNavigate={navigateUnit}
-                  translatedUnit={translatedUnit}
-                  onRetranslate={
-                    language !== null
-                      ? (unitId) => void runTranslationAction({ kind: "retranslate", scope: { kind: "unit", unitId } })
-                      : undefined
-                  }
-                />
-              );
-            case "table":
-              return (
-                <TableView
-                  key={item.blockId}
-                  item={item}
-                  onNavigate={navigateUnit}
-                  translatedUnit={translatedUnit}
-                  onRetranslate={
-                    language !== null
-                      ? (unitId) => void runTranslationAction({ kind: "retranslate", scope: { kind: "unit", unitId } })
-                      : undefined
-                  }
-                />
-              );
-            case "raw":
-              return (
-                <RawView
-                  key={item.blockId}
-                  item={item}
-                  translation={activeTranslation?.rawBlocks?.find((entry) => entry.blockId === item.blockId)}
-                />
-              );
-          }
-        })}
+        <ReaderBlocks
+          state={state}
+          view={view}
+          drafts={drafts}
+          onNavigate={navigateUnit}
+          onRetranslate={language ? retranslateUnit : undefined}
+        />
         {toolbar && (
           <div
             className="reader-selection-toolbar"

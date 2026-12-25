@@ -17,6 +17,7 @@ function sample(kind) {
       selectionMs: 6,
       inputMs: 5,
       translationWithHoldMs: 10,
+      firstAfterReleaseMs: 3,
       cachedMs: 4,
       idleCpu: 0,
       agentBytes: 150,
@@ -38,6 +39,7 @@ test("运行时基线分别汇总两种工程，拒绝缺样、空壳、分组�
   const plain = sample("ordinary");
   const long = sample("long");
   expect(summarize([plain, long], 1).long.frameMs).toEqual({ n: 24, min: 16, p50: 16, p95: 16, max: 16 });
+  expect(summarize([plain, long], 1).ordinary.firstAfterReleaseMs.p50).toBe(3);
   expect(() => summarize([plain], 1)).toThrow("Incomplete baseline");
   expect(() => summarize([plain, plain], 1)).toThrow("Missing ordinary");
   expect(() => summarize([plain, { ...long, metrics: { coldMs: 1 } }], 1)).toThrow("Invalid warmMs");

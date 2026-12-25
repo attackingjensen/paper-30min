@@ -1,5 +1,5 @@
 // 语言视图控制面（SPEC-translation §1/§5/§8）：语言切换、译文维护动作、
-// 任务状态与停止入口。纯展示组件：异步编排与投影身份由 FullReader 承担。
+// 任务状态与停止入口。
 import type { TranslationLanguage } from "../../shared/translation/contracts";
 import { Button } from "../ui/Button";
 import { InlineMessage } from "../ui/Feedback";
@@ -47,7 +47,7 @@ export function TranslationControls({
         <Button
           className={`reader-language-option${language === "zh" ? " active" : ""}`}
           aria-pressed={language === "zh"}
-          disabled={busy}
+          disabled={busy && language === "zh"}
           onClick={() => onSwitch("zh")}
         >
           中文
@@ -55,7 +55,7 @@ export function TranslationControls({
         <Button
           className={`reader-language-option${language === "en" ? " active" : ""}`}
           aria-pressed={language === "en"}
-          disabled={busy}
+          disabled={busy && language === "en"}
           onClick={() => onSwitch("en")}
         >
           English

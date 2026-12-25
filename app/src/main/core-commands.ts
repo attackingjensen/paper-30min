@@ -170,7 +170,7 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
 export async function dispatchCoreCommand(
   command: CoreCommand,
   pdf?: PdfCommandContext,
-  translation?: { config: ModelConfig; onCommitted?: (revisionId: string) => void },
+  translation?: { config: ModelConfig; onChanged?: (revisionId: string) => void },
   task?: TaskContext,
 ): Promise<unknown> {
   if (isProjectQuery(command)) return queryCore(command);
@@ -213,7 +213,7 @@ export async function dispatchCoreCommand(
                   : "generate",
           ...(command.type === "coreTranslationRetranslate" ? { scope: command.scope } : {}),
           ...(command.expectedBaseRevision !== undefined ? { expectedBaseRevision: command.expectedBaseRevision } : {}),
-          ...(translation.onCommitted ? { onCommitted: translation.onCommitted } : {}),
+          ...(translation.onChanged ? { onChanged: translation.onChanged } : {}),
         },
         task,
       );

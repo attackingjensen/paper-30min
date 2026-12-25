@@ -61,66 +61,77 @@ const pdfViewerTheme = {
   },
 } satisfies PDFViewerConfig["theme"];
 
+type PdfView =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; source: PdfSource; notice: string };
+
 export function PdfReader({
   root,
   path,
+  managedOriginal,
   position,
   onPosition,
   revision,
 }: {
   root: string;
   path: string;
+  managedOriginal: boolean;
   position?: PdfPosition;
   revision: unknown;
   onPosition: (position: PdfPosition) => void;
 }) {
-  const [source, setSource] = useState<PdfSource | null>(null);
-  const [error, setError] = useState("");
-  const [external, setExternal] = useState("");
-  const [epoch, setEpoch] = useState(0);
-  const sourceRef = useRef(source);
-  sourceRef.current = source;
+  const [view, setView] = useState<PdfView>({ kind: "loading" });
   const initialPosition = useRef(position);
   useEffect(() => {
     let disposed = false;
-    const baseline = sourceRef.current?.sha256;
     void window.desktop
       .query({ type: "readPdf", root, path })
-      .then((value) => {
+      .then((source) => {
         if (disposed) return;
-        const previous = sourceRef.current;
-        if (previous?.sha256 !== baseline) return;
-        if (previous && previous.sha256 !== value.sha256) {
-          setExternal("PDF 已在外部修改，已重新载入。");
-          setEpoch((n) => n + 1);
-        }
-        setSource(value);
+        setView((previous) => {
+          if (previous.kind === "ready" && previous.source.sha256 === source.sha256)
+            return previous.notice ? { ...previous, notice: "" } : previous;
+          return {
+            kind: "ready",
+            source,
+            notice: previous.kind === "ready" ? "PDF 已在外部修改，已重新载入。" : "",
+          };
+        });
       })
-      .catch((e: Error) => {
+      .catch((error: unknown) => {
         if (disposed) return;
-        if (sourceRef.current) setExternal(`无法读取磁盘 PDF，当前内容已保留：${e.message}`);
-        else setError(e.message);
+        const message = (error instanceof Error ? error.message : String(error)).replace(
+          /^Error invoking remote method '[^']+': Error: /,
+          "",
+        );
+        setView((previous) =>
+          !managedOriginal && previous.kind === "ready"
+            ? { ...previous, notice: `无法读取磁盘 PDF，当前内容已保留：${message}` }
+            : { kind: "error", message },
+        );
       });
     return () => {
       disposed = true;
     };
-  }, [root, path, revision]);
+  }, [root, path, managedOriginal, revision]);
   const saved = initialPosition.current;
-  if (error)
+  if (view.kind === "loading") return <EmptyState>正在打开 PDF…</EmptyState>;
+  if (view.kind === "error")
     return (
       <InlineMessage variant="error" className="pdf-error">
-        PDF 打开失败：{error}
+        {managedOriginal ? "原页不可用" : "PDF 打开失败"}：{view.message}
       </InlineMessage>
     );
-  if (!source) return <EmptyState>正在打开 PDF…</EmptyState>;
+  const { source, notice } = view;
   return (
     <section className="pdf-workspace">
-      {external && (
+      {notice && (
         <InlineMessage variant="error" className="notice error">
-          {external}
+          {notice}
         </InlineMessage>
       )}
-      <PdfDocument key={epoch} source={source} path={path} saved={saved} onPosition={onPosition} />
+      <PdfDocument key={source.sha256} source={source} path={path} saved={saved} onPosition={onPosition} />
     </section>
   );
 }

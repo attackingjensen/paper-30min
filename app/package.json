@@ -6,8 +6,9 @@
   "main": "dist/main/main.js",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && tsc -p tsconfig.node.json && vite build",
-    "dev": "node scripts/dev.mjs",
+    "build:node": "tsc -p tsconfig.node.json && node scripts/build-worker.mjs",
+    "build": "npm run typecheck && npm run build:node && vite build",
+    "dev": "npm run build:node && node scripts/dev.mjs",
     "start": "node scripts/start.mjs",
     "test": "npm run build && node scripts/test.mjs",
     "audit:runtime": "playwright test --config=playwright.audit.config.ts",

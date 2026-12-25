@@ -654,7 +654,8 @@ export function App() {
         <EmptyState>正在读取文档…</EmptyState>
       );
     }
-    if (missingCurrent)
+    const managedOriginal = current.path === pdfPath;
+    if (missingCurrent && !managedOriginal)
       return (
         <article className="article">
           <FileText className="document-symbol" />
@@ -668,6 +669,7 @@ export function App() {
           key={root + "/" + current.path}
           root={root!}
           path={current.path}
+          managedOriginal={managedOriginal}
           revision={fileRefresh}
           position={positions.current[root!]?.[current.path]}
           onPosition={(p) => savePosition(root!, current.path!, p)}

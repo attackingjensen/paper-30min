@@ -105,7 +105,7 @@ async function commit(
   ) as Promise<ProjectRevisionRecord>;
 }
 
-async function complexProject(name: string) {
+async function complexProject(name: string, paragraphs = 0) {
   const created = await create(name);
   const paperId = created.manifest.paper.id;
   const source = await publishSource(
@@ -115,9 +115,9 @@ async function complexProject(name: string) {
     },
     { kind: "arxiv", canonicalId: "2401.00001v1", title: "Reading Energy", authors: ["Author, A."] },
   );
-  const { tree, ids, files } = complexFiles(paperId);
+  const { tree, ids, files } = complexFiles(paperId, paragraphs);
   const revision = await commit(created.root, null, source.sourceSnapshotId, files);
-  return { created, revision, tree, ids };
+  return { created, revision, tree, ids, files };
 }
 
 async function openFolder(root: string) {
@@ -364,6 +364,100 @@ test("reader 受损 raw HTML 不渲染不执行：白名单拒绝后显示恢复
   expect(await page.evaluate(() => "__pwned" in window)).toBe(false);
   expect(remoteRequests).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("reader 长文跨段复制和批注，迟到图片与字体不改变阅读锚点", async () => {
+  const { created, ids } = await complexProject("长文阅读", 80);
+  const gate = await desktop.evaluateHandle(({ session }) => {
+    const pending = Promise.withResolvers<void>();
+    const state = {
+      held: false,
+      release() {
+        session.defaultSession.webRequest.onBeforeRequest(null);
+        pending.resolve();
+      },
+    };
+    session.defaultSession.webRequest.onBeforeRequest((request, respond) => {
+      if (!request.url.startsWith("paper30min://project/image?") && request.resourceType !== "font") return respond({});
+      if (request.resourceType === "image") state.held = true;
+      void pending.promise.then(() => respond({}));
+    });
+    return state;
+  });
+  const reader = page.locator(".full-reader");
+  const target = reader.locator(".reader-unit-paragraph").filter({ hasText: /^Sample 40\./ });
+  let before: number;
+  try {
+    await openFolder(created.root);
+    await reader.locator(`[data-block-id="${ids.figure}"] img`).scrollIntoViewIfNeeded();
+    await expect.poll(() => gate.evaluate((state) => state.held)).toBe(true);
+    await target.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(target).toBeInViewport();
+    before = await target.evaluate((el) => el.getBoundingClientRect().top);
+  } finally {
+    await gate.evaluate((state) => state.release());
+    await gate.dispose();
+  }
+  await reader.locator("img").evaluateAll(async (images) => {
+    await document.fonts.ready;
+    await Promise.all(
+      images.map((img) => {
+        if (!(img instanceof HTMLImageElement)) throw new Error("图片节点不可用");
+        return img.decode();
+      }),
+    );
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  const after = await target.evaluate((el) => el.getBoundingClientRect().top);
+  expect(Math.abs(after - before)).toBeLessThan(40);
+  await target.evaluate((el) => {
+    const range = document.createRange();
+    range.setStart(el.querySelector("[data-start]")!.firstChild!, 0);
+    range.setEnd(el.nextElementSibling!.querySelector("[data-start]")!.firstChild!, 10);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  const toolbar = reader.getByRole("toolbar", { name: "选区操作" });
+  await expect(toolbar).toBeVisible();
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.copy());
+  await expect
+    .poll(() => desktop.evaluate(({ clipboard }) => clipboard.readText()))
+    .toMatch(/Sample 40\..+[\s\S]*Sample 41\./);
+  await toolbar.getByRole("button", { name: "批注", exact: true }).click();
+  await page.getByLabel("批注内容").fill("跨段记录");
+  await page.getByRole("button", { name: "保存批注" }).click();
+  await reader.getByRole("button", { name: "高亮与批注（1）" }).click();
+  await expect(reader.getByRole("region", { name: "高亮与批注" })).toContainText("跨段记录");
+  await reader.locator(`[data-atom-id="${ids.resolvedRef}"]`).click();
+  await expect(reader.locator(`[data-unit-id="${ids.target}"]`)).toBeInViewport();
+});
+
+test("reader 切换版本后旧图片失败不覆盖当前版本同一图块", async () => {
+  const { created, revision, ids, files, tree } = await complexProject("图片版本");
+  await openFolder(created.root);
+  const figure = page.locator(`[data-block-id="${ids.figure}"] img`);
+  const old = await figure.elementHandle();
+  if (!old) throw new Error("首版图片未挂载");
+  const block = tree.blocks.find((entry) => entry.id === ids.figure);
+  if (block?.kind !== "figure" || !block.asset) throw new Error("缺少图块");
+  const svg = tree.blocks.find((entry) => entry.kind === "figure" && entry.asset?.mime === "image/svg+xml");
+  if (svg?.kind !== "figure" || !svg.asset) throw new Error("缺少 SVG");
+  const png = block.asset;
+  block.asset = svg.asset;
+  svg.asset = png;
+  const next = await commit(created.root, revision.revisionId, revision.sourceSnapshotId, {
+    ...files,
+    "document.json": new TextEncoder().encode(JSON.stringify(tree)),
+    "changeset.json": new TextEncoder().encode(JSON.stringify({ baseRevision: revision.revisionId })),
+  });
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", next.revisionId);
+  await figure.scrollIntoViewIfNeeded();
+  await figure.evaluate((img: HTMLImageElement) => img.decode());
+  await old.dispatchEvent("error");
+  await expect.poll(() => figure.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(120);
+  await expect(figure).toHaveAttribute("src", new RegExp(next.revisionId));
 });
 
 test("reader 宽表与长公式在自身容器滚动，窄窗格不产生整页横向溢出", async () => {

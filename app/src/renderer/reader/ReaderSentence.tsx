@@ -1,13 +1,13 @@
 // 句级正文渲染（SPEC-reader §2 / SPEC-translation §5）：原文、译文 ready/gap/stale
 // 与 atom 的展示组件。纯展示：投影与选区权威在 FullReader／shared 投影层。
-import { createContext, useContext, useState } from "react";
+import { createContext, memo, use, useMemo, useState } from "react";
 import katex from "katex";
 import type { ReaderAtom, ReaderInlinePart, ReaderSentence, ReaderUnitContent } from "../../shared/reader/projection";
 import type { TranslationSentenceView, TranslationUnitView } from "../../shared/reader/translation-view";
 
 const desktop = window.desktop;
 
-/** stale 对照区展开态：按 sentenceId 存续于 FullReader 的 ref，跨阅读器重挂载保留。
+/** stale 对照区展开态：按 sentenceId 存续于 FullReader，切换语言时保留。
  * 未提供（独立渲染）时退化为句内本地状态。 */
 export interface StaleExpansionStore {
   has: (sentenceId: string) => boolean;
@@ -27,7 +27,7 @@ export function UnitBody({
   onNavigate: (unitId: string) => void;
   translation?: TranslationUnitView;
 }) {
-  const translated = new Map(translation?.sentences.map((sentence) => [sentence.sentenceId, sentence]) ?? []);
+  const translated = translation && new Map(translation.sentences.map((sentence) => [sentence.sentenceId, sentence]));
   return (
     <>
       {unit.sentences.map((sentence) => (
@@ -35,7 +35,7 @@ export function UnitBody({
           key={sentence.sentenceId}
           sentence={sentence}
           onNavigate={onNavigate}
-          translation={translated.get(sentence.sentenceId)}
+          translation={translated?.get(sentence.sentenceId)}
         />
       ))}
     </>
@@ -56,7 +56,7 @@ function SentenceBody({
   const status = translation?.status ?? "ready";
   const parts = translation && translation.status !== "gap" ? translation.parts : sentence.parts;
   // stale 对照：旧译文显著标识，最新原文可展开查看（原文锚点，不冒充译文）。
-  const expansion = useContext(StaleExpansionContext);
+  const expansion = status === "stale" ? use(StaleExpansionContext) : null;
   const [localExpanded, setLocalExpanded] = useState(false);
   const showSource = expansion ? expansion.has(sentence.sentenceId) : localExpanded;
   const renderParts = (value: ReaderInlinePart[]) =>
@@ -111,7 +111,33 @@ function SentenceBody({
   );
 }
 
-function AtomView({
+function InlineLatex({ id, source, start, end }: { id: string; source: string; start: number; end: number }) {
+  const html = useMemo(() => {
+    try {
+      return katex.renderToString(source, { throwOnError: true, trust: false, strict: "ignore" });
+    } catch {
+      return null;
+    }
+  }, [source]);
+  return html !== null ? (
+    <span
+      className="reader-atom reader-math"
+      data-atom-id={id}
+      data-start={start}
+      data-end={end}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  ) : (
+    <span className="reader-atom reader-math-failed" data-atom-id={id} data-start={start} data-end={end}>
+      <code>{source}</code>
+      <span className="reader-warning" role="note">
+        公式渲染失败，保留来源。
+      </span>
+    </span>
+  );
+}
+
+const AtomView = memo(function AtomView({
   atom,
   start,
   end,
@@ -128,31 +154,7 @@ function AtomView({
   };
   if (atom.kind === "math" || atom.kind === "inline-object") {
     if (atom.source.format === "latex") {
-      try {
-        const html = katex.renderToString(atom.source.value, {
-          throwOnError: true,
-          trust: false,
-          strict: "ignore",
-        });
-        return (
-          <span
-            className="reader-atom reader-math"
-            data-atom-id={atom.id}
-            data-start={start}
-            data-end={end}
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
-        );
-      } catch {
-        return (
-          <span className="reader-atom reader-math-failed" data-atom-id={atom.id} data-start={start} data-end={end}>
-            <code>{atom.source.value}</code>
-            <span className="reader-warning" role="note">
-              公式渲染失败，保留来源。
-            </span>
-          </span>
-        );
-      }
+      return <InlineLatex id={atom.id} source={atom.source.value} start={start} end={end} />;
     }
     if (atom.source.format === "mathml") {
       // 树校验已按 MathML 白名单消毒；这里不再执行任何脚本或加载远端资源。
@@ -237,4 +239,4 @@ function AtomView({
       </span>
     </span>
   );
-}
+});
