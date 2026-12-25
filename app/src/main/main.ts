@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   AgentCommand,
   ChatSession,
+  ChatUpdate,
   Command,
   PdfImportMachineConfig,
   PdfUploadConfirmationReply,
@@ -13,6 +14,7 @@ import type {
   ProjectAsset,
 } from "../shared/contracts.js";
 import { isProjectQuery } from "../shared/contracts.js";
+import { mergeChatUpdate } from "../shared/chat-updates.js";
 import { AgentSettingsStore } from "./agent-settings.js";
 import { ParsingSettingsStore } from "./parsing-settings.js";
 import type { ParsingCommand } from "../shared/parsing.js";
@@ -142,11 +144,12 @@ async function start() {
       return;
     }
     if (message.agentState) {
-      const state: ChatSession = message.agentState;
-      const key = state.root + "\0" + state.id;
-      if (state.busy) running.set(key, state);
-      else running.delete(key);
-      if (window && !window.isDestroyed()) window.webContents.send("agent:changed", message.agentState);
+      const update: ChatUpdate = message.agentState;
+      const key = update.root + "\0" + update.id;
+      const state = mergeChatUpdate(running.get(key), update);
+      if (state?.busy) running.set(key, state);
+      else if (state) running.delete(key);
+      if (window && !window.isDestroyed()) window.webContents.send("agent:changed", update);
       return;
     }
     if (message.translationChanged) {

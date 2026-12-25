@@ -7,12 +7,18 @@ import { AgentService } from "../src/main/agent-service";
 import { ProjectService } from "../src/main/project-service";
 import { createProject } from "../src/main/project-core";
 import { defaultAgentSettings, type ChatSession } from "../src/shared/contracts";
+import { mergeChatUpdate } from "../src/shared/chat-updates";
 
 test("Pi 回首页仍能接收回复，应用退出时停止准备和流式，保留片段与排队输入", async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-pi-close-"));
   const projects = new ProjectService(path.join(directory, "config.json"));
   const updates: ChatSession[] = [];
-  const agent = new AgentService((state) => updates.push(state), projects);
+  const agent = new AgentService((event) => {
+    const previous = updates.findLast((state) => state.root === event.root && state.id === event.id);
+    const next = mergeChatUpdate(previous, event);
+    if (!next) throw new Error("缺少会话快照");
+    updates.push(next);
+  }, projects);
   const requests: ServerResponse[] = [];
   const server = createServer((req, res) => {
     req.resume();

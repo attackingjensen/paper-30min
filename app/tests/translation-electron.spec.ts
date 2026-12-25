@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type {
   AgentSettings,
   ChatSession,
+  ChatUpdate,
   ProjectCommand,
   ProjectCoreSnapshot,
   ProjectQuery,
@@ -1859,6 +1860,54 @@ test("translation 回切后最后一个单元失败，没有新译文也能结�
     expect(calls.filter((id) => id === ids.body)).toHaveLength(2);
   } finally {
     body.resolve();
+    await stopServer(server);
+  }
+});
+
+test("R7 丢失会话快照时恢复在途回复，重复与迟到通知不覆盖终态", async () => {
+  const {
+    created: { root },
+  } = await englishProject("恢复对话");
+  const hold = Promise.withResolvers<void>();
+  const { server, chatModels } = controlledServer({ chatHold: hold.promise });
+  try {
+    await configureModel(await startServer(server));
+    await openFolder(root);
+    const composer = page.getByLabel("Agent 消息");
+    await composer.fill("恢复测试");
+    const replay = await desktop.evaluateHandle(({ BrowserWindow }) => {
+      const web = BrowserWindow.getAllWindows()[0].webContents;
+      const send = web.send.bind(web);
+      const held: ChatUpdate[] = [];
+      web.send = (channel, ...args) => {
+        if (channel === "agent:changed") {
+          const update = args[0] as ChatUpdate;
+          if (update.busy) {
+            held.push(update);
+            if ("messages" in update) return;
+            send(channel, update);
+          }
+        }
+        send(channel, ...args);
+      };
+      return () => {
+        for (const event of held.toReversed()) send("agent:changed", event);
+        return held.filter((event) => "messages" in event).length;
+      };
+    });
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    const messages = page.locator(".chat-message .message-text");
+    await expect(messages).toHaveText(["恢复测试", "并发回复1"]);
+    hold.resolve();
+    await expect(messages).toHaveText(["恢复测试", "并发回复1已完成"]);
+    await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0);
+    expect(await replay.evaluate((fn) => fn())).toBeGreaterThan(0);
+    await composer.fill("恢复后仍可输入");
+    await expect(messages).toHaveText(["恢复测试", "并发回复1已完成"]);
+    await expect(page.getByRole("button", { name: "发送消息", exact: true })).toBeEnabled();
+    expect(chatModels).toEqual(["controlled-translate"]);
+  } finally {
+    hold.resolve();
     await stopServer(server);
   }
 });

@@ -773,7 +773,7 @@ export interface ProjectChangeBatch {
 export interface Desktop {
   parsing<T>(command: ParsingCommand): Promise<T>;
   agent<T>(command: AgentCommand): Promise<T>;
-  watchAgent(listener: (state: ChatSession) => void): () => void;
+  watchAgent(listener: (update: ChatUpdate) => void): () => void;
   query<Q extends ProjectQuery>(request: Q): Promise<QueryResults[Q["type"]]>;
   invoke(command: Extract<ProjectCommand, { type: "coreMergePublish" | "coreCommit" }>): Promise<ProjectRevisionRecord>;
   invoke<T>(command: ProjectCommand): Promise<T>;
@@ -874,6 +874,12 @@ export interface ChatSession {
   revision: number;
   compacting?: boolean;
 }
+export type ChatStreamUpdate = Pick<ChatSession, "root" | "id" | "revision"> & {
+  busy: true;
+  baseRevision: number;
+  message: ChatMessage & { id: "streaming"; role: "assistant" };
+};
+export type ChatUpdate = ChatSession | ChatStreamUpdate;
 export type AgentCommand =
   | { type: "settings" }
   | { type: "listSkills" }

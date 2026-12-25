@@ -19,7 +19,14 @@ import { streamSimple as responses } from "@earendil-works/pi-ai/api/openai-resp
 import { streamSimple as anthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as httpFetch, type Dispatcher } from "undici";
-import type { AgentCommand, ChatMessage, ChatSession, ThinkingLevel } from "../shared/contracts.js";
+import type {
+  AgentCommand,
+  ChatMessage,
+  ChatSession,
+  ChatUpdate,
+  ChatStreamUpdate,
+  ThinkingLevel,
+} from "../shared/contracts.js";
 import { modelSnapshot, requireModel } from "./model-config.js";
 import type { ModelConfig } from "./agent-settings.js";
 import { ProjectService, type AgentProject } from "./project-service.js";
@@ -52,6 +59,7 @@ interface Conversation {
   projectSessionId: string;
   manager: SessionManager;
   state: ChatSession;
+  snapshotRevision: number;
   session?: AgentSession;
   network?: Dispatcher;
   unsubscribe?: () => void;
@@ -207,7 +215,7 @@ export class AgentService {
   private pending = new Set<Promise<unknown>>();
   private movingFiles = new Set<string>();
   constructor(
-    private publish: (state: ChatSession) => void,
+    private publish: (update: ChatUpdate) => void,
     private projects: ProjectService,
     private skills = new ProductSkills(),
   ) {}
@@ -246,6 +254,7 @@ export class AgentService {
   }
   private emit(c: Conversation) {
     c.state.revision++;
+    c.snapshotRevision = c.state.revision;
     if (!this.closing) this.publish(structuredClone(c.state));
   }
   private sync(c: Conversation) {
@@ -304,6 +313,7 @@ export class AgentService {
   private add({ root, sessionId }: AgentProject, manager: SessionManager) {
     const c: Conversation = {
       projectSessionId: sessionId,
+      snapshotRevision: 0,
       manager,
       state: {
         root,
@@ -506,30 +516,36 @@ export class AgentService {
       if (event.type === "message_update") {
         const m = event.message;
         if (m.role === "assistant") {
-          const messages = c.state.messages.filter((m) => m.id !== "streaming");
-          c.state.messages = [
-            ...messages,
-            {
-              id: "streaming",
-              role: "assistant",
-              text: textOf(m),
-              thinking: thinkingOf(m),
-              tools: m.content.flatMap((block): ChatTool[] =>
-                block.type === "toolCall"
-                  ? [
-                      {
-                        id: block.id,
-                        name: block.name,
-                        arguments: block.arguments,
-                        status: "running",
-                        output: "",
-                      },
-                    ]
-                  : [],
-              ),
-            },
-          ];
-          this.emit(c);
+          const message: ChatStreamUpdate["message"] = {
+            id: "streaming",
+            role: "assistant",
+            text: textOf(m),
+            thinking: thinkingOf(m),
+            tools: m.content.flatMap((block): ChatTool[] =>
+              block.type === "toolCall"
+                ? [
+                    {
+                      id: block.id,
+                      name: block.name,
+                      arguments: block.arguments,
+                      status: "running",
+                      output: "",
+                    },
+                  ]
+                : [],
+            ),
+          };
+          const { messages, root, id } = c.state;
+          if (messages.at(-1)?.id === "streaming") messages.pop();
+          messages.push(message);
+          this.publish({
+            root,
+            id,
+            busy: true,
+            revision: ++c.state.revision,
+            baseRevision: c.snapshotRevision,
+            message: structuredClone(message),
+          });
         }
       }
       if (
