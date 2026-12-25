@@ -389,7 +389,6 @@ test("reader 用户滚动后迟到的恢复结果不覆盖新位置", async () =
     await expect.poll(scrollTop, { timeout: 3000 }).toBe(0);
   }
   await test.info().attach("user-input-mode", { body: Buffer.from(mode), contentType: "text/plain" });
-  // 用户意图成立后，恢复窗口内的兜底核对不得把位置拉回。
   await page.waitForTimeout(1200);
   expect(await scrollTop()).toBe(0);
 });
@@ -402,7 +401,6 @@ test("reader 恢复窗口内点击交叉引用：定位目标不被兜底核对�
   await page.locator(`.full-reader [data-atom-id="${ids.resolvedRef}"]`).click();
   const jumpTarget = page.locator(`.full-reader [data-unit-id="${ids.target}"]`);
   await expect(jumpTarget).toBeInViewport();
-  // 跨过多个兜底核对周期（400ms interval）：导航结果必须保持。
   await page.waitForTimeout(1500);
   await expect(jumpTarget).toBeInViewport();
   const rect = await jumpTarget.evaluate((element) => {

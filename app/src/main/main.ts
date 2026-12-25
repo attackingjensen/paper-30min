@@ -149,8 +149,8 @@ async function start() {
       if (window && !window.isDestroyed()) window.webContents.send("agent:changed", message.agentState);
       return;
     }
-    if (message.translationCommitted) {
-      const { root, revisionId, language } = message.translationCommitted;
+    if (message.translationChanged) {
+      const { root, revisionId, language } = message.translationChanged;
       for (const subscription of subscriptions.values())
         subscription.committed(root, { kind: "translation", revisionId, language });
       return;

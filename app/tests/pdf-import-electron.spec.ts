@@ -448,6 +448,34 @@ test("pdf-import 首页拒绝上传后重开可看原页，手动确认后正文
   await expectOriginalPage();
 });
 
+test("pdf-import 已打开的受管原页被同尺寸文件替换后不可用，正文仍可读，恢复原件后可重试", async () => {
+  const root = await createFromHome();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(page.locator(".full-reader")).toContainText("First page paragraph");
+  const original = (await listProjectFiles(root)).find((file) => /^sources\/[^/]+\/paper\.pdf$/.test(file));
+  if (!original) throw new Error("未找到受管原页");
+  const file = path.join(root, original);
+  const bytes = await fs.readFile(file);
+  await page.getByRole("button", { name: "原始 PDF", exact: true }).click();
+  await expectOriginalPage();
+  const replacement = Buffer.from(bytes);
+  replacement[replacement.length - 1] ^= 1;
+  await fs.writeFile(file, replacement);
+  const refresh = page.getByRole("button", { name: "刷新工程", exact: true });
+  await refresh.click();
+  await expect(page.locator(".pdf-error")).toContainText("摘要不符");
+  await expect(page.locator(".pdf-reader")).toHaveCount(0);
+  await page.getByRole("tab", { name: "原始论文", exact: true }).click();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  await page.getByRole("tab", { name: "paper.pdf", exact: true }).click();
+  await expect(page.locator(".pdf-error")).toContainText("原页不可用");
+  await fs.writeFile(file, bytes);
+  await refresh.click();
+  await expectOriginalPage();
+  await expect(page.locator(".pdf-error")).toHaveCount(0);
+  expect(counts.posts).toBe(1);
+});
+
 test("pdf-import 首页确认后回执缺少任务号，重开不再上传", async () => {
   failReceipt = true;
   const root = await createFromHome();

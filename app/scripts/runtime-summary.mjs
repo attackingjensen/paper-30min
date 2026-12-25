@@ -24,6 +24,7 @@ export function summarize(samples, repeats) {
       "selectionMs",
       "inputMs",
       "translationWithHoldMs",
+      "firstAfterReleaseMs",
       "cachedMs",
       "idleCpu",
       "agentBytes",

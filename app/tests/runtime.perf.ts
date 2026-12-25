@@ -235,12 +235,15 @@ for (const paragraphs of [0, 80]) {
       await sample();
       await expect(message).not.toContainText("Delta 99 ");
       service.release();
+      const released = performance.now();
       const translated = async () => {
         await expect(reader).toHaveAttribute("data-language-view", "zh");
         await expect(first).toContainText("译文：We study reading.");
       };
       await translated();
-      metrics.translationWithHoldMs = performance.now() - start;
+      const firstTranslated = performance.now();
+      metrics.firstAfterReleaseMs = firstTranslated - released;
+      metrics.translationWithHoldMs = firstTranslated - start;
       await expect(message).toContainText("Delta 99 ");
       await sample();
       await expect.poll(() => reader.locator('[data-translation-status="gap"]').count(), { timeout: 30000 }).toBe(0);

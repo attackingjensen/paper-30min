@@ -56,8 +56,8 @@ export interface TranslationRunInput {
   expectedBaseRevision?: string;
   signal?: AbortSignal;
   onPhase?: (phase: "running" | "committing") => void;
-  /** 每次 index 原子推进后通知（worker → 主进程 → renderer 渐进刷新）。 */
-  onCommitted?: (revisionId: string) => void;
+  /** 索引提交和运行状态落定后通知当前视图重读。 */
+  onChanged?: (revisionId: string) => void;
 }
 
 export type TranslationRunResult = TranslationStartCommandResult;
@@ -146,6 +146,7 @@ export async function runProjectTranslation(
     return await execute(input, task, opened.root, baseRevision);
   } finally {
     running.delete(key);
+    input.onChanged?.(baseRevision);
   }
 }
 async function execute(
@@ -291,7 +292,7 @@ async function execute(
     report("committing");
     try {
       await write();
-      input.onCommitted?.(baseRevision);
+      input.onChanged?.(baseRevision);
     } finally {
       report("running");
     }
