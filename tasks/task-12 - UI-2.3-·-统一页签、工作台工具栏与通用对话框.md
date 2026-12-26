@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:16Z'
-updated_date: '2026-12-26T09:48:08Z'
+updated_date: '2026-12-26T10:01:25Z'
 field_updated_at:
   status: '2026-12-26T09:44:22.707Z'
   assignee: '2026-12-26T09:31:42.339Z'
-  content: '2026-12-26T09:48:08.102Z'
+  content: '2026-12-26T10:01:25.417Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -71,6 +71,8 @@ workflow_history:
 PR #212 · c7db2b6。基线复测正文没有重复叠放，但第 9 个页签超出视口且方向键不切换。当前使用 DocumentTabs 与 Base UI Menu，保留原有活动文档和独立会话。Windows 生产构建、变更文件格式、check:fast、架构及类型感知 lint 均通过。在 app/ 运行 playwright test -g "UI 页签|普通文件与工程论文|UI 未保存 Markdown|UI Field|UI 首页|工作台真实文件树|UI reduced-motion|UI 工作台选中态|UI 创建工程弹窗|Markdown 保存中切换"，11/11。验证键盘关闭、菜单 Esc、重名及移动、遮罩保护和未保存确认。另在 1440/1000/560/390 视口连续切换 10 个页签中的正文、PDF 和 Markdown 并关闭，始终单文档，Agent 草稿与附件不变。390×640 重名后标题、错误与按钮均可见。390 为视口模拟。
 
 全量 Electron 发现双实例用例仍按 note 查找工程占用错误。快照确认弹窗内为 alert。将定位限定在新建笔记弹窗内的 alert，并新增可见断言，保留原占用文字、输入、磁盘及重试检查。
+
+UI 2 最终联验覆盖 TASK-10、11、12。Windows 本机 npm run test:fast 716 项通过。首轮 Electron 195 通过、3 项 W2 跳过、1 条旧定位失败。696613a 更新定位后与页签用例联测 2/2，使用 --last-failed 复跑 1/1。最新 CI https://github.com/attackingjensen/paper-30min/actions/runs/51930444502 两平台通过，Windows Electron 全量 196 通过、3 项 W2 跳过、0 失败。check:fast、架构、类型感知 lint 以及 11 个改动文件格式通过。依赖审计 5 个既有低中危、0 高危或严重项。未做付费服务与安装包验收。PR #212 保持开放。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
