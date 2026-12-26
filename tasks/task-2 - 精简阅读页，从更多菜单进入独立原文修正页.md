@@ -4,7 +4,11 @@ title: 精简阅读页，从更多菜单进入独立原文修正页
 status: To Do
 assignee: []
 created_date: '2026-12-26T06:13:22Z'
+updated_date: '2026-12-26T06:58:40Z'
+field_updated_at:
+  content: '2026-12-26T06:58:40.105Z'
 labels: []
+milestone: m-0
 dependencies: []
 documentation:
   - doc-6
