@@ -5,11 +5,11 @@ status: Done
 assignee:
   - codex
 created_date: '2026-12-26T09:12:22Z'
-updated_date: '2026-12-26T11:39:33Z'
+updated_date: '2026-12-26T11:46:56Z'
 field_updated_at:
   status: '2026-12-26T11:09:04.117Z'
   assignee: '2026-12-26T10:43:47.498Z'
-  content: '2026-12-26T11:39:33.139Z'
+  content: '2026-12-26T11:46:56.019Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -83,10 +83,12 @@ Electron 复跑 npx playwright test -c playwright.electron.config.ts -g "UI Agen
 PR #214 用户验收补充：Agent 消息框点击后有内外两层焦点框。Electron 已复现，输入区外层高亮的同时 textarea 出现 2px 矩形轮廓。本次只修这一点并复验鼠标和键盘焦点。模型设置与思考内容分别另见 TASK-18、TASK-19。
 
 补充修复 81f32b8。先在 b1d79c3 执行 Windows Electron 用例 UI Agent 窄窗键盘选择模型，内层 outline-style 实测 solid，预期 none。修复后鼠标点击、Tab 切换、Shift+Tab 返回、Esc 还焦均符合 doc-14。check:fast、生产构建、变更文件格式和 7 项桌面专项通过。复验命令 npx playwright test -c playwright.electron.config.ts -g "UI Agent|Agent 回复排版|UI 面板独立滚动|UI 页签切换|UI reduced-motion"。
+
+2026-12-26 用户授权后，PR #214 按验证过的提交 81f32b8 压缩合入 main，结果 8da96ba。独立工作树分别构建 0aab557、81f32b8，复现并核实焦点、@ 不误发和停止后重开，判定 PASS+NOTES。草稿 4/4，Electron 专项首轮 22/23，一项因测试进程异常退出未得断言结果，复跑 Pi 并发会话 6/6 通过。https://github.com/attackingjensen/paper-30min/actions/runs/51942131037 两平台 CI 全绿，Windows Electron 全量 198 通过，3 项按 W2 跳过。合入时 GitHub CLI 遇到 EOF，回读 PR 已为 MERGED，已核对主干与验证版本文件树一致，已登记 merged，未发布。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #214 已开放供预览。解决 @ 无匹配误发、停止后未执行补充随历史再次发送和收起面板挤压正文。未合并。
+PR #214 已合入 main（8da96ba）。统一 Agent 输入、会话及回复，修复重复焦点框、@ 无匹配误发、已取消的补充进入下轮请求及收起面板挤压正文。TASK-18 与 TASK-19 独立跟进。
 <!-- SECTION:FINAL_SUMMARY:END -->
