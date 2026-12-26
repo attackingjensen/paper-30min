@@ -2,6 +2,7 @@
 id: doc-29
 title: Paper30Min v2.0.0 构想与 v1.3.0 提前交付项
 created_date: '2026-12-26T04:38:49Z'
+updated_date: '2026-12-26T04:42:02Z'
 labels:
   - history
   - ideation
@@ -15,7 +16,7 @@ labels:
 | 客户端代码品质              | 已完成 v1.2.0 发布前的审查、问题修复与窗口体验检查；后续改动继续按受影响路径做回归。                        | **v1.2.0 已交付**；旧计划与审查流水见 Git 历史 `be4dedf`，不再作为 v2 开工门槛。                                                                       |
 | 应用内更新与组件拆分        | 版本检查、签名清单、主程序更新入口及解析组件按需安装已经实现。                                              | **v1.2.0 已交付**；v1.1.0 用户须手动升级，见[正式版说明](https://github.com/attackingjensen/paper-30min/blob/527dc6b723078fb7dd02ffa836ff18767a48a972/docs/releases/v1.2.0.md)。                                                                      |
 | PDF 连续阅读                | 连续滚动多页；同一阅读器可在可调宽右侧对照与全页面之间切换，保留页内位置与缩放锚点。                        | **v1.3.0 代码已交付**；见 [发布说明](https://github.com/attackingjensen/paper-30min/blob/527dc6b723078fb7dd02ffa836ff18767a48a972/docs/releases/v1.3.0.md)。                                                                                          |
-| 产物引用联动                | 正文与 Markdown 表格中的页、块、图、表引用都可进入 PDF；可信区域才高亮，旧数据精度不足时提示“仅页级定位”。  | **v1.3.0 代码已交付**；来源契约见 [长期取舍](https://github.com/attackingjensen/paper-30min/blob/527dc6b723078fb7dd02ffa836ff18767a48a972/docs/solutions/architecture-patterns/pdf-provenance-and-selection.md)。                                     |
+| 产物引用联动                | 正文与 Markdown 表格中的页、块、图、表引用都可进入 PDF；可信区域才高亮，旧数据精度不足时提示“仅页级定位”。  | **v1.3.0 代码已交付**；来源契约见 [长期取舍](https://github.com/attackingjensen/paper-30min/blob/366fb74eac0c2118e06e4990228dcd2a398e93bf/docs/solutions/architecture-patterns/pdf-provenance-and-selection.md)。                                     |
 | PDF 选区操作                | 单页或跨页文字、框选区域可翻译和提问，抓手可拖动浏览；选区无需精确映射块，实际文字或截图是问题对象。        | **v1.3.0 代码已交付**；扫描页可框选，截图理解依赖模型能力。                                                                                            |
 | 更新停流恢复                | 更新检查设置有界等待，安装包下载按读空闲而非总下载时长判定停流；失败后释放任务与组件准入。                  | **v1.3.0 代码已交付**；见 [#97](https://github.com/attackingjensen/paper-30min/issues/97) 与 [发布说明](https://github.com/attackingjensen/paper-30min/blob/527dc6b723078fb7dd02ffa836ff18767a48a972/docs/releases/v1.3.0.md)。                       |
 | 统一阅读工作台              | 地图保留全文概览，章节要点、原文、译文、深挖、问答和 PDF 围绕同一阅读位置协作，减少切视图后找回证据的成本。 | **v1.3.0 之后待规划**；先观察 PDF 双模式实际使用，再决定主阅读表面。                                                                                   |
