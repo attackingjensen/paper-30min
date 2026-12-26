@@ -1,0 +1,35 @@
+---
+id: TASK-4
+title: 核对 v2 已交付能力并重新规划后续主线
+status: To Do
+assignee: []
+created_date: '2026-12-26T06:23:28Z'
+labels: []
+dependencies: []
+documentation:
+  - doc-15
+  - doc-12
+  - doc-18
+  - doc-19
+decisions:
+  - decision-10
+priority: medium
+type: task
+ordinal: 4000
+workflow_history:
+  - at: '2026-12-26T06:23:31Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+R0 至 R8 重构已完成，近期还有前端组件选型、独立原文修正页、翻译通知优化和形式化验证评估。待近期工作收尾后，依据届时的应用重新确定 v2.0.0 范围。能力地图包含尚未实现的目标，旧阶段的拆分和依赖不再沿用。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 对照能力地图逐项记录已交付、部分完成、未实现或待核实的行为，附代码、测试或实际操作证据，标明仍需用户决定的问题。
+- [ ] #2 与用户确认版本范围与暂缓项，覆盖批注和成果回链、工作区、Agent、PDF 对照、旧工程保护及发布准备。核对真实服务测试对旧书库的依赖、引用和视觉验证缺口、安装与性能验收。
+- [ ] #3 按确认的交付目标建立里程碑并说明真实依赖，仅细拆首个阶段。批量建票前由用户核对目标和顺序，避免重复已完成的工作。
+<!-- AC:END -->
