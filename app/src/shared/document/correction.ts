@@ -269,6 +269,12 @@ export interface CorrectionPreview {
   baseRevision: string;
   revisionId: string;
   document: DocumentTree;
+  impact: {
+    anchors: number;
+    annotations: number | null;
+    translatedSentences: number | null;
+    verifications: number | null;
+  };
   changeset: DocumentChangeset;
   tombstones: Tombstone[];
   /** 预览涉及的资产（新增替换）：摘要与 MIME，供界面展示，不含字节。 */

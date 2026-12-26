@@ -1,3 +1,4 @@
+import { readerAction } from "./reader-actions";
 // 来源候选冲突宿主真实 Electron 回归（SPEC-reader §9，paper-30min-qa3.4）：
 // 受控 fixture 端点（回环 http）驱动检查更新→候选→逐项解决→发布全链路；
 // 未解决不能发布，解决状态落盘，基线被推进时拒绝发布且保留解决结果；
@@ -238,7 +239,7 @@ test("reader 冲突宿主：逐项解决前不能发布，采用 candidate 后�
   await expect(reader).toBeVisible();
   await expect(reader).toContainText("local rewrite");
   // 显式检查更新 → v2 候选进入冲突宿主。
-  await reader.getByRole("button", { name: "检查来源更新" }).click();
+  await readerAction(page, "检查来源更新");
   const host = reader.locator(".conflict-host");
   await expect(host).toBeVisible({ timeout: 30000 });
   await expect(host.locator(".conflict-count")).toContainText("未解决");
@@ -280,7 +281,7 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   const { root, edited } = await conflictedProject("解决保留");
   await openFolder(root);
   const reader = page.locator(".full-reader");
-  await reader.getByRole("button", { name: "检查来源更新" }).click();
+  await readerAction(page, "检查来源更新");
   const host = reader.locator(".conflict-host");
   await expect(host).toBeVisible({ timeout: 30000 });
   await conflictCount(host);
@@ -292,7 +293,7 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   // 关闭宿主后重新检查更新：同一候选身份重载，解决状态来自存储。
   await host.getByRole("button", { name: "返回阅读" }).click();
   await expect(host).toHaveCount(0);
-  await reader.getByRole("button", { name: "检查来源更新" }).click();
+  await readerAction(page, "检查来源更新");
   const reopened = reader.locator(".conflict-host");
   await expect(reopened).toBeVisible({ timeout: 30000 });
   const same = reopened.locator(`[data-conflict-id="${conflictId}"]`);
@@ -307,7 +308,7 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   const { root, edited } = await conflictedProject("基线拒绝");
   await openFolder(root);
   const reader = page.locator(".full-reader");
-  await reader.getByRole("button", { name: "检查来源更新" }).click();
+  await readerAction(page, "检查来源更新");
   await expect(reader).toBeVisible({ timeout: 30000 });
   const host = reader.locator(".conflict-host");
   await expect(host).toBeVisible({ timeout: 30000 });

@@ -217,7 +217,7 @@ for (const paragraphs of [0, 80]) {
       const message = page.locator(".message-text").last();
       await expect(message).toContainText("Delta 0 ");
       const start = performance.now();
-      await reader.getByRole("button", { name: "中文", exact: true }).click();
+      await button("中文").click();
       await expect.poll(service.requests).toBeGreaterThan(0);
       await measure("inputMs", async () => {
         await composer.fill("Fixed input");
@@ -249,10 +249,10 @@ for (const paragraphs of [0, 80]) {
       await expect.poll(() => reader.locator('[data-translation-status="gap"]').count(), { timeout: 30000 }).toBe(0);
       const requests = service.requests();
       expect(requests).toBe(13 + paragraphs);
-      await reader.getByRole("button", { name: "原文", exact: true }).click();
+      await button("原文").click();
       await readable();
       await measure("cachedMs", async () => {
-        await reader.getByRole("button", { name: "中文", exact: true }).click();
+        await button("中文").click();
         await translated();
       });
       expect(service.requests()).toBe(requests);
@@ -262,7 +262,7 @@ for (const paragraphs of [0, 80]) {
       metrics.agentBytes = bytes.agent;
       metrics.translationBytes = bytes.translation;
       await composer.fill("");
-      await reader.getByRole("button", { name: "原文", exact: true }).click();
+      await button("原文").click();
       await readable();
       const target = reader.locator("[data-unit-id]").nth(35);
       if (paragraphs) {

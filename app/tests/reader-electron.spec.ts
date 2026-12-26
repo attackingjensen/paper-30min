@@ -1,3 +1,4 @@
+import { readerAction, selectCorrectionUnit } from "./reader-actions";
 // 真实 Electron Full 阅读器回归（SPEC-reader Testing Strategy，paper-30min-qa3.1）：
 // 正文只来自 current revision 的 document.json，资产经 paper30min 协议受管读取。
 // 恶意内容用例记录全部网络请求与 pageerror，断言零远端副作用。
@@ -179,8 +180,14 @@ test("reader UI 保持正文排版并复用来源与修正控件语义基线", a
   const reader = page.locator(".full-reader");
   await expect(reader).toBeVisible();
 
-  const sourceToggle = reader.getByRole("button", { name: /^来源与诊断/ });
-  await expect(sourceToggle).toHaveClass(/\bbutton secondary/);
+  const toolbar = page.getByRole("toolbar", { name: "内容操作" });
+  const language = toolbar.getByRole("button", { name: "中文", exact: true });
+  await expect(language).toHaveClass(/\bbutton ghost/);
+  await expect(language).toHaveAttribute("aria-pressed", "false");
+  await expect(toolbar.getByRole("button", { name: "原文", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(toolbar.getByRole("button", { name: /高亮与批注/ })).toBeVisible();
+  await expect(reader.getByRole("button", { name: /修正单元|修正原文/ })).toHaveCount(0);
+  await expect(reader.locator(".reader-correct-entry")).toHaveCount(0);
   const tokens = await page.evaluate(() => {
     const probe = document.createElement("div");
     document.body.append(probe);
@@ -207,23 +214,30 @@ test("reader UI 保持正文排版并复用来源与修正控件语义基线", a
       }),
     )
     .toEqual({ color: tokens.text, fontSize: "15px", lineHeight: "26.25px", maxWidth: "860px" });
-  await expect
-    .poll(() => sourceToggle.evaluate((element) => getComputedStyle(element).borderTopColor))
-    .toBe(tokens.borderStrong);
 
-  await sourceToggle.click();
+  const more = toolbar.getByRole("button", { name: "更多操作" });
+  await expect(more).toHaveClass(/\bbutton/);
+  await more.click();
+  const menu = page.getByRole("menu", { name: "更多操作" });
+  await expect(menu.getByRole("menuitem").first()).toHaveAccessibleName("修正原文");
+  await expect(menu.getByRole("menuitem", { name: "检查来源更新" })).toBeEnabled();
+  await menu.getByRole("menuitem", { name: /来源与诊断/ }).click();
   const allFilter = page.getByRole("button", { name: /^全部 \d+$/ });
   await expect(allFilter).toHaveClass(/\bbutton/);
   await expect(allFilter).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".source-panel")).toBeVisible();
+  const inactiveFilter = page.getByRole("group", { name: "诊断筛选" }).getByRole("button", { pressed: false }).first();
+  await expect(inactiveFilter).toHaveClass(/\bbutton secondary/);
+  await expect
+    .poll(() => inactiveFilter.evaluate((element) => getComputedStyle(element).borderTopColor))
+    .toBe(tokens.borderStrong);
 
-  const correctionEntry = reader.locator(".reader-correct-entry").first();
-  await expect(correctionEntry).toHaveClass(/\bbutton/);
-  await correctionEntry.click();
+  await page.getByRole("button", { name: "关闭弹窗" }).click();
+  await readerAction(page, "修正原文");
   const correction = page.locator(".correction-host");
   await expect(correction).toBeVisible();
   await expect(correction.locator(".correction-text")).toHaveClass(/ui-input/);
-  await expect(correction.getByRole("button", { name: "预览 changeset", exact: true })).toHaveClass(/\bbutton primary/);
+  await expect(correction.getByRole("button", { name: "预览修正", exact: true })).toHaveClass(/\bbutton primary/);
   await page.screenshot({ path: "test-results/ou7-reader-controls.png", animations: "disabled" });
 });
 
@@ -434,7 +448,7 @@ test("reader 长文跨段复制和批注，迟到图片与字体不改变阅读�
   await page.getByRole("button", { name: "保存批注" }).click();
   await expect(editor).toBeHidden();
   expect(Math.abs((await target.evaluate((el) => el.getBoundingClientRect().top)) - after)).toBeLessThan(2);
-  await reader.getByRole("button", { name: "高亮与批注（1）" }).click();
+  await page.getByRole("button", { name: "高亮与批注（1）" }).click();
   await expect(reader.getByRole("region", { name: "高亮与批注" })).toContainText("跨段记录");
   await page.getByRole("button", { name: "定位正文", exact: true }).click();
   await expect(target.locator("[data-sentence-id]").first()).toBeFocused();
@@ -601,4 +615,52 @@ test("reader 长文跨段选区复制成果回链，双向定位同一引用并�
   await expect(target).toBeInViewport();
   await expect(card).toBeVisible();
   expect(remoteRequests).toEqual([]);
+});
+
+test("reader 从译文段中进入修正页，切段和返回阅读保留两份草稿、原语言和位置", async () => {
+  const { created, revision } = await complexProject("译文修正往返", 80);
+  await openFolder(created.root);
+  const reader = page.locator(".full-reader");
+  const paragraph = (n: number) =>
+    reader.locator(".reader-unit-paragraph").filter({ hasText: new RegExp("^Sample " + n + "\\.") });
+  const target = paragraph(40);
+  await page.getByRole("button", { name: "中文", exact: true }).click();
+  await expect(target.locator("[data-translation-status]").first()).toHaveAttribute("data-translation-status", "gap");
+  const current = await target.getAttribute("data-unit-id");
+  const other = await paragraph(41).getAttribute("data-unit-id");
+  const offset = () =>
+    target.evaluate(
+      (element) =>
+        document.querySelector(".main > .toolbar")!.getBoundingClientRect().bottom -
+        element.getBoundingClientRect().top,
+    );
+  await target.evaluate((element) => {
+    const main = document.querySelector(".main")!;
+    main.scrollTop +=
+      element.getBoundingClientRect().top - main.querySelector(".toolbar")!.getBoundingClientRect().bottom + 16;
+  });
+  await expect.poll(async () => Math.abs((await offset()) - 16)).toBeLessThan(2);
+  await readerAction(page, "修正原文");
+  const selected = page.locator(`button[data-correction-unit="${current}"]`);
+  await expect(selected).toHaveAttribute("aria-current", "true");
+  await expect(selected).toBeInViewport();
+  await expect(target).toHaveCount(0);
+  const input = reader.locator(".correction-text");
+  await expect(input).toHaveValue(/^Sample 40\./);
+  expect((await selected.boundingBox())!.x).toBeLessThan((await input.boundingBox())!.x);
+  await input.fill("Draft 40.");
+  await selectCorrectionUnit(page, other!);
+  await input.fill("Draft 41.");
+  const back = page.getByRole("button", { name: "返回阅读", exact: true });
+  await back.click();
+  await expect(reader).toHaveAttribute("data-language-view", "zh");
+  await expect(target).toContainText("Sample 40.");
+  await expect.poll(async () => Math.abs((await offset()) - 16)).toBeLessThan(2);
+  await readerAction(page, "修正原文");
+  await expect(input).toHaveValue("Draft 40.");
+  await selectCorrectionUnit(page, other!);
+  await expect(input).toHaveValue("Draft 41.");
+  await back.click();
+  const project = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
+  expect(project.currentRevision?.revisionId).toBe(revision.revisionId);
 });

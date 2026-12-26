@@ -376,6 +376,7 @@ export function App() {
     await openTab(
       originalTab(""),
       () => {
+        correctionTabs.current.get(JSON.stringify([root, "paper"]))?.select(null);
         readerPositions.current[root] = {
           revisionId: target.revisionId,
           view: target.view ? "translation" : "source",
@@ -629,6 +630,7 @@ export function App() {
           key={id}
           drafts={drafts}
           toolbarHost={readerToolbar}
+          onClose={() => void closeTab(current.key)}
           root={root}
           epoch={readerRefresh}
           markdownDrafts={documents.drafts}
@@ -1025,7 +1027,7 @@ export function App() {
               >
                 <div className="toolbar" role="toolbar" aria-label="内容操作">
                   {current?.key === "paper" && !current.path ? (
-                    <div className="toolbar-title" ref={setReaderToolbar} />
+                    <div className="toolbar-title reader-toolbar" ref={setReaderToolbar} />
                   ) : (
                     <div className="toolbar-title">
                       <FileText />
@@ -1055,7 +1057,7 @@ export function App() {
                         <Pencil />
                       </IconButton>
                     )}
-                    {current && (
+                    {current && current.key !== "paper" && (
                       <DocumentActions
                         onExternal={
                           current.path && !missingCurrent && !busy

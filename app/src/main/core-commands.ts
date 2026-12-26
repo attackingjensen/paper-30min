@@ -15,7 +15,8 @@ import {
   publishDocumentMergeCandidate,
   resolveDocumentMergeCandidateConflict,
 } from "./document/merge.js";
-import { previewDocumentCorrections, publishDocumentCorrections } from "./document/correction.js";
+import { previewDocumentCorrections } from "./correction-preview.js";
+import { publishDocumentCorrections } from "./document/correction.js";
 import { loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
 import { createVerification, readVerificationRecords } from "./pdf/verification.js";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";

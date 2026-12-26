@@ -257,7 +257,7 @@ test("reader 段中切语言、调整栏宽、立即切页和重开均保留锚�
   await page.locator(".main").evaluate((container) => (container.scrollTop += 16));
   await expect.poll(offset).toBeCloseTo(16, -1);
   const original = await offset();
-  await page.getByRole("button", { name: "中文", exact: true }).evaluate((button: HTMLButtonElement) => button.click());
+  await page.getByRole("button", { name: "中文", exact: true }).click();
   await expect(page.locator(".full-reader")).toHaveAttribute("data-language-view", "zh");
   await expect(target.locator("[data-translation-status]").first()).toHaveAttribute("data-translation-status", "gap");
   await expect.poll(async () => Math.abs((await offset()) - original)).toBeLessThanOrEqual(2);

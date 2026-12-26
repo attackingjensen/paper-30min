@@ -1,3 +1,4 @@
+import { openCorrection, selectCorrectionUnit } from "./reader-actions";
 import { measureWorkspace } from "./workspace-sample";
 // 原文修正宿主真实 Electron 回归（SPEC-reader §8，paper-30min-qa3.4）：
 // 默认只读、显式单元修正、atom 受保护占位、changeset 预览、草稿取消与基线保护；
@@ -191,30 +192,34 @@ async function refreshWithFocus(reader: Locator) {
   await expect(reader).toHaveAttribute("data-revision-id", /.+/, { timeout: 15000 });
 }
 
-test("reader 默认只读：显式修正入口编辑单元，预览 changeset 后发布新 revision", async () => {
+test("reader 默认只读：显式修正入口编辑单元，预览修正后发布新版本", async () => {
   const { created, ids, tree, revision } = await correctionProject("单元修正");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
   await expect(reader).toBeVisible();
   // 默认只读：没有 contentEditable 正文。
   expect(await reader.locator("[contenteditable]").count()).toBe(0);
-  const unit = reader.locator(`[data-unit-id="${ids.unitA}"]`);
-  await unit.getByRole("button", { name: /修正单元/ }).click();
+  await openCorrection(page, ids.unitA);
   const host = reader.locator(".correction-host");
   await expect(host).toBeVisible();
   const textarea = host.locator(".correction-text");
   const original = unitEditText(tree, ids.unitA);
   await expect(textarea).toHaveValue(original);
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
   // 修改文字但保留 atom 占位。
   await textarea.fill(original.replace("in this study.", "in this corrected study."));
-  await host.getByRole("button", { name: "预览 changeset" }).click();
+  await host.getByRole("button", { name: "预览修正" }).click();
   const preview = host.locator(".correction-preview");
   await expect(preview).toBeVisible();
   await expect(preview).toContainText("内容变化");
+  await expect(preview).toContainText("受影响的关联");
+  await expect(preview).toContainText(/锚点 [1-9]\d* 处/);
+  await expect(preview).toContainText("高亮与批注");
+  await expect(preview).toContainText("核验记录");
   // 预览不推进 current：仍等于初始 revision。
   const before = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(before.currentRevision?.revisionId).toBe(revision.revisionId);
-  await host.getByRole("button", { name: "确认发布新 revision" }).click();
+  await host.getByRole("button", { name: "确认发布" }).click();
   await expect(host).toHaveCount(0);
   await expect(reader.locator(`[data-unit-id="${ids.unitA}"]`)).toContainText("in this corrected study.");
   const after = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
@@ -237,16 +242,17 @@ test("reader 修正文本丢失 atom 占位被拒绝；草稿保留，取消不�
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
   const unit = reader.locator(`[data-unit-id="${ids.unitA}"]`);
-  await unit.getByRole("button", { name: /修正单元/ }).click();
+  await openCorrection(page, ids.unitA);
   const host = reader.locator(".correction-host");
   await host.locator(".correction-text").fill("No placeholder at all.");
-  await host.getByRole("button", { name: "预览 changeset" }).click();
+  await host.getByRole("button", { name: "预览修正" }).click();
   await expect(host.locator(".correction-error")).toContainText("占位");
   // current 未变。
   const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(current.currentRevision?.revisionId).toBe(revision.revisionId);
   // 取消修正：草稿清空，正文仍是原文。
   await host.getByRole("button", { name: "取消修正" }).click();
+  await page.getByRole("button", { name: "丢弃草稿", exact: true }).click();
   await expect(host).toHaveCount(0);
   await expect(unit).toContainText("in this study.");
   const afterCancel = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
@@ -257,29 +263,26 @@ test("reader atom 单独修正入口：同类型内容修正保留 ID，类型�
   const { created, ids } = await correctionProject("原子修正");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  await reader
-    .locator(`[data-unit-id="${ids.unitA}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await openCorrection(page, ids.unitA);
   const host = reader.locator(".correction-host");
-  await host.locator(".correction-atom-row").getByRole("button", { name: "修正原子" }).click();
+  await host.locator(".correction-atom-row").getByRole("button", { name: "修正行内元素" }).click();
   const editor = host.locator(".correction-atom-editor");
   await expect(editor).toContainText("类型不可在此改变");
   await editor.locator("textarea").fill("E=mc^3");
   await refreshWithFocus(reader);
   await expect(editor.locator("textarea")).toHaveValue("E=mc^3");
-  await editor.getByRole("button", { name: "保存原子修正" }).click();
+  await editor.getByRole("button", { name: "保存行内修正" }).click();
   await refreshWithFocus(reader);
-  await host.getByRole("button", { name: "预览 changeset" }).click();
+  await host.getByRole("button", { name: "预览修正" }).click();
   await expect(host.locator(".correction-preview")).toBeVisible();
-  await host.locator(".correction-atom-row").getByRole("button", { name: "修正原子" }).click();
+  await host.locator(".correction-atom-row").getByRole("button", { name: "修正行内元素" }).click();
   await expect(editor.locator("textarea")).toHaveValue("E=mc^3");
   await editor.locator("textarea").fill("E=mc^4");
-  await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeDisabled();
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
   await editor.getByRole("button", { name: "取消", exact: true }).click();
   await expect(host.locator(".correction-preview")).toBeVisible();
-  await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeEnabled();
-  await host.getByRole("button", { name: "确认发布新 revision" }).click();
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeEnabled();
+  await host.getByRole("button", { name: "确认发布" }).click();
   await expect(host).toHaveCount(0);
   // atom ID 保留，来源表示已更新。
   const atom = reader.locator(`.reader-atom[data-atom-id="${ids.atom}"]`);
@@ -301,14 +304,11 @@ test("reader 基线被外部推进后修正发布被拒绝，草稿保留且正�
   const { created, ids, revision, source, tree } = await correctionProject("基线竞争");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  await reader
-    .locator(`[data-unit-id="${ids.unitA}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await openCorrection(page, ids.unitA);
   const host = reader.locator(".correction-host");
   const original = unitEditText(tree, ids.unitA);
   await host.locator(".correction-text").fill(`${original} baseline edit`);
-  await host.getByRole("button", { name: "预览 changeset" }).click();
+  await host.getByRole("button", { name: "预览修正" }).click();
   await expect(host.locator(".correction-preview")).toBeVisible();
   const stamp = randomUUID();
   await reader.evaluate((element, value) => element.setAttribute("data-test-focus-cycle", value), stamp);
@@ -334,19 +334,20 @@ test("reader 基线被外部推进后修正发布被拒绝，草稿保留且正�
   await expect(page.locator(`.full-reader[data-test-focus-cycle="${stamp}"]`)).toHaveCount(0, { timeout: 15000 });
   // 修正宿主检测到基线变化后主动禁止发布并保留草稿（SPEC §8.6）。
   await expect(reader).toHaveAttribute("data-revision-id", advanced.revisionId, { timeout: 15000 });
-  await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeDisabled();
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
   await expect(host.locator(".correction-error").filter({ hasText: "基线已变化" })).toBeVisible();
   // 草稿保留：文本仍在编辑器中；current 是外部推进的结果。
   await expect(host.locator(".correction-text")).toHaveValue(`${original} baseline edit`);
   const editor = host.locator(".correction-atom-editor");
-  await host.locator(".correction-atom-row").getByRole("button", { name: "修正原子" }).click();
+  await host.locator(".correction-atom-row").getByRole("button", { name: "修正行内元素" }).click();
   await editor.locator("textarea").fill("E=mc^4");
   await editor.getByRole("button", { name: "取消", exact: true }).click();
   await refreshWithFocus(reader);
   await expect(host.locator(".correction-error").filter({ hasText: "基线已变化" })).toBeVisible();
-  await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeDisabled();
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
   const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(current.currentRevision?.revisionId).toBe(advanced.revisionId);
+  await page.getByRole("button", { name: "返回阅读" }).click();
   await expect(reader.locator(`[data-unit-id="${ids.unitA}"]`)).toContainText("in this study.");
 });
 
@@ -354,17 +355,14 @@ test("reader 删除单元经预览发布：旧锚点退役，正文其余单元�
   const { created, ids } = await correctionProject("删除单元");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  await reader
-    .locator(`[data-unit-id="${ids.unitB}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await openCorrection(page, ids.unitB);
   const host = reader.locator(".correction-host");
-  await host.getByRole("button", { name: "删除该单元" }).click();
-  await expect(host.locator(".correction-pending")).toContainText("unit-delete");
-  await host.getByRole("button", { name: "预览 changeset" }).click();
+  await host.getByRole("button", { name: "删除本段" }).click();
+  await expect(host.locator(".correction-pending")).toContainText("将删除本段");
+  await host.getByRole("button", { name: "预览修正" }).click();
   await expect(host.locator(".correction-preview")).toContainText("删除");
-  await expect(host.locator(".correction-removed-note")).toContainText("tombstone");
-  await host.getByRole("button", { name: "确认发布新 revision" }).click();
+  await expect(host.locator(".correction-removed-note")).toContainText("原选区不会自动移到新段落");
+  await host.getByRole("button", { name: "确认发布" }).click();
   await expect(host).toHaveCount(0);
   await expect(reader.locator(`[data-unit-id="${ids.unitB}"]`)).toHaveCount(0);
   await expect(reader.locator(`[data-unit-id="${ids.unitA}"]`)).toContainText("Energy equals");
@@ -382,17 +380,10 @@ test("reader 切换修正目标不串草稿：B 单元不会收到 A 的编辑",
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
   // 在 A 上编辑但不发布。
-  await reader
-    .locator(`[data-unit-id="${ids.unitA}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await openCorrection(page, ids.unitA);
   const host = reader.locator(".correction-host");
   await host.locator(".correction-text").fill("Draft meant for unit A only.");
-  // 直接切换到 B：宿主按目标重挂载，B 显示自己的原文而非 A 的草稿。
-  await reader
-    .locator(`[data-unit-id="${ids.unitB}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await selectCorrectionUnit(page, ids.unitB);
   await expect(host.locator(".correction-text")).toHaveValue("Second paragraph stays plain.");
   await expect(host.locator(".correction-text")).not.toHaveValue("Draft meant for unit A only.");
 });
@@ -401,19 +392,16 @@ test("reader 先改字再拆分/删除可预览发布：结构命令以中间文
   const { created, ids } = await correctionProject("改字再拆分");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  await reader
-    .locator(`[data-unit-id="${ids.unitB}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await openCorrection(page, ids.unitB);
   const host = reader.locator(".correction-host");
   // 先编辑文字，再用空行拆成两段。
   await host.locator(".correction-text").fill("First edited part.\n\nSecond edited part.");
-  await host.getByRole("button", { name: "按空行拆分为多单元" }).click();
-  await expect(host.locator(".correction-pending")).toContainText("unit-split");
-  await host.getByRole("button", { name: "预览 changeset" }).click();
+  await host.getByRole("button", { name: "按空行拆分" }).click();
+  await expect(host.locator(".correction-pending")).toContainText("将拆分本段（2 段）");
+  await host.getByRole("button", { name: "预览修正" }).click();
   await expect(host.locator(".correction-preview")).toBeVisible();
   await expect(host.locator(".correction-error")).toHaveCount(0);
-  await host.getByRole("button", { name: "确认发布新 revision" }).click();
+  await host.getByRole("button", { name: "确认发布" }).click();
   await expect(host).toHaveCount(0);
   await expect(reader).toContainText("First edited part.");
   await expect(reader).toContainText("Second edited part.");
@@ -423,10 +411,7 @@ test("reader 外部推进发生在预览之前：草稿仍保留，基线变化�
   const { created, ids, revision, source, tree } = await correctionProject("预览前推进");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  await reader
-    .locator(`[data-unit-id="${ids.unitB}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await openCorrection(page, ids.unitB);
   const host = reader.locator(".correction-host");
   // 只编辑、不预览。
   await host.locator(".correction-text").fill("Edited before any preview.");
@@ -452,7 +437,7 @@ test("reader 外部推进发生在预览之前：草稿仍保留，基线变化�
   await expect(reader).toHaveAttribute("data-revision-id", advanced.revisionId, { timeout: 15000 });
   // 草稿文本保留，发布被禁止。
   await expect(host.locator(".correction-text")).toHaveValue("Edited before any preview.");
-  await expect(host.getByRole("button", { name: "确认发布新 revision" })).toBeDisabled();
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
   await expect(host.locator(".correction-error").filter({ hasText: "基线已变化" })).toBeVisible();
 });
 
@@ -460,20 +445,15 @@ async function returnToDraft(action: "仅切换" | "编辑" | "取消") {
   const { created, ids, tree, revision } = await correctionProject("跨单元草稿");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  const edit = (id: string) =>
-    reader
-      .locator(`[data-unit-id="${id}"]`)
-      .getByRole("button", { name: /修正单元/ })
-      .click();
   const input = reader.locator(".correction-text");
   const draft = unitEditText(tree, ids.unitA) + " Draft A.";
-  await edit(ids.unitA);
+  await openCorrection(page, ids.unitA);
   await measureWorkspace(page, "correction", async () => {
     await input.fill(draft);
     await expect(input).toHaveValue(draft);
   });
   await measureWorkspace(page, "target", async () => {
-    await edit(ids.unitB);
+    await selectCorrectionUnit(page, ids.unitB);
     await expect(input).toHaveValue(unitEditText(tree, ids.unitB));
   });
   if (action === "编辑") {
@@ -483,7 +463,8 @@ async function returnToDraft(action: "仅切换" | "编辑" | "取消") {
     await reader.getByRole("button", { name: "取消修正" }).click();
     await expect(input).toHaveCount(0);
   }
-  await edit(ids.unitA);
+  if (action === "取消") await openCorrection(page, ids.unitA);
+  else await selectCorrectionUnit(page, ids.unitA);
   await expect(input).toBeVisible();
   const current = await query<ProjectCoreSnapshot>({
     type: "coreOpen",
@@ -499,40 +480,34 @@ for (const action of ["编辑", "取消"] as const) {
   test(`R0 audit ${action} B 后回到 A 保留未发布草稿`, () => returnToDraft(action));
 }
 
-async function editUnit(id: string) {
-  await page
-    .locator(`[data-unit-id="${id}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
-}
-
 test("发布 B 后保留 A 的文字和原子输入，使旧预览失效", async () => {
   const { created, ids, tree } = await correctionProject("独立发布");
   await openFolder(created.root);
   const input = page.locator(".correction-text");
-  const preview = page.getByRole("button", { name: "预览 changeset" });
-  const publish = page.getByRole("button", { name: "确认发布新 revision" });
-  await editUnit(ids.unitA);
+  const preview = page.getByRole("button", { name: "预览修正" });
+  const publish = page.getByRole("button", { name: "确认发布" });
+  await openCorrection(page, ids.unitA);
   const text = unitEditText(tree, ids.unitA) + " Keep A.";
   await input.fill(text);
   await preview.click();
   await expect(publish).toBeEnabled();
-  await page.getByRole("button", { name: "修正原子" }).click();
+  await page.getByRole("button", { name: "修正行内元素" }).click();
   const atom = page.locator(".correction-atom-editor textarea");
   await atom.fill("E=mc^7");
-  await editUnit(ids.unitB);
+  await selectCorrectionUnit(page, ids.unitB);
   await input.fill("Published B.");
   await preview.click();
   await publish.click();
   await expect(page.locator(`[data-unit-id="${ids.unitB}"]`)).toContainText("Published B.");
-  await editUnit(ids.unitA);
+  await openCorrection(page, ids.unitA);
   await expect(input).toHaveValue(text);
   await expect(atom).toHaveValue("E=mc^7");
   await expect(page.locator(".correction-preview")).toHaveCount(0);
   await expect(preview).toBeDisabled();
   await expect(publish).toBeDisabled();
   await page.getByRole("button", { name: "取消修正" }).click();
-  await editUnit(ids.unitB);
+  await page.getByRole("button", { name: "丢弃草稿", exact: true }).click();
+  await openCorrection(page, ids.unitB);
   await expect(input).toHaveValue("Published B.");
   await expect(preview).toBeEnabled();
 });
@@ -541,9 +516,9 @@ test("目标消失后可找回修正草稿，明确放弃后关闭页签回收�
   const { created, ids, tree, revision } = await correctionProject("找回修正");
   await openFolder(created.root);
   const input = page.locator(".correction-text");
-  await editUnit(ids.unitB);
+  await openCorrection(page, ids.unitB);
   await input.fill("Missing B.");
-  await editUnit(ids.unitA);
+  await selectCorrectionUnit(page, ids.unitA);
   const text = unitEditText(tree, ids.unitA) + " Draft A.";
   await input.fill(text);
   const command = {
@@ -553,10 +528,10 @@ test("目标消失后可找回修正草稿，明确放弃后关闭页签回收�
   };
   const { revisionId } = await query<{ revisionId: string }>({ type: "coreCorrectionPreview", ...command });
   await invoke({ type: "coreCorrectionPublish", ...command, revisionId });
-  await page.getByRole("button", { name: /找回已删除单元的草稿/ }).click();
+  await page.getByRole("button", { name: /找回已删除段落的草稿/ }).click();
   await expect(input).toHaveValue("Missing B.");
   await expect(input).not.toBeEditable();
-  await editUnit(ids.unitA);
+  await selectCorrectionUnit(page, ids.unitA);
   await expect(input).toHaveValue(text);
   const close = page.getByRole("button", { name: "关闭 原始论文" });
   await close.click();
@@ -567,7 +542,7 @@ test("目标消失后可找回修正草稿，明确放弃后关闭页签回收�
   await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(input).toHaveCount(0);
   await page.getByRole("button", { name: "原始论文", exact: true }).click();
-  await editUnit(ids.unitA);
+  await openCorrection(page, ids.unitA);
   await expect(input).toHaveValue(unitEditText(tree, ids.unitA));
-  await expect(page.getByRole("button", { name: /找回已删除单元的草稿/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /找回已删除段落的草稿/ })).toHaveCount(0);
 });

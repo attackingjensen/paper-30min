@@ -1,3 +1,4 @@
+import { readerAction } from "./reader-actions";
 // 来源诊断面板真实 Electron 回归（SPEC-reader §7，paper-30min-qa3.4）：
 // 非评分化事实、锚定诊断筛选与定位、核验四态；诊断不阻塞阅读与选区入口。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -159,7 +160,7 @@ test("reader 来源面板展示固定版本事实与来源警告，不出现评�
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
   await expect(reader).toBeVisible();
-  await reader.getByRole("button", { name: /来源与诊断/ }).click();
+  await readerAction(page, "来源与诊断");
   const panel = reader.locator(".source-panel");
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("2401.00001v1");
@@ -177,7 +178,7 @@ test("reader 正文诊断按代码筛选并定位受影响块；阅读与选区�
   const { created, ids } = await complexProject("诊断定位");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  await reader.getByRole("button", { name: /来源与诊断/ }).click();
+  await readerAction(page, "来源与诊断");
   const panel = reader.locator(".source-panel");
   // 缺图、未解析引用、raw 限制与公式失败都在诊断汇总中。
   await expect(panel).toContainText("figure-missing");
@@ -215,7 +216,7 @@ test("reader 无核验记录时面板如实显示无记录，不伪造已验证�
   const { created } = await complexProject("无核验");
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
-  await reader.getByRole("button", { name: /来源与诊断/ }).click();
+  await readerAction(page, "来源与诊断");
   const panel = reader.locator(".source-panel");
   await expect(panel).toContainText("无核验记录");
   await expect(panel.locator(".source-verification-unrecorded")).toBeVisible();

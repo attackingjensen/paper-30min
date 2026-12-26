@@ -1,3 +1,4 @@
+import { openCorrection } from "./reader-actions";
 // 真实 Electron 高层回归（SPEC-pdf-import Testing Strategy／s08.8）：
 // 端点经本机解析设置映射到受控百度服务，不访问真实云端。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -711,15 +712,13 @@ test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢
     anchor: { kind: "sentence", unitId, sentenceId },
     actor: { kind: "user", confirmed: true },
   });
-  await reader
-    .locator(`[data-unit-id="${unitId}"]`)
-    .getByRole("button", { name: /修正单元/ })
-    .click();
+  await openCorrection(page, unitId);
   const host = reader.locator(".correction-host");
   const local = "First page paragraph corrected locally";
   await host.locator(".correction-text").fill(local);
-  await host.getByRole("button", { name: "预览 changeset" }).click();
-  await host.getByRole("button", { name: "确认发布新 revision" }).click();
+  await host.getByRole("button", { name: "预览修正" }).click();
+  await expect(host.locator(".correction-preview")).toContainText("核验记录 1 条");
+  await host.getByRole("button", { name: "确认发布" }).click();
   await expect(host).toHaveCount(0);
   await expect(reader).toContainText(local);
   await expect.poll(async () => (await current()).revisionId).not.toBe(initial.revisionId);

@@ -318,8 +318,8 @@ test("reader 表格单元选区映射到 cell unit；折叠选区关闭工具条
 });
 
 test("reader 选区工具条保持在可视区域内；revision 刷新后不残留旧选区工具条", async () => {
-  const { created, revision, tree, ids } = await publishTree("工具条工程", selectionTree);
   await page.setViewportSize({ width: 330, height: 400 });
+  const { created, revision, tree, ids } = await publishTree("工具条工程", selectionTree);
   await selectRange(
     { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
     { sentenceId: ids.sentenceB1, start: 0, offset: 4 },

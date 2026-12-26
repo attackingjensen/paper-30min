@@ -4,10 +4,12 @@ import type { DocumentTree } from "../../shared/document/tree";
 import {
   atomPlaceholderToken,
   unitEditText,
+  unitLogicalText,
+  summarizeCorrectionChangeset,
   type AtomEdit,
   type DocumentCorrection,
 } from "../../shared/document/correction";
-import { summarizeCorrectionChangeset } from "../../shared/document/correction";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { CorrectionDrafts, CorrectionDraft, CorrectionAtomEditorDraft } from "./correction-draft";
 import { Button } from "../ui/Button";
 import { ChoiceOption } from "../ui/Choice";
@@ -17,6 +19,15 @@ const desktop = window.desktop;
 
 type AtomNode = DocumentTree["atoms"][string];
 
+const atomNames: Record<AtomNode["kind"], string> = {
+  math: "行内公式",
+  link: "链接",
+  citation: "文献引用",
+  "cross-reference": "交叉引用",
+  "footnote-reference": "脚注引用",
+  "inline-object": "行内对象",
+};
+
 const changeLabels: Record<string, string> = {
   retained: "保留",
   moved: "移动",
@@ -25,11 +36,6 @@ const changeLabels: Record<string, string> = {
   added: "新增",
   conflicted: "冲突",
 };
-
-/** atom 受保护占位：携带 ID 的令牌，编辑文本必须按原顺序保留。 */
-function atomPlaceholder(atom: AtomNode): string {
-  return atomPlaceholderToken(atom.id);
-}
 
 function createAtomEditorDraft(atom: AtomNode | AtomEdit): CorrectionAtomEditorDraft {
   return {
@@ -89,8 +95,8 @@ function AtomEditor({
     }
   }
   return (
-    <div className="correction-atom-editor" role="group" aria-label={`修正原子 ${atom.kind}`}>
-      <p className="correction-atom-kind">原子类型：{atom.kind}（类型不可在此改变）</p>
+    <div className="correction-atom-editor" role="group" aria-label={`修正${atomNames[atom.kind]}`}>
+      <p className="correction-atom-kind">{atomNames[atom.kind]}（类型不可在此改变）</p>
       <label>
         显示文本（占位）
         <input className="ui-input" value={text} onChange={(e) => onChange({ ...draft, text: e.target.value })} />
@@ -144,7 +150,7 @@ function AtomEditor({
       )}
       <div className="correction-actions">
         <Button type="button" variant="primary" onClick={submit}>
-          保存原子修正
+          保存行内修正
         </Button>
         <Button type="button" onClick={onCancel}>
           取消
@@ -183,9 +189,11 @@ export function CorrectionHost({
   const atomEditing = atomEditor?.atomId ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [discarding, setDiscarding] = useState(false);
   const [conflict, setConflict] = useState(false);
   const baselineBroken = conflict || draft.baseRevision !== baseRevision;
   const preview = baselineBroken ? null : draft.preview;
+  const checked = preview !== null && !Object.values(preview.impact).includes(null);
   function edit(changes: Partial<Pick<CorrectionDraft, "text" | "operations" | "atomEditor">>) {
     drafts.save(unitId, { ...draft, preview: null, ...changes });
     setError("");
@@ -201,7 +209,7 @@ export function CorrectionHost({
   const missingAtom = atomEditor && !atoms.some((atom) => atom.id === atomEditor.atomId);
   const recovery = missingAtom && (
     <label>
-      原子草稿
+      行内元素草稿
       <textarea
         className="ui-input"
         readOnly
@@ -209,25 +217,40 @@ export function CorrectionHost({
       />
     </label>
   );
+  const cancel = (
+    <>
+      <Button variant="ghost" disabled={busy} onClick={() => (saved ? setDiscarding(true) : drafts.select(null))}>
+        取消修正
+      </Button>
+      {discarding && (
+        <ConfirmDialog
+          title="丢弃本段草稿？"
+          description="这会清除本段的文字和行内元素修正。要保留草稿，请选择返回阅读。"
+          confirmLabel="丢弃草稿"
+          cancelLabel="继续编辑"
+          onConfirm={() => drafts.discard(unitId)}
+          onClose={() => setDiscarding(false)}
+        />
+      )}
+    </>
+  );
   if (!unit) {
     return (
       <section className="correction-host" role="alert">
-        <p>修正目标单元已不存在。请复制需要保留的内容。</p>
-        <textarea className="ui-input correction-text" aria-label="原单元草稿" readOnly value={text} />
+        <p>原段落已删除。请复制需要保留的内容。</p>
+        <textarea className="ui-input correction-text" aria-label="原段落草稿" readOnly value={text} />
         {recovery}
         {extraEdits
           .filter((op) => op.type === "atom")
           .map((op) => (
             <textarea
               key={op.atomId}
-              aria-label="已保存的原子修正"
+              aria-label="已保存的行内修正"
               readOnly
               value={[op.text, createAtomEditorDraft(op).value].join("\n")}
             />
           ))}
-        <Button type="button" onClick={() => drafts.discard(unitId)}>
-          取消修正
-        </Button>
+        {cancel}
       </section>
     );
   }
@@ -264,8 +287,12 @@ export function CorrectionHost({
         corrections: edits,
       });
       if (drafts.get(unitId) !== saved) return;
-      const { revisionId, changeset, tombstones, assets } = result;
-      drafts.save(unitId, { ...draft, preview: { baseRevision, revisionId, changeset, tombstones, assets, edits } });
+      const { document, ...summary } = result;
+      const split = edits.find((edit) => edit.type === "unit-split");
+      const revisedText = document.units[unitId]
+        ? unitLogicalText(document, unitId)
+        : (split?.parts.join("\n\n") ?? null);
+      drafts.save(unitId, { ...draft, preview: { ...summary, revisedText, edits } });
     } catch (e) {
       const message = (e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
       setError(message);
@@ -277,10 +304,10 @@ export function CorrectionHost({
 
   async function runPublish() {
     if (atomEditor) {
-      setError("请先保存或取消当前原子修正，再发布。");
+      setError("请先保存或取消当前行内修正，再发布。");
       return;
     }
-    if (!preview) return;
+    if (!preview || !checked) return;
     setBusy(true);
     setError("");
     try {
@@ -302,25 +329,22 @@ export function CorrectionHost({
     }
   }
 
+  const structural = extraEdits.some((edit) => edit.type === "unit-delete" || edit.type === "unit-split");
   const counts = preview ? summarizeCorrectionChangeset(preview.changeset) : null;
 
   return (
     <section className="correction-host" aria-label="原文修正">
       <header className="correction-header">
-        <h2>
-          修正单元 <code>{unitId.slice(0, 8)}</code>
-        </h2>
-        <Button type="button" onClick={() => drafts.discard(unitId)}>
-          取消修正
-        </Button>
+        <h2>编辑原文</h2>
+        {cancel}
       </header>
       {baselineBroken && (
         <InlineMessage variant="error" className="correction-error">
-          current 基线已变化：草稿已保留，但不能发布。请关闭后重新读取正文，再决定是否重新应用修正。
+          原文基线已变化，草稿已保留。请先复制需要的内容，再对照新版本修正。
         </InlineMessage>
       )}
       <label className="correction-text-label">
-        单元文本（atom 占位必须按原顺序保留）
+        段落文字{atoms.length > 0 && "（按原顺序保留行内元素占位符）"}
         <textarea
           className="ui-input correction-text"
           value={text}
@@ -331,11 +355,11 @@ export function CorrectionHost({
         />
       </label>
       {recovery}
-      <div className="correction-atoms" role="group" aria-label="原子修正入口">
+      <div className="correction-atoms" role="group" aria-label="行内元素修正">
         {atoms.map((atom) => (
           <div key={atom.id} className="correction-atom-row">
             <span className="correction-atom-placeholder" data-atom-id={atom.id}>
-              {atom.kind}：{atomPlaceholder(atom)}
+              {atom.text} · {atomPlaceholderToken(atom.id)}
             </span>
             <Button
               type="button"
@@ -345,7 +369,7 @@ export function CorrectionHost({
                 updateAtomEditor(atom.id === atomEditing ? null : createAtomEditorDraft(pending ?? atom));
               }}
             >
-              {atom.id === atomEditing ? "收起" : "修正原子"}
+              {atom.id === atomEditing ? "收起" : "修正行内元素"}
             </Button>
             {atom.id === atomEditing && atomEditor && (
               <AtomEditor
@@ -368,15 +392,15 @@ export function CorrectionHost({
       <div className="correction-structure" role="group" aria-label="结构操作">
         <Button
           type="button"
-          disabled={atoms.length > 0}
-          title={atoms.length > 0 ? "含原子的单元暂不支持拆分" : undefined}
+          disabled={atoms.length > 0 || structural}
+          title={atoms.length > 0 ? "含行内元素的段落暂不支持拆分" : undefined}
           onClick={() => {
             const parts = text
               .split(/\n{2,}/)
               .map((part) => part.trim())
               .filter(Boolean);
             if (parts.length < 2) {
-              setError("拆分需要至少两段：请用空行分隔单元文本。");
+              setError("请用空行将文字分成至少两段。");
               return;
             }
             const next: DocumentCorrection[] = [
@@ -386,22 +410,24 @@ export function CorrectionHost({
             edit({ operations: next });
           }}
         >
-          按空行拆分为多单元
+          按空行拆分
         </Button>
         <Button
           type="button"
+          variant="danger"
+          disabled={structural}
           onClick={() => {
             const next: DocumentCorrection[] = [...extraEdits, { type: "unit-delete", unitId, expected: original }];
             edit({ operations: next });
           }}
         >
-          删除该单元
+          删除本段
         </Button>
-        {extraEdits.length > 0 && (
+        {structural && (
           <Button
             type="button"
             onClick={() => {
-              edit({ operations: [] });
+              edit({ operations: extraEdits.filter((edit) => edit.type === "atom") });
             }}
           >
             清除结构操作
@@ -412,8 +438,9 @@ export function CorrectionHost({
         <ul className="correction-pending">
           {extraEdits.map((edit, index) => (
             <li key={index}>
-              待发布结构操作：<code>{edit.type}</code>
-              {edit.type === "unit-split" && `（${edit.parts.length} 段）`}
+              {edit.type === "atom" && `已修改${atomNames[edit.kind]}`}
+              {edit.type === "unit-delete" && "将删除本段"}
+              {edit.type === "unit-split" && `将拆分本段（${edit.parts.length} 段）`}
             </li>
           ))}
         </ul>
@@ -423,23 +450,32 @@ export function CorrectionHost({
           {error}
         </InlineMessage>
       )}
-      <div className="correction-actions">
-        <Button type="button" variant="primary" disabled={busy || baselineBroken} onClick={() => void runPreview()}>
-          预览 changeset
-        </Button>
-        <Button
-          type="button"
-          disabled={busy || !preview || baselineBroken || atomEditor !== null}
-          onClick={() => void runPublish()}
-        >
-          确认发布新 revision
-        </Button>
-      </div>
       {preview && counts && (
         <div className="correction-preview" aria-label="修正预览">
-          <h3>
-            预览：{preview.revisionId.slice(0, 8)}（基线 {preview.baseRevision.slice(0, 8)}）
-          </h3>
+          <h3>修正预览</h3>
+          <p className="tw:my-2 tw:whitespace-pre-wrap">{preview.revisedText ?? "将删除本段。"}</p>
+          {preview.edits.map(
+            (edit) =>
+              edit.type === "atom" && (
+                <p key={edit.atomId} className="tw:my-2 tw:wrap-anywhere">
+                  行内元素 <code>{createAtomEditorDraft(edit.expected).value || edit.expected.text}</code> →{" "}
+                  <code>{createAtomEditorDraft(edit).value || edit.text}</code>
+                </p>
+              ),
+          )}
+          <h4>受影响的关联</h4>
+          <ul className="correction-counts">
+            <li>锚点 {preview.impact.anchors} 处</li>
+            <li>高亮与批注 {preview.impact.annotations === null ? "无法核对" : preview.impact.annotations + " 条"}</li>
+            <li>
+              译文{" "}
+              {preview.impact.translatedSentences === null ? "无法核对" : preview.impact.translatedSentences + " 句"}
+            </li>
+            <li>
+              核验记录 {preview.impact.verifications === null ? "无法核对" : preview.impact.verifications + " 条"}
+            </li>
+          </ul>
+          {!checked && <InlineMessage variant="error">部分关联无法核对。请检查工程文件后重新预览。</InlineMessage>}
           <ul className="correction-counts">
             {Object.entries(counts)
               .filter(([, count]) => count > 0)
@@ -452,9 +488,9 @@ export function CorrectionHost({
                 </li>
               ))}
           </ul>
-          {preview.changeset.changes.filter((entry) => entry.status === "removed").length > 0 && (
+          {counts.removed > 0 && (
             <p className="correction-removed-note">
-              删除/拆分/合并的旧锚点将退役（tombstone {preview.tombstones.length} 条）；旧精确选区不自动调整偏移。
+              删除或拆分后将保留 {counts.removed} 条旧锚点记录，原选区不会自动移到新段落。
             </p>
           )}
           {preview.assets.length > 0 && (
@@ -468,6 +504,22 @@ export function CorrectionHost({
           )}
         </div>
       )}
+      <div className="correction-actions">
+        <Button
+          variant={checked ? "secondary" : "primary"}
+          disabled={busy || baselineBroken || !!atomEditor}
+          onClick={() => void runPreview()}
+        >
+          预览修正
+        </Button>
+        <Button
+          variant={checked ? "primary" : "secondary"}
+          disabled={busy || !checked || atomEditor !== null}
+          onClick={() => void runPublish()}
+        >
+          确认发布
+        </Button>
+      </div>
     </section>
   );
 }

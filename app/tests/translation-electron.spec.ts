@@ -1,3 +1,4 @@
+import { openCorrection } from "./reader-actions";
 // 真实 Electron 翻译回归（SPEC-translation Testing Strategy，paper-30min-crd.2/crd.3）：
 // 受控回环模型服务驱动按需启动、渐进阅读、语言切换不 reload、离线重开、
 // 正文修正后的局部 stale 对照与显式更新。
@@ -212,6 +213,10 @@ async function englishProject(name: string, options: { long?: boolean; extraPara
   return { created, revision, ids, tree, source };
 }
 
+function readerPanel() {
+  return page.getByRole("main").filter({ has: page.locator(".full-reader") });
+}
+
 async function openFolder(root: string) {
   await desktop.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
@@ -390,7 +395,7 @@ test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、�
     await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("We study progressive reading");
 
     // 首次切换到中文：立即进入语言视图，gap 句显示原文并标明未翻译。
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(reader).toHaveAttribute("data-language-view", "zh");
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "gap");
@@ -438,12 +443,12 @@ test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、�
     expect(metaCalls).toHaveLength(1);
 
     // 切回原文再切中文：已有译文只切换视图，不重复请求。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
     await expect(reader).toHaveAttribute("data-language-view", "source");
     await expect(abstractSentence).toContainText("We study progressive reading");
     await expect(abstractSentence).not.toContainText("译文：");
     const before = calls.length;
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toContainText("译文：We study progressive reading");
     expect(calls.length).toBe(before);
 
@@ -458,7 +463,7 @@ test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、�
     await expect(reopened.locator(`[data-sentence-id="${ids.abstractSentence}"]`)).toContainText(
       "译文：We study progressive reading",
     );
-    await reopened.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(reopened.locator(`[data-sentence-id="${ids.abstractSentence}"]`)).toContainText(
       "译文：We study progressive reading",
       { timeout: 30000 },
@@ -480,7 +485,7 @@ test("translation 单单元失败不阻塞其他单元：gap 保留原文与诊�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
 
     // body 成功发布；abstract 首轮＋补试共两次后保留 gap。
     const bodySentence = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
@@ -493,8 +498,8 @@ test("translation 单单元失败不阻塞其他单元：gap 保留原文与诊�
     expect(calls.filter((id) => id === ids.body)).toHaveLength(1);
 
     // 同会话同指纹再次打开：不再自动请求（crd.3 每会话限次）。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "gap");
     // 等语言切换的 generate 完全落定：同指纹限次返回 skipped，状态为缺口摘要
     // （而非在途的"可能产生模型费用"），此时 busy 已解除，显式动作不会被 busy-skip。
@@ -524,7 +529,7 @@ test("translation 正文修正后局部 stale：旧译文可对照最新原文�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     const bodySentence = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
@@ -532,25 +537,34 @@ test("translation 正文修正后局部 stale：旧译文可对照最新原文�
     expect(calls.sort()).toEqual([ids.abstract, ids.body].sort());
     expect(metaCalls).toHaveLength(1);
 
-    // 显式修正 abstract 单元文字（保留句边界与 atom）：发布新 current。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
-    const unit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
-    await unit.getByRole("button", { name: /修正单元/ }).click();
+    await page.getByRole("button", { name: "新会话", exact: true }).click();
+    const sessions = page.getByLabel("会话", { exact: true });
+    const sessionId = await sessions.inputValue();
+    const composer = page.getByLabel("Agent 消息");
+    await composer.fill("保留本次阅读问题");
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
+    await openCorrection(page, ids.abstract);
     const host = reader.locator(".correction-host");
     const original = unitEditText(tree, ids.abstract);
     await host.locator(".correction-text").fill(original.replace("progressive reading", "progressive close reading"));
-    await host.getByRole("button", { name: "预览 changeset" }).click();
+    await host.getByRole("button", { name: "预览修正" }).click();
     await expect(host.locator(".correction-preview")).toBeVisible();
-    await host.getByRole("button", { name: "确认发布新 revision" }).click();
+    await expect(host.locator(".correction-preview")).toContainText("译文 1 句");
+    await host.getByRole("button", { name: "确认发布" }).click();
     await expect(host).toHaveCount(0);
+    const unit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
     await expect(unit).toContainText("progressive close reading", { timeout: 15000 });
 
     // 语言视图保持：迁移后仅 abstract 句 stale，body 仍 ready；不自动重译。
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
     await expect(abstractSentence).toContainText("译文：We study progressive reading");
     await expect(abstractSentence.locator(".reader-translation-note.stale")).toHaveText("已过期");
     await expect(bodySentence).toHaveAttribute("data-translation-status", "ready");
+    await expect(sessions).toHaveValue(sessionId);
+    await expect(composer).toHaveValue("保留本次阅读问题");
+    await expect(page.locator(".chat-message.user")).toHaveCount(0);
+    await composer.fill("");
     const beforeUpdate = calls.length;
 
     // 对照最新原文：展开后显示修正后的原句（原文锚点）。
@@ -576,7 +590,7 @@ test("translation 正文修正后局部 stale：旧译文可对照最新原文�
     await openFolder(created.root);
     const reopened = page.locator(".full-reader");
     await expect(reopened).toBeVisible();
-    await reopened.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(reopened.locator(`[data-sentence-id="${ids.abstractSentence}"]`)).toContainText(
       "译文：We study progressive close reading",
       { timeout: 30000 },
@@ -620,7 +634,7 @@ test("translation 译文精确选区：quote 来自译文投影，gap 原文不�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await expect(reader.locator(`[data-sentence-id="${ids.bodySentence}"]`)).toHaveAttribute(
@@ -659,7 +673,7 @@ test("translation 译文精确选区：quote 来自译文投影，gap 原文不�
 
     // 切回原文：同一 DOM 交互恢复原文精确选区（原文 quote，不是译文）。
     await page.evaluate(() => window.getSelection()!.removeAllRanges());
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
     await selectTranslated(ids.abstractSentence, 0, 3, 9);
     await expect(toolbar).toBeVisible();
     await toolbar.getByRole("button", { name: "提问" }).click();
@@ -685,7 +699,7 @@ test("translation 语言直接互切：旧语言译文不冒充新视图，读�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await expect(abstractSentence).toContainText("译文：We study progressive reading");
@@ -693,14 +707,14 @@ test("translation 语言直接互切：旧语言译文不冒充新视图，读�
 
     // 中文 → English 直接互切：源语言即英文，不创建任务；
     // 旧中文投影立即退出渲染，不得以 English 视图显示中文 ready 译文。
-    await reader.getByRole("button", { name: "English", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "English", exact: true }).click();
     await expect(reader).toHaveAttribute("data-language-view", "en");
     await expect(abstractSentence).not.toContainText("译文：");
     await expect(reader.locator(".reader-translation-status")).toContainText("目标语言与原文相同");
     expect(calls.length).toBe(before);
 
     // 切回中文：已有译文只切换视图，不重复请求。
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toContainText("译文：We study progressive reading", { timeout: 30000 });
     expect(calls.length).toBe(before);
   } finally {
@@ -717,22 +731,21 @@ test("translation 跨旧译文与最新原文对照区的选区不产出译文�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
 
     // 修正原文发布新 current：abstract 句 stale，展开最新原文对照区。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
-    const unit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
-    await unit.getByRole("button", { name: /修正单元/ }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
+    await openCorrection(page, ids.abstract);
     const host = reader.locator(".correction-host");
     const original = unitEditText(tree, ids.abstract);
     await host.locator(".correction-text").fill(original.replace("progressive reading", "progressive close reading"));
-    await host.getByRole("button", { name: "预览 changeset" }).click();
+    await host.getByRole("button", { name: "预览修正" }).click();
     await expect(host.locator(".correction-preview")).toBeVisible();
-    await host.getByRole("button", { name: "确认发布新 revision" }).click();
+    await host.getByRole("button", { name: "确认发布" }).click();
     await expect(host).toHaveCount(0);
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
     await abstractSentence.getByRole("button", { name: "查看最新原文" }).click();
     const comparison = abstractSentence.locator(".reader-stale-source");
@@ -767,7 +780,7 @@ test("translation stale 对照区展开态跨阅读器重载保留", async () =>
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await waitTranslationIdle(
@@ -776,17 +789,16 @@ test("translation stale 对照区展开态跨阅读器重载保留", async () =>
     );
 
     // 修正 abstract 发布新 current：仅 abstract 句 stale。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
-    const unit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
-    await unit.getByRole("button", { name: /修正单元/ }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
+    await openCorrection(page, ids.abstract);
     const host = reader.locator(".correction-host");
     const original = unitEditText(tree, ids.abstract);
     await host.locator(".correction-text").fill(original.replace("progressive reading", "progressive close reading"));
-    await host.getByRole("button", { name: "预览 changeset" }).click();
+    await host.getByRole("button", { name: "预览修正" }).click();
     await expect(host.locator(".correction-preview")).toBeVisible();
-    await host.getByRole("button", { name: "确认发布新 revision" }).click();
+    await host.getByRole("button", { name: "确认发布" }).click();
     await expect(host).toHaveCount(0);
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
 
     await abstractSentence.getByRole("button", { name: "查看最新原文" }).click();
@@ -814,7 +826,7 @@ test("translation 纯 stale 无 gap：切回语言不空转重发，零新增模
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await expect(reader.locator(`[data-sentence-id="${ids.bodySentence}"]`)).toHaveAttribute(
@@ -827,24 +839,23 @@ test("translation 纯 stale 无 gap：切回语言不空转重发，零新增模
     );
 
     // 修正 abstract 发布新 current：仅 abstract 句 stale，无 gap。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
-    const unit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
-    await unit.getByRole("button", { name: /修正单元/ }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
+    await openCorrection(page, ids.abstract);
     const host = reader.locator(".correction-host");
     const original = unitEditText(tree, ids.abstract);
     await host.locator(".correction-text").fill(original.replace("progressive reading", "progressive close reading"));
-    await host.getByRole("button", { name: "预览 changeset" }).click();
+    await host.getByRole("button", { name: "预览修正" }).click();
     await expect(host.locator(".correction-preview")).toBeVisible();
-    await host.getByRole("button", { name: "确认发布新 revision" }).click();
+    await host.getByRole("button", { name: "确认发布" }).click();
     await expect(host).toHaveCount(0);
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
     const callsBefore = calls.length;
     const metaCallsBefore = metaCalls.length;
 
     // 语言往返：stale 不是 gap，不触发自动重译，也不空转重发 start。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
     expect((await reader.locator(".reader-translation-status").allTextContents()).join(" ")).not.toContain("正在生成");
     expect(calls.length).toBe(callsBefore);
@@ -861,7 +872,7 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
   try {
     await configureModel(endpoint);
     await openFolder(created.root);
-    const reader = page.locator(".full-reader");
+    const reader = readerPanel();
     await expect(reader).toBeVisible();
     await reader.getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
@@ -873,14 +884,13 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
 
     // 修正 abstract 原文：迁移后 abstract stale、body 仍 gap。
     await reader.getByRole("button", { name: "原文", exact: true }).click();
-    const unit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
-    await unit.getByRole("button", { name: /修正单元/ }).click();
+    await openCorrection(page, ids.abstract);
     const host = reader.locator(".correction-host");
     const original = unitEditText(tree, ids.abstract);
     await host.locator(".correction-text").fill(original.replace("progressive reading", "progressive close reading"));
-    await host.getByRole("button", { name: "预览 changeset" }).click();
+    await host.getByRole("button", { name: "预览修正" }).click();
     await expect(host.locator(".correction-preview")).toBeVisible();
-    await host.getByRole("button", { name: "确认发布新 revision" }).click();
+    await host.getByRole("button", { name: "确认发布" }).click();
     await expect(host).toHaveCount(0);
     await reader.getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
@@ -894,7 +904,7 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
     await closeDesktopForCleanup();
     await launch();
     await openFolder(created.root);
-    await page.locator(".full-reader").getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await waitTranslationIdle(created.root, revision.revisionId);
     await closeDesktopForCleanup();
     await stopServer(server);
@@ -905,7 +915,7 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
     await openFolder(created.root);
     const reopened = page.locator(".full-reader");
     await expect(reopened).toBeVisible();
-    await reopened.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const reopenedAbstract = reopened.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(reopenedAbstract).toHaveAttribute("data-translation-status", "stale", { timeout: 30000 });
     await expect(reopenedAbstract).toContainText("译文：We study progressive reading");
@@ -1078,7 +1088,7 @@ test("translation 用户停止：未发送批次取消，合法完成项保留�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     const bodySentence = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
     await expect(reader.locator(".reader-translation-status")).toContainText("可能产生模型费用");
@@ -1094,8 +1104,8 @@ test("translation 用户停止：未发送批次取消，合法完成项保留�
     const afterStop = calls.length;
 
     // 停止后切回再切中文：同指纹不再自动请求。
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toContainText("译文：We study progressive reading", { timeout: 30000 });
     // 等主进程任务真正落定（running=false），避免显式补译被 busy-skip。
     await waitTranslationIdle(created.root, revision.revisionId);
@@ -1122,7 +1132,7 @@ test("translation 语言视图显示标题与 raw 文本投影；标题修正后
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(reader.locator(`[data-sentence-id="${ids.bodySentence}"]`)).toHaveAttribute(
       "data-translation-status",
       "ready",
@@ -1198,7 +1208,7 @@ test("translation 全文重译单独确认：取消零请求，确认后逐单�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractSentence = reader.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     const bodySentence = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
     await expect(bodySentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
@@ -1276,7 +1286,7 @@ test("translation 单元重译入口：只替换目标单元；失败单元保�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const abstractUnit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
     const bodyUnit = reader.locator(`[data-unit-id="${ids.body}"]`);
     const bodySentence = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
@@ -1284,9 +1294,9 @@ test("translation 单元重译入口：只替换目标单元；失败单元保�
     await waitTranslationIdle(created.root, revision.revisionId);
     // 语言视图逐单元提供重译入口；原文视图不提供。
     await expect(bodyUnit.getByRole("button", { name: /重译单元/ })).toBeVisible();
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
     await expect(bodyUnit.getByRole("button", { name: /重译单元/ })).toHaveCount(0);
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(bodySentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await waitTranslationIdle(created.root, revision.revisionId);
 
@@ -1335,7 +1345,7 @@ test("translation 在途任务期间的显式重译不被静默丢弃：busy 明
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(reader.locator(`[data-unit-id="${ids.body}"]`)).toContainText(
       "译文：Translations appear unit by unit",
       {
@@ -1479,7 +1489,7 @@ test("translation 全文重译确认期间正文推进：确认按新 current �
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(reader.locator(`[data-sentence-id="${ids.bodySentence}"]`)).toHaveAttribute(
       "data-translation-status",
       "ready",
@@ -1661,7 +1671,7 @@ test("translation 表格单元与表标题提供重译入口：单元级替换�
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader).toBeVisible();
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const cellUnit = reader.locator(`[data-unit-id="${ids.cell}"]`);
     const captionUnit = reader.locator(`[data-unit-id="${ids.caption}"]`);
     const bodyUnit = reader.locator(`[data-unit-id="${ids.body}"]`);
@@ -1717,7 +1727,7 @@ async function checkLanguageSwitch(refresh: boolean | "focus") {
     await openFolder(created.root);
     const reader = page.locator(".full-reader");
     await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("We study progressive reading");
-    const chinese = reader.getByRole("button", { name: "中文", exact: true });
+    const chinese = readerPanel().getByRole("button", { name: "中文", exact: true });
     const commands = await observeTranslationCommands();
     if (refresh) {
       const gate = await desktop.evaluateHandle(({ ipcMain }) => {
@@ -1770,7 +1780,7 @@ async function checkLanguageSwitch(refresh: boolean | "focus") {
     );
     await expect(reader).not.toContainText("正在读取译文");
     await expect(reader).not.toContainText("正在生成");
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
     await chinese.click();
     await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText(
       "译文：We study progressive reading",
@@ -1793,7 +1803,7 @@ test("translation 启动失败显示原因并结束等待", async () => {
   await openFolder(created.root);
   const reader = page.locator(".full-reader");
   const commands = await observeTranslationCommands(true);
-  const chinese = reader.getByRole("button", { name: "中文", exact: true });
+  const chinese = readerPanel().getByRole("button", { name: "中文", exact: true });
   await chinese.click();
   await expect(reader.locator(".reader-translation-status")).toContainText("受控启动失败");
   await expect(chinese).toBeEnabled();
@@ -1818,8 +1828,8 @@ test("translation 在途切换不停止，回到运行中的语言不重复启�
     await openFolder(created.root);
     const commands = await observeTranslationCommands();
     const reader = page.locator(".full-reader");
-    const chinese = reader.getByRole("button", { name: "中文", exact: true });
-    const english = reader.getByRole("button", { name: "English", exact: true });
+    const chinese = readerPanel().getByRole("button", { name: "中文", exact: true });
+    const english = readerPanel().getByRole("button", { name: "English", exact: true });
     await chinese.click();
     await expect.poll(() => calls.includes(ids.body)).toBe(true);
     await english.click();
@@ -1855,11 +1865,11 @@ test("translation 回切后最后一个单元失败，没有新译文也能结�
     await openFolder(created.root);
     const commands = await observeTranslationCommands();
     const reader = page.locator(".full-reader");
-    const chinese = reader.getByRole("button", { name: "中文", exact: true });
+    const chinese = readerPanel().getByRole("button", { name: "中文", exact: true });
     const first = reader.locator(`[data-unit-id="${ids.abstract}"]`);
     await chinese.click();
     await expect(first).toContainText("译文：We study progressive reading");
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
     await chinese.click();
     await expect(first).toContainText("译文：We study progressive reading");
     await expect(reader.getByRole("button", { name: "停止翻译" })).toBeVisible();
@@ -2124,7 +2134,7 @@ for (const cancel of ["翻译", "回复"]) {
       await configureModel(endpoint, "original");
       await openFolder(root);
       const reader = page.locator(".full-reader");
-      await reader.getByRole("button", { name: "中文", exact: true }).click();
+      await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
       await expect.poll(() => calls).toEqual([ids.abstract]);
       await send("并发测试");
       await page.waitForFunction(
@@ -2391,9 +2401,10 @@ test("project-changes 笔记、批注和译文局部刷新，外部 current 更�
           },
         },
       });
+      const reader = readerPanel();
       await expect.soft(reader.getByRole("button", { name: "高亮与批注（1）" })).toBeVisible({ timeout: 4000 });
     });
-    await reader.getByRole("button", { name: "中文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     await expect(reader.locator(`[data-sentence-id="${sentenceId}"]`)).toHaveAttribute(
       "data-translation-status",
       "ready",
@@ -2408,7 +2419,7 @@ test("project-changes 笔记、批注和译文局部刷新，外部 current 更�
     await expect(reader).toContainText("译文：This paragraph is still queued.");
     await waitTranslationIdle(root, revisionId);
     expect(calls.sort()).toEqual([ids.abstract, ids.body, lastUnit].sort());
-    await reader.getByRole("button", { name: "原文", exact: true }).click();
+    await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
     await measure("current", async () => {
       await fs.writeFile(manifest, advanced);
       await expect(reader).toHaveAttribute("data-revision-id", next);

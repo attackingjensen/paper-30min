@@ -1,9 +1,4 @@
-// document-core 修正的磁盘编排（SPEC-document-core §6，paper-30min-qa3.4）：
-// 预览读取真实 current/source-base/tombstones，在 staging 计算完整新树；
-// 发布按同一命令序列重放（同一 revisionId 逐字节一致），经 commitRevision
-// 复核 baseRevision 后原子推进 current。renderer 不直接写受管 JSON。
 import { publishRevision } from "../revision-publication.js";
-import { createHash, randomUUID } from "node:crypto";
 import { readCurrentContent, readRevisionAsset, type ProjectCommitHooks } from "../project-core.js";
 import { applyDocumentCorrections } from "./correction-engine.js";
 import type { DocumentTree } from "../../shared/document/tree.js";
@@ -19,41 +14,6 @@ function referencedAssetPaths(tree: DocumentTree): string[] {
   for (const block of tree.blocks)
     if ((block.kind === "figure" || block.kind === "formula") && block.asset) paths.add(block.asset.path);
   return [...paths].sort();
-}
-
-/** 修正预览：不写磁盘、不推进 current；返回可序列化树、changeset 与资产摘要。 */
-export async function previewDocumentCorrections(input: {
-  root: string;
-  baseRevision: string;
-  corrections: unknown[];
-  revisionId?: string;
-}) {
-  const revisionId = input.revisionId ?? randomUUID();
-  const {
-    documents: { document: base },
-    tombstones: previousTombstones,
-  } = await readCurrentContent(input.root, input.baseRevision);
-  const result = applyDocumentCorrections({
-    base,
-    baseRevision: input.baseRevision,
-    revisionId,
-    previousTombstones,
-    corrections: input.corrections,
-  });
-  const assets = Object.entries(result.assets).map(([relative, asset]) => ({
-    path: relative,
-    sha256: createHash("sha256").update(asset.bytes).digest("hex"),
-    mime: asset.mime,
-    size: asset.bytes.byteLength,
-  }));
-  return {
-    baseRevision: input.baseRevision,
-    revisionId,
-    document: result.document,
-    changeset: result.changeset,
-    tombstones: result.tombstones,
-    assets,
-  };
 }
 
 /** 发布修正：重放同一命令序列生成完整新 revision；current 基线由 commitRevision
