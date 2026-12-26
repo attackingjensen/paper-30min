@@ -4,10 +4,10 @@ title: 减少翻译提交和文件监听产生的重复通知
 status: Done
 assignee: []
 created_date: '2026-12-26T06:13:29Z'
-updated_date: '2026-12-26T12:30:25Z'
+updated_date: '2026-12-26T12:51:45Z'
 field_updated_at:
   status: '2026-12-26T12:30:25.405Z'
-  content: '2026-12-26T12:30:25.405Z'
+  content: '2026-12-26T12:51:45.768Z'
 labels: []
 dependencies: []
 references:
@@ -82,6 +82,8 @@ Windows 10.0.26300 / i5-13500H / Node 24.15.0。8da96ba 与候选版均用 npm r
 9835f9e 按订阅、正文版本和语言核对索引字节，异步核对只允许最新结果生效，失联和补查清空历史。保留任务结束通知。npm run audit:runtime -- --repeat-each=2 重放六组核心场景，两轮通过。含对照共 35/36，PDF 重开对照一次 Playwright worker 异常退出（3221226505，0 ms），npm run audit:runtime -- --repeat-each=2 desktop.spec.ts 独立复跑 2/2 通过。按 doc-17 工程通知专项另加焦点刷新共 10/10，通过子进程写入同一路径、删除恢复、两种先后顺序、漏收和重连检查。单段提交实测一条通知、一次 coreTranslationRead，选区与滚动保留。translation-session.spec.ts 覆盖同正文后发读取先返回、旧译文不得覆盖。
 
 生产构建、npm run test:fast（720/720）、check:fast、check:architecture、check:lint:type-aware、check:dependencies 通过。Windows 默认 CRLF 会导致格式检查报差异，取 Git LF 内容后 format:check 259 个文件通过，树与提交一致。初扫仅命中两份验证用构建副本的相同五行，validation finish task3 后 gitleaks --redact 复扫零命中。依赖审计 5 项低或中风险，0 项高或严重，依赖及锁文件未改动。Windows 全量 Electron 回归交由 PR CI，开 PR 时 Ubuntu 与 Windows 均在运行。
+
+PR #215 在 9835f9e 上的 CI 已通过。Ubuntu 首次通过。Windows 首轮 197 通过、3 环境跳过、1 失败，reader-position-electron.spec.ts:285 删除目标单元后回退位置等待 8 秒，scrollTop 为 3168，期望小于 200。该用例未启动翻译。相同构建本机 npx playwright test --config=playwright.electron.config.ts reader-position-electron.spec.ts -g 'revision 删除目标单元' --repeat-each=8 全部通过。仅重跑失败的 Windows 作业后通过，未改代码或断言，首次失败原因未确认。https://github.com/attackingjensen/paper-30min/actions/runs/51947888325/attempts/2 。核对时无评审评论或未解决线程，PR 仍开放，未合并。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
