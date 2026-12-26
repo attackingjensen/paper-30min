@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:28Z'
-updated_date: '2026-12-26T12:59:05Z'
+updated_date: '2026-12-26T13:15:35Z'
 field_updated_at:
   status: '2026-12-26T12:34:35.306Z'
   assignee: '2026-12-26T12:01:33.940Z'
-  content: '2026-12-26T12:59:05.899Z'
+  content: '2026-12-26T13:15:35.000Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -73,4 +73,6 @@ PR #216 补验。Windows CI 51948371730 目录跳转超时，原用例本机重�
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 已交付 https://github.com/attackingjensen/paper-30min/pull/216 ，feat/reader-14-2 → main，aa8cd45。目录、进度、来源、控件与正文排版统一。段中切语言、栏宽动画、重开按可见正文恢复，只读译文缓存。选区可写批注、一次追加给 Agent、复制链接及与笔记双向跳转。Windows 生产构建后 npm run test:electron -- reader- translation-electron 共 78 项通过，含宽表与公式、长文跨段和双向定位、停止后重开、窄窗选区和失败重试。早期窄窗过渡及启动失败均已复验通过。npm run test:fast 719 项通过。仅用隔离工程和受控服务，未验付费模型、安装包；完整 CI https://github.com/attackingjensen/paper-30min/actions/runs/51948371730 进行中。未合并、未发布。
+
+PR #216 后续修复 072dfe0。原 CI 51948371730 的目录测试在菜单展开前按 Esc，造成第二次点击关闭菜单。仅补菜单可见及隐藏断言，保留原有焦点、跳转与进度检查和超时。本机 npm run test:electron -- reader-position-electron -g 目录跳转聚焦 --repeat-each=15 --trace=on 连续 15 次通过，阅读位置套件 8 项通过，check:fast 和文件格式检查通过。https://github.com/attackingjensen/paper-30min/actions/runs/51951431884 两项均通过。Windows 第 156 项目录用例通过，桌面回归 202 通过、3 环境跳过、0 失败。未合并。
 <!-- SECTION:FINAL_SUMMARY:END -->
