@@ -2351,7 +2351,10 @@ test("project-changes 笔记、批注和译文局部刷新，外部 current 更�
         expect(reactCommits).toBeGreaterThan(0);
         return;
       }
-      if (action === "translation") await page.screenshot({ path: test.info().outputPath("reading.png") });
+      if (action === "translation") {
+        expect(sample.reads.filter((type) => type === "coreTranslationRead")).toHaveLength(1);
+        await page.screenshot({ path: test.info().outputPath("reading.png") });
+      }
       expect.soft(sample.reads).not.toContain("coreOpen");
       expect.soft(after.attached).toBe(true);
       expect.soft(after.quote).toBe(quote);

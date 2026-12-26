@@ -86,6 +86,19 @@ test("translation 焦点刷新读到已发布译文时零启动，较早的缺�
   expect(session.snapshot().waiting).toBe(false);
 });
 
+test("translation 同一正文的两次刷新交叠，迟到的旧译文不覆盖新译文", () => {
+  const session = open();
+  session.read(issued(session.select("zh")), cached);
+  const early = issued(session.refresh(paper));
+  const latest = issued(session.refresh(paper));
+  const updated = structuredClone(cached);
+  updated.translationRevision = "retranslated";
+  updated.units[0].sentences[0].content = [{ kind: "text", text: "论文介绍了一种新算法。" }];
+  expect(session.read(latest, updated)).toBeNull();
+  expect(session.read(early, cached)).toBeNull();
+  expect(session.snapshot().view?.units[0].sentences[0].parts[0]).toMatchObject({ text: "论文介绍了一种新算法。" });
+});
+
 test("translation 语言互切后仅最后一次选择可启动，回到运行中语言不重新生成", () => {
   const session = open();
   const first = issued(session.select("zh"));

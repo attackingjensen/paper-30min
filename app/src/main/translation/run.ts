@@ -58,7 +58,7 @@ export interface TranslationRunInput {
   signal?: AbortSignal;
   onPhase?: (phase: "running" | "committing") => void;
   /** 索引提交和运行状态落定后通知当前视图重读。 */
-  onChanged?: (revisionId: string) => void;
+  onChanged?: (revisionId: string, indexDigest?: string) => void;
 }
 
 export type TranslationRunResult = TranslationStartCommandResult;
@@ -292,11 +292,11 @@ async function execute(
     }
     return !signal.aborted;
   };
-  const commit = async (write: () => Promise<unknown>) => {
+  const commit = async (write: () => Promise<{ indexDigest: string }>) => {
     report("committing");
     try {
-      await write();
-      input.onChanged?.(baseRevision);
+      const { indexDigest } = await write();
+      input.onChanged?.(baseRevision, indexDigest);
     } finally {
       report("running");
     }

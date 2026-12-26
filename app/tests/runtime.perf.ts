@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "node:http";
 import { choose, desktop, page, launch, registerDesktopFixture, sandbox } from "./desktop-fixture";
 import { complexFiles } from "./fixtures/reader/complex-files";
-import type { AgentSettings, ProjectCoreSnapshot, SourceSnapshotRecord } from "../src/shared/contracts";
+import type { AgentSettings, ProjectCoreSnapshot, ProjectQuery, SourceSnapshotRecord } from "../src/shared/contracts";
 
 let started: number;
 test.beforeEach(() => {
@@ -154,14 +154,31 @@ for (const paragraphs of [0, 80]) {
           },
         });
       }, service.url);
-      await page.evaluate((root) => {
-        const bytes = { agent: 0, translation: 0 };
-        Object.assign(window, { bytes });
+      const reads = await desktop.evaluateHandle(({ ipcMain }) => {
+        if (!("_invokeHandlers" in ipcMain) || !(ipcMain._invokeHandlers instanceof Map))
+          throw new Error("Electron 未暴露 IPC 处理表");
+        const handlers = ipcMain._invokeHandlers;
+        const query = handlers.get("project:query");
+        if (typeof query !== "function") throw new Error("工程查询未注册");
+        let count = 0;
+        handlers.set("project:query", (event: Electron.IpcMainInvokeEvent, request: ProjectQuery) => {
+          if (request.type === "coreTranslationRead") count++;
+          return query(event, request);
+        });
+        return () => count;
+      });
+      const traffic = await page.evaluateHandle((root) => {
+        const bytes = { agent: 0, translation: 0, notifications: 0 };
         const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
         window.desktop.watchAgent((state) => (bytes.agent += size(state)));
         window.desktop.watchProject(root, (changes) => {
-          for (const change of changes) if (change.kind === "translation") bytes.translation += size([root, change]);
+          for (const change of changes) {
+            if (change.kind !== "translation") continue;
+            bytes.notifications++;
+            bytes.translation += size([root, change]);
+          }
         });
+        return bytes;
       }, root);
       const reader = page.locator(".full-reader");
       const first = reader.locator('[data-unit-id="' + ids.abstract + '"]');
@@ -256,11 +273,11 @@ for (const paragraphs of [0, 80]) {
         await translated();
       });
       expect(service.requests()).toBe(requests);
-      const bytes = await page.evaluate(
-        () => (window as Window & typeof globalThis & { bytes: { agent: number; translation: number } }).bytes,
-      );
+      const bytes = await traffic.jsonValue();
       metrics.agentBytes = bytes.agent;
       metrics.translationBytes = bytes.translation;
+      metrics.translationNotifications = bytes.notifications;
+      metrics.translationReads = await reads.evaluate((count) => count());
       await composer.fill("");
       await reader.getByRole("button", { name: "原文", exact: true }).click();
       await readable();

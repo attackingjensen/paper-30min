@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { indexBudget, managedDirectory, readJsonFile } from "./files.js";
 import { renameManaged } from "../managed-rename.js";
 import type { RevisionTransition } from "../project-core.js";
 import { documentNodeExcerpt } from "../../shared/document/changeset.js";
@@ -21,41 +22,7 @@ import {
 } from "./store.js";
 
 const languages: TranslationLanguage[] = ["zh", "en"];
-const indexBudget = 64 * 1024 * 1024;
 const maximumLanguageContentBytes = 64 * 1024 * 1024;
-
-/** 受管目录（与 store 同口径）：拒绝符号链接、目录联接与普通文件冒充。 */
-async function managedDirectory(root: string, relative: string, create: boolean) {
-  let target = root;
-  for (const part of relative.split("/")) {
-    target = path.join(target, part);
-    let entry;
-    try {
-      entry = await fs.lstat(target);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      if (!create) return undefined;
-      await fs.mkdir(target);
-      entry = await fs.lstat(target);
-    }
-    if (entry.isSymbolicLink() || !entry.isDirectory())
-      throw new Error("译文受管目录不能通过符号链接、目录联接或普通文件访问。");
-  }
-  return target;
-}
-
-async function readJsonFile(file: string, budget: number, description: string): Promise<unknown> {
-  const entry = await fs.lstat(file);
-  if (entry.isSymbolicLink() || !entry.isFile() || entry.size > budget)
-    throw new Error(`${description}无效或超过读取预算。`);
-  const bytes = await fs.readFile(file);
-  if (bytes.byteLength > budget) throw new Error(`${description}超过读取预算。`);
-  try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
-  } catch {
-    throw new Error(`${description}损坏；请保留现场检查。`);
-  }
-}
 
 /** 迁移一种语言：旧 index 引用的单元逐句继承到新 revision 侧车。
  * 保留句的内容与摘要事实原样复制；新 index 原子推进后才可见。 */
