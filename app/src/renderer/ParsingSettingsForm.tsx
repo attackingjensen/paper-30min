@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { FileSearch, KeyRound, Save, Trash2 } from "lucide-react";
+import { FileSearch, Save, Trash2 } from "lucide-react";
 import { defaultParsingSettings, type ParsingSettings } from "../shared/parsing";
 import { Button } from "./ui/Button";
 import { ChoiceOption } from "./ui/Choice";
+import { CredentialHeading } from "./ui/CredentialHeading";
 import { InlineMessage } from "./ui/Feedback";
-import "./parsing.css";
 import "./settings.css";
 
 function isTaskEndpoint(value: string) {
@@ -60,7 +60,7 @@ export function ParsingSettingsForm({ onDirty }: { onDirty: (dirty: boolean) => 
     <form
       noValidate
       onChange={() => setMessage("")}
-      className="agent-settings parsing-settings"
+      className="agent-settings"
       onSubmit={(event) => {
         event.preventDefault();
         if (invalidEndpoint) {
@@ -122,22 +122,11 @@ export function ParsingSettingsForm({ onDirty }: { onDirty: (dirty: boolean) => 
               请填写完整的 HTTPS 任务地址，不含凭据、查询参数、片段或末尾斜线。本机服务可用 HTTP。
             </p>
           )}
-          <div className="settings-key-heading">
-            <span>
-              <KeyRound /> 服务凭据
-            </span>
-            <span className={`key-state ${settings.hasKey && !clearKey && !settings.keyError ? "configured" : ""}`}>
-              {clearKey
-                ? "待清除"
-                : token
-                  ? "待保存"
-                  : settings.keyError
-                    ? "需要更新"
-                    : settings.hasKey
-                      ? "已配置"
-                      : "未配置"}
-            </span>
-          </div>
+          <CredentialHeading
+            label="服务凭据"
+            saved={settings}
+            pending={clearKey ? "clear" : token ? "save" : undefined}
+          />
           <label htmlFor="parsing-token">
             百度 Token
             <input
@@ -168,7 +157,6 @@ export function ParsingSettingsForm({ onDirty }: { onDirty: (dirty: boolean) => 
             <p id="token-help">凭据加密保存在本机，不随论文工程保存。</p>
             <Button
               variant="danger"
-              className="remove-key"
               aria-label="清除百度 Token"
               disabled={clearKey}
               onClick={() => {
@@ -181,7 +169,7 @@ export function ParsingSettingsForm({ onDirty }: { onDirty: (dirty: boolean) => 
             </Button>
           </div>
           {invalidToken && (
-            <InlineMessage id="token-error" variant="error" className="settings-feedback">
+            <InlineMessage id="token-error" variant="error">
               已保存的凭据无法读取，请重新填写或清除。
             </InlineMessage>
           )}
@@ -192,11 +180,7 @@ export function ParsingSettingsForm({ onDirty }: { onDirty: (dirty: boolean) => 
           <Save /> {busy ? "正在保存…" : "保存解析配置"}
         </Button>
         {message && (
-          <InlineMessage
-            variant={message === "解析配置已保存。" ? "success" : "error"}
-            className="settings-feedback"
-            role="status"
-          >
+          <InlineMessage variant={message === "解析配置已保存。" ? "success" : "error"} role="status">
             {message}
           </InlineMessage>
         )}

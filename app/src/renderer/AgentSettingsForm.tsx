@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, ChevronDown, KeyRound, Pencil, Plus, Save, SlidersHorizontal, Trash2, Globe } from "lucide-react";
 import { Button, IconButton } from "./ui/Button";
 import { ChoiceOption } from "./ui/Choice";
+import { CredentialHeading } from "./ui/CredentialHeading";
 import { InlineMessage } from "./ui/Feedback";
 import "./settings.css";
 import {
@@ -237,12 +238,14 @@ export function AgentSettingsForm({
                   >
                     <SlidersHorizontal aria-hidden="true" />
                     <span>{service.name || "新服务"}</span>
-                    {service.hasKey && apiKeys[service.id] !== null && <KeyRound aria-label="已配置密钥" />}
+                    {service.hasKey && !service.keyError && apiKeys[service.id] !== null && (
+                      <KeyRound aria-label="已配置密钥" />
+                    )}
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 className="agent-add-item"
                 onClick={() => {
                   const id = crypto.randomUUID();
@@ -257,7 +260,7 @@ export function AgentSettingsForm({
                 }}
               >
                 <Plus /> 添加服务
-              </button>
+              </Button>
             </aside>
             <div className="agent-service-detail">
               <section className="agent-service-fields">
@@ -355,22 +358,11 @@ export function AgentSettingsForm({
                     请填写 HTTP 或 HTTPS 地址，不含凭据、查询参数或片段。
                   </p>
                 )}
-                <div className="settings-key-heading">
-                  <span>
-                    <KeyRound /> API 密钥
-                  </span>
-                  <span className={service.hasKey && key !== null && !keyError ? "key-state configured" : "key-state"}>
-                    {key === null
-                      ? "待清除"
-                      : key
-                        ? "待保存"
-                        : keyError
-                          ? "需要更新"
-                          : service.hasKey
-                            ? "已配置"
-                            : "未配置"}
-                  </span>
-                </div>
+                <CredentialHeading
+                  label="API 密钥"
+                  saved={service}
+                  pending={key === null ? "clear" : key ? "save" : undefined}
+                />
                 <label>
                   密钥
                   <input
@@ -396,7 +388,6 @@ export function AgentSettingsForm({
                   </p>
                   <Button
                     variant="danger"
-                    className="remove-key"
                     disabled={key === null || (!service.hasKey && !key && !keyError)}
                     onClick={() => {
                       setApiKeys({ ...apiKeys, [serviceId]: null });
@@ -528,7 +519,7 @@ export function AgentSettingsForm({
                                   ? "输出上限须为正整数，且不能超过上下文预算。"
                                   : "单位为 token。输出上限不能超过上下文预算。"}
                             </p>
-                            <div className="settings-thinking">
+                            <div>
                               <span>可用思考等级</span>
                               <div className="thinking-levels">
                                 {thinkingLevels
@@ -560,9 +551,13 @@ export function AgentSettingsForm({
                     );
                   })}
                 </div>
-                <button type="button" className="agent-add-item" onClick={() => addModel(catalog.services, serviceId)}>
+                <Button
+                  variant="ghost"
+                  className="agent-add-item"
+                  onClick={() => addModel(catalog.services, serviceId)}
+                >
                   <Plus /> 添加模型
-                </button>
+                </Button>
               </section>
             </div>
           </div>
@@ -647,7 +642,7 @@ export function AgentSettingsForm({
             />
           </label>
           {exaError && (
-            <InlineMessage id="exa-error" className="settings-feedback" variant="error">
+            <InlineMessage id="exa-error" variant="error">
               Exa 密钥无法读取，请替换或移除。
             </InlineMessage>
           )}
@@ -672,11 +667,7 @@ export function AgentSettingsForm({
         </Button>
         {dirty && !message && !busy && <InlineMessage role="note">修改未保存，保存配置后生效。</InlineMessage>}
         {message && (
-          <InlineMessage
-            variant={message === "已保存" ? "success" : "error"}
-            className="settings-feedback"
-            role="status"
-          >
+          <InlineMessage variant={message === "已保存" ? "success" : "error"} role="status">
             {message === "已保存" && <Check />}
             {message}
           </InlineMessage>

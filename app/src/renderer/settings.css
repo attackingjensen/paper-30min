@@ -39,8 +39,7 @@
 .agent-service-list h2 {
   @apply tw:mx-2 tw:mt-2;
 }
-.agent-service-choice,
-.agent-add-item {
+.agent-service-choice {
   @apply tw:flex tw:min-h-9 tw:w-full tw:min-w-0 tw:items-center tw:gap-2 tw:p-2 tw:text-control;
 }
 .agent-service-choice[aria-current="true"] {
@@ -52,8 +51,8 @@
 .agent-detail-heading h2 {
   @apply tw:min-w-0 tw:truncate;
 }
-.agent-add-item {
-  @apply tw:mt-2 tw:text-accent-ink;
+.button.agent-add-item {
+  @apply tw:mt-2 tw:min-h-9 tw:w-full tw:justify-start tw:px-2;
 }
 .agent-detail-heading,
 .settings-group-heading h2 {
@@ -108,14 +107,6 @@
 .product-skills-form label {
   @apply tw:flex tw:min-w-0 tw:flex-col tw:gap-2;
 }
-.agent-settings .ui-input,
-.product-skills-form .ui-input {
-  @apply tw:min-h-9 tw:min-w-0;
-}
-.agent-settings .ui-input[aria-invalid="true"],
-.product-skills-form .ui-input[aria-invalid="true"] {
-  @apply tw:border-danger;
-}
 .agent-settings .settings-checkbox,
 .thinking-levels label {
   @apply tw:min-h-6 tw:flex-row tw:items-center tw:gap-2;
@@ -142,17 +133,17 @@
 .key-state {
   @apply tw:rounded-control tw:bg-surface-hover tw:px-2 tw:py-1 tw:text-text-secondary;
 }
-.key-state.configured {
+.key-state[data-state="configured"] {
   @apply tw:bg-success-soft tw:text-success;
+}
+.key-state[data-state="invalid"] {
+  @apply tw:bg-danger-soft tw:text-danger;
 }
 .settings-save-row {
   @apply tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:pt-4;
 }
 .settings-save-row .inline-message {
   @apply tw:flex tw:min-w-0 tw:flex-[1_1_180px] tw:items-center tw:gap-1 tw:leading-relaxed;
-}
-.inline-message.settings-feedback {
-  @apply tw:border-0 tw:bg-transparent;
 }
 .product-skills-form textarea {
   @apply tw:min-h-[min(46dvh,400px)] tw:resize-y tw:p-3 tw:font-mono tw:text-message tw:leading-relaxed;
