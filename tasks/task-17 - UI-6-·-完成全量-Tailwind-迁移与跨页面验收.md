@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:42Z'
-updated_date: '2026-12-26T15:02:14Z'
+updated_date: '2026-12-26T15:04:46Z'
 field_updated_at:
   status: '2026-12-26T14:43:27.202Z'
   assignee: '2026-12-26T14:43:27.202Z'
-  content: '2026-12-26T15:02:14.752Z'
+  content: '2026-12-26T15:04:46.152Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -73,4 +73,8 @@ workflow_history:
 PR https://github.com/attackingjensen/paper-30min/pull/220 。生产 Electron 运行 40 项跨页专项全部通过，另在 8650724 复验 7 项通过（范围有重叠）。样本涵盖 320px 冲突面板、390×700 左栏打开时长笔记名换行及键盘打开、560px 长文与宽表、普通与大窗口、150 页 PDF。验证禁用与选择、遮罩和键盘焦点、低动效、附件与流式阅读、多份修正草稿、Markdown 冲突及来源重试。复验读者截图时关闭侧栏收起动画，避免截取中间帧。记录在 ui-tailwind-17/evidence/ui.log、verify.log、desktop/、new/。图片包括 reader-conflict-narrow、reader-narrow、markdown-split-narrow、comparison-narrow、ui2-panels-narrow、ou7-unsaved-confirm、agent-conversation。
 
 npm run audit:runtime -- --repeat-each=2 全部 36 项通过，含用户停止、选区跨页、工程写入、修正草稿、PDF 重开和刷新切换，见 evidence/audit.json。verify.log 中编辑笔记、批注、译文的访问分别为 222/823/10042 查询字节，正文节点与选区均保留，外部 current 替换节点。构建、check:fast、架构和类型感知 lint 均通过，LF 隔离检出 264 文件 oxfmt 通过。主树 CRLF 导致本地格式检查误报。临时 Electron profile 的 Local State 曾触发凭据检查，按生命周期清理后复跑零命中。依赖审计 569 包、5 个低中危、0 高危或严重。未使用真实模型、云端解析和安装包。
+
+doc-17 性能复核。Windows 10.0.26300，i5-13500H、Node 24.15.0，隐藏窗口 1440×960、缩放 1，统一 npm run build。先在 f14fa11 校准普通与追加 80 段各 10 次，按奇偶分组。c8a1e6d、最终 8650724 分别 npm run baseline:runtime，各 5 对交替样本，未与审计并跑。两次各 37 个指标的中位数均未超过预先确定的 reviewAbove，TASK-7 原记录共有指标也未超线。长文打开基线两组中位 403/471 ms、波动 135 ms、复核线 606 ms，首次中位 472 ms、终版 396 ms（343–415），普通终版 387 ms（352–466）。普通/长文冷启动 1678/1636 ms，暖启动 1603/1667 ms，放行到首次译文 343/332 ms，缓存 164/277 ms，输入 60/59 ms，长文定位恢复 261 ms，帧间隔均 16.7 ms。含等待绘制和本地读写，未剥离系统调度与帧周期，不判定提速。
+
+普通/长文请求数每轮 13/93，缓存额外请求 0，100 段流式输出完整，Agent 状态均 976973 字节，翻译事件 2380/15980 字节、通知 14/94、译文读取 16/96。空闲 CPU 0.124/0.185%，进程工作集采样峰值中位 941272/960212 KiB，关闭工程后 838224/871252 KiB，共享页可能重复计算。renderer 产物由 9993386 到 9993513 字节，CSS 由 98626 到 98951 字节。各项波动、范围和 p95 见 ui-tailwind-17/summary/final.tsv、after.tsv，原始样本见 evidence/before、after、final。无越线异常待复测，未测安装包和安装占用。
 <!-- SECTION:NOTES:END -->
