@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:42Z'
-updated_date: '2026-12-26T14:57:46Z'
+updated_date: '2026-12-26T15:02:14Z'
 field_updated_at:
   status: '2026-12-26T14:43:27.202Z'
   assignee: '2026-12-26T14:43:27.202Z'
-  content: '2026-12-26T14:57:46.435Z'
+  content: '2026-12-26T15:02:14.752Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -38,6 +38,8 @@ workflow_history:
   - at: '2026-12-26T14:43:27Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-26T15:02:14Z'
+    checked: {ac: [1, 2]}
 ---
 
 ## Description
@@ -48,8 +50,8 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 逐页核对全部自有界面已采用统一 Tailwind 体系，移除被替代的旧样式和重复组件。逐项说明保留的设计变量、第三方样式与特殊规则的用途和边界。
-- [ ] #2 在真实 Electron 对照 doc-14 检查主要流程、长文本、禁用与选中态、键盘焦点、弹层、窄窗和减少动效，确认阅读位置、编辑草稿与 Agent 会话不丢失。
+- [x] #1 逐页核对全部自有界面已采用统一 Tailwind 体系，移除被替代的旧样式和重复组件。逐项说明保留的设计变量、第三方样式与特殊规则的用途和边界。
+- [x] #2 在真实 Electron 对照 doc-14 检查主要流程、长文本、禁用与选中态、键盘焦点、弹层、窄窗和减少动效，确认阅读位置、编辑草稿与 Agent 会话不丢失。
 - [ ] #3 按 doc-17 核对生产构建的普通和长文性能，记录基线、波动和异常复测结论。汇总回归结果、视觉证据与未验范围，列明仍阻碍合入的问题。
 <!-- AC:END -->
 
@@ -67,4 +69,8 @@ workflow_history:
 按 TASK-5 和 doc-14 逐区核对。main.tsx 引入 Tailwind v4（tw 前缀，不引入 Preflight），tokens.css 声明 theme、base、utilities 的层序。设计变量映射 4px 间距、13/14px 控件与消息、6/10px 圆角，保留 canvas、surface、text、border、accent、focus 及 danger、warning、success、info 状态色和遮罩、阴影，供 tw、编辑器和 PDF 主题共用。保留本地字体、box-sizing、2px 键盘轮廓和 110/100/350ms 控件、弹层、面板动效，减少动效时关闭。Lucide 尺寸只约束自有图标。移除旧 row、between、pill、tiny、muted、error 等通用类与重叠的手写选中样式。静态核对剩余变量及动态状态类均有使用位置。
 
 页面清单 ① 首页、最近工程、侧栏、页签、面板、普通文件与笔记列表沿用 home.css、style.css 的 tw 规则和 Button。运行时宽度变量、滚动条、容器断点、拖拽即刻响应保留。② 通用弹窗、文件位置、arXiv 与 PDF 确认复用 Field/Dialog/InlineMessage，原生 dialog 遮罩、焦点和 sticky 页脚尺寸保留。③ Agent 会话、附件、模型菜单、设置和解析共享按钮、凭据标题和状态，保留原生 select 的 picker 与对勾、popover 锚点、Base UI 焦点、工具详情和富文本。PDF 恢复条由 PdfTaskStatus 自行引入样式。④ 正文、批注、来源、修正、冲突采用同一控件、数据标记和窄窗容器规则，保留选区定位、浏览器 highlight、宽表与公式局部滚动。⑤ Markdown 外壳和反馈用 tw，CodeMirror 保留编辑器主题、搜索面板和选区规则。KaTeX 样式字体限数学排版。PDF 外壳与窄窗工具用 tw，EmbedPDF 通过主题和 Shadow DOM 适配选区，内部渲染与 PDFium WASM 不改。没有新增依赖、外部资源或 Rare UI 源码。
+
+PR https://github.com/attackingjensen/paper-30min/pull/220 。生产 Electron 运行 40 项跨页专项全部通过，另在 8650724 复验 7 项通过（范围有重叠）。样本涵盖 320px 冲突面板、390×700 左栏打开时长笔记名换行及键盘打开、560px 长文与宽表、普通与大窗口、150 页 PDF。验证禁用与选择、遮罩和键盘焦点、低动效、附件与流式阅读、多份修正草稿、Markdown 冲突及来源重试。复验读者截图时关闭侧栏收起动画，避免截取中间帧。记录在 ui-tailwind-17/evidence/ui.log、verify.log、desktop/、new/。图片包括 reader-conflict-narrow、reader-narrow、markdown-split-narrow、comparison-narrow、ui2-panels-narrow、ou7-unsaved-confirm、agent-conversation。
+
+npm run audit:runtime -- --repeat-each=2 全部 36 项通过，含用户停止、选区跨页、工程写入、修正草稿、PDF 重开和刷新切换，见 evidence/audit.json。verify.log 中编辑笔记、批注、译文的访问分别为 222/823/10042 查询字节，正文节点与选区均保留，外部 current 替换节点。构建、check:fast、架构和类型感知 lint 均通过，LF 隔离检出 264 文件 oxfmt 通过。主树 CRLF 导致本地格式检查误报。临时 Electron profile 的 Local State 曾触发凭据检查，按生命周期清理后复跑零命中。依赖审计 569 包、5 个低中危、0 高危或严重。未使用真实模型、云端解析和安装包。
 <!-- SECTION:NOTES:END -->
