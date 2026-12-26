@@ -1,11 +1,23 @@
 # Paper30Min v2
 
-目标版本 `v2.0.0`。[能力地图](docs/spec/capability-map.md)定义范围，Beads 决定当前阶段和验收顺序。
+目标版本 `v2.0.0`。能力地图为 Backlog `doc-15`，规格包含已确认但可能尚未交付的行为。
 
-1. 运行 `bd prime`，核对[任务](docs/agents/issue-tracker.md)和 `git status -sb`。只读调查不建票。
-2. 所有改动走 PR。禁止在 `main` 修改、提交或直推。续做沿用原 PR 分支，未授权不合并、不发布。
+1. 先核对任务和 `git status -sb`。只读调查不建票。任务迁移完成前，存量任务仍在[原看板](.beads/issue-tracker.md)维护，不重复建票。
+2. 业务仓库改动走 PR。禁止在 `main` 修改、提交或直推。续做沿用原 PR 分支，未授权不合并、不发布。
 3. 改动前读[质量约束](CONSTRAINTS.md)和对应规格。用[客户端指南](app/README.md)验证实际行为。交付时按[贡献指南](CONTRIBUTING.md)记录证据和限制。
 
 自定义验证产物按[生命周期](app/README.md#验证产物)登记，禁止写入 `.git`。验证结束执行 `finish`，PR 合并后执行 `merged`，正式发布后执行 `released`。
 
-涉及设计或排障时，核对现有决策。并行工作隔离写入范围，负责人复核全部差异。沿用用户默认模型配置，不另建覆盖文件。
+并行工作隔离写入范围，负责人复核全部差异。沿用用户默认模型配置，不另建覆盖文件。
+
+<!-- nexuskit:backlog:start -->
+
+## 共享 Backlog
+
+所有工作树均在主工作树根目录（`git worktree list --porcelain` 首行的路径）执行 `backlog` 命令，共用其 `backlog/` 下的资料。业务代码在当前工作树调查、修改和验证。临时工作树不要重新初始化。
+
+- 接手任务用 `backlog task <ID> --plain`，读取关联 Spec 与适用的有效 Decision，沿替代关系查到现行版本。记录通过 CLI 更新。
+- 创建或拆分任务时读 `backlog agent-instructions task-creation`。多阶段项目用 Milestone，只细拆当前阶段。按可独立验证的完整交付目标纵向拆分，不限定 PR 数量。只剩工程步骤就停止拆分。仅真实阻塞设依赖。
+- 批量拆票先展示交付目标和依赖供用户审核。已确认的直接写入。具体实施与验证由执行阶段安排。
+
+<!-- nexuskit:backlog:end -->

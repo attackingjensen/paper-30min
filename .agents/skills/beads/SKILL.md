@@ -5,6 +5,6 @@ description: Use when working in a repository that uses bd or Beads for durable 
 
 # Beads
 
-先执行 `bd prime`。没有输出时用 `bd where` 确认工作区。遵循 [项目任务规则](../../../docs/agents/issue-tracker.md)。
+先执行 `bd prime`。没有输出时用 `bd where` 确认工作区。遵循 [项目任务规则](../../../.beads/issue-tracker.md)。
 
 自动化读取优先用 `--json`。用 `bd update` 参数修改任务，避免交互式编辑。临时清单只用于当前会话。
