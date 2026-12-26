@@ -248,83 +248,45 @@ h3 {
   @apply tw:ml-2;
 }
 .tabs {
-  height: 38px;
-  padding: 0 8px 7px 4px;
-  background: var(--canvas);
-  overflow: hidden;
-  flex-shrink: 0;
+  @apply tw:flex tw:h-[38px] tw:shrink-0 tw:items-center tw:gap-1 tw:bg-canvas tw:pb-2;
 }
 .file-tabs {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  overflow-x: auto;
+  @apply tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-1 tw:overflow-x-auto;
   scrollbar-width: none;
-  height: 100%;
 }
 .file-tab {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  border-radius: 10px;
-  color: var(--text-secondary);
-  width: 180px;
-  min-width: 180px;
-  max-width: 180px;
-  flex: 0 0 180px;
-}
-.file-tab.active {
-  background: var(--surface);
-  box-shadow: var(--control-shadow);
-  color: var(--text);
+  @apply tw:flex tw:h-[30px] tw:w-[180px] tw:max-w-full tw:shrink-0 tw:items-center tw:rounded-control tw:pr-1 tw:text-text-secondary;
 }
 .file-tab:hover {
-  background: var(--surface-hover);
+  @apply tw:bg-surface-hover;
 }
-.file-tab.active:hover {
-  background: var(--surface);
+.file-tab.active {
+  @apply tw:bg-surface tw:text-text;
+  box-shadow: var(--control-shadow);
 }
 .file-tab > button[role="tab"] {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  padding: 4px 5px 4px 10px;
-  gap: 7px;
-  font-size: 12px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  background: transparent;
+  @apply tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2 tw:overflow-hidden tw:bg-transparent tw:py-1 tw:pr-1 tw:pl-2 tw:text-control;
+}
+.file-tab button:focus-visible {
+  outline-offset: -2px;
 }
 .file-tab > button[role="tab"] span {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @apply tw:truncate;
 }
 .file-tab > button[role="tab"] svg {
-  color: var(--muted);
-  width: 13px;
-  height: 13px;
+  @apply tw:size-3.5 tw:text-muted;
 }
 .file-tab.active > button[role="tab"] svg {
-  color: var(--accent-ink);
+  @apply tw:text-accent-ink;
 }
 .file-tab .icon {
-  opacity: 0;
-  width: 24px;
-  height: 24px;
-  margin-right: 3px;
+  @apply tw:size-6;
 }
-.file-tab:hover .icon,
-.file-tab:focus-within .icon {
-  opacity: 1;
+.file-tab:not(:hover, :focus-within, .active) .icon {
+  @apply tw:opacity-0;
 }
 .file-tab .icon svg {
-  width: 12px;
-  height: 12px;
+  @apply tw:size-3;
 }
 .body {
   @apply tw:flex tw:min-h-0 tw:flex-1;
@@ -340,42 +302,29 @@ h3 {
   scrollbar-color: var(--border-strong) transparent;
 }
 .toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0 24px;
-  background: var(--surface-subtle);
+  @apply tw:sticky tw:top-0 tw:z-1 tw:flex tw:h-11 tw:items-center tw:gap-2 tw:bg-surface tw:px-3 tw:text-control tw:text-text-secondary;
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
-  color: var(--muted);
 }
 .toolbar-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
+  @apply tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2 tw:overflow-hidden;
 }
 .toolbar-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @apply tw:truncate;
 }
 .toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  @apply tw:flex tw:shrink-0 tw:items-center tw:gap-1;
 }
-.toolbar-actions button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.choice-menu.document-menu {
+  @apply tw:m-0 tw:min-w-44;
+  max-width: min(300px, var(--available-width));
+  max-height: min(320px, var(--available-height));
+  animation: dialog-in var(--popup-transition);
+}
+.document-menu:focus:not(:focus-visible) {
+  outline: none;
+}
+.document-menu:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
 }
 .article {
   max-width: 830px;
@@ -548,10 +497,6 @@ body:has(.notice) .settings-workspace {
   }
   .article h1 {
     font-size: 21px;
-  }
-  .toolbar {
-    padding: 0 12px;
-    gap: 8px;
   }
   .settings-nav {
     width: 155px;

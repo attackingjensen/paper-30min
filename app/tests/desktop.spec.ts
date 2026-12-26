@@ -2075,6 +2075,80 @@ test("普通文件与工程论文改名移动保留内容并更新清单", async
   await expectPdfRendered();
 });
 
+test("UI 页签切换、窄窗菜单和文件弹窗保留焦点、附件及草稿", async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const parent = path.join(sandbox, "projects");
+  await openLegacyProject(fixture, parent);
+  const root = path.join(parent, "研究工程");
+  const names = ["摘录.md", "复现步骤.md", "这是一份标题很长的阅读笔记用于验证窄窗切换.md"];
+  for (const name of names) await fs.writeFile(path.join(root, "notes", name), "# " + name);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const selected = page.getByRole("tab", { selected: true });
+  await button("刷新工程").click();
+  await button("工程文件").click();
+  for (const name of names) await button(name).click();
+  const input = page.getByLabel("Agent 消息");
+  await input.fill("解释这里 @摘录");
+  await expect(page.getByRole("listbox", { name: "选择文档或 Skill" }).getByRole("option")).toHaveCount(1);
+  await input.press("Enter");
+  await input.fill("继续阅读");
+  await expect(page.locator(".chat-attachments > span")).toContainText("摘录.md");
+  await page.setViewportSize({ width: 560, height: 680 });
+  await expect(selected).toBeInViewport({ ratio: 1 });
+  await expect(button("关闭 " + names[2])).toBeInViewport({ ratio: 1 });
+  await selected.press("Home");
+  await expect(selected).toHaveText("paper.pdf");
+  await expectPdfRendered();
+  await expect(page.locator(".markdown-document")).toHaveCount(0);
+  await selected.press("ArrowRight");
+  await expect(selected).toHaveText(names[0]);
+  await expect(selected).toBeFocused();
+  await expect(page.locator(".pdf-reader")).toHaveCount(0);
+  await expect(page.locator(".markdown-document")).toHaveCount(1);
+  await selected.press("End");
+  await expect(selected).toHaveText(names[2]);
+  await selected.press("ArrowLeft");
+  await expect(selected).toHaveText(names[1]);
+  await button("所有页签").click();
+  await page.getByRole("menuitem", { name: names[2] }).click();
+  await expect(selected).toHaveText(names[2]);
+
+  const rename = button("改名或移动");
+  await rename.press("Enter");
+  const destination = page.getByLabel("工程内相对路径");
+  await destination.fill("notes/" + names[0]);
+  await button("保存").click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await expect(destination).toHaveValue("notes/" + names[0]);
+  await page.keyboard.press("Escape");
+  await expect(rename).toBeFocused();
+  expect(await fs.readFile(path.join(root, "notes", names[0]), "utf8")).toBe("# " + names[0]);
+
+  const more = button("更多操作");
+  await more.press("Enter");
+  const menu = page.getByRole("menu", { name: "更多操作" });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  const trigger = (await more.boundingBox())!;
+  const popup = (await menu.boundingBox())!;
+  expect(Math.abs(popup.y - trigger.y - trigger.height)).toBeLessThanOrEqual(8);
+  await page.screenshot({ path: "test-results/ui2-document-menu.png" });
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await more.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "在外部应用中打开" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "关闭当前页签" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(selected).toHaveText(names[1]);
+  await expect(selected).toBeFocused();
+  await selected.press("Delete");
+  await expect(selected).toHaveText(names[0]);
+  await expect(selected).toBeFocused();
+  await button("展开 Agent").click();
+  await expect(input).toHaveValue("继续阅读");
+  await expect(page.locator(".chat-attachments > span")).toContainText("摘录.md");
+});
+
 test("UI 面板独立滚动，收放和键盘调宽保留文档位置及会话草稿", async () => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await create(fixture, path.join(sandbox, "projects"));
@@ -2765,7 +2839,7 @@ test("UI reduced-motion 与三种窗口宽度保持焦点和布局", async () =>
 });
 
 test("UI 首页窄窗键盘核对 PDF 与 arXiv 保存位置，同名时保留输入，取消后还焦", async () => {
-  await page.setViewportSize({ width: 390, height: 720 });
+  await page.setViewportSize({ width: 390, height: 640 });
   const parent = path.join(sandbox, "projects");
   const name = "已存在的工程";
   await fs.mkdir(path.join(parent, name));
@@ -2793,6 +2867,9 @@ test("UI 首页窄窗键盘核对 PDF 与 arXiv 保存位置，同名时保留�
     await expect(dialog.getByRole("button", { name: "选择位置" })).toBeFocused();
     await dialog.getByRole("button", { name: "创建工程" }).press("Enter");
     await expect(dialog.getByRole("alert")).toContainText("同名工程文件夹已存在");
+    await expect(dialog.getByRole("heading")).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "创建工程" })).toBeInViewport({ ratio: 1 });
     await expect(projectName).toHaveValue(name);
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await choose(sandbox);

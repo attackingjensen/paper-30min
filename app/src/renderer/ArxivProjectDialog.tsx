@@ -275,6 +275,7 @@ export function ArxivProjectDialog({
       description="优先导入指定版本的 HTML。下载 PDF 和上传解析前会分别确认。"
       allowDismiss={!busy}
       initialFocus={dialogInput}
+      error={error}
       finalFocus={returnFocus}
       onClose={onClose}
       onSubmit={(event) => {
@@ -343,7 +344,6 @@ export function ArxivProjectDialog({
         </InlineMessage>
       )}
       {notice && <InlineMessage variant="warning">{notice}</InlineMessage>}
-      {error && <InlineMessage variant="error">{error}</InlineMessage>}
       {!published && pdfTask && (
         <Button className="arxiv-fallback-action" disabled={busy} onClick={() => void resumePdfTask()}>
           恢复 PDF 任务

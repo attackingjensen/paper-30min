@@ -9,7 +9,7 @@ import {
   Folder,
   FolderOpen,
   Home,
-  MoreHorizontal,
+  Pencil,
   PanelLeft,
   PanelRight,
   Plus,
@@ -33,6 +33,7 @@ import type {
 } from "../shared/contracts";
 import { FullReader } from "./reader/FullReader";
 import { usePanelLayout } from "./usePanelLayout";
+import { DocumentActions, DocumentTabs } from "./DocumentTabs";
 import { PdfReader } from "./PdfReader";
 import { MarkdownDocument } from "./MarkdownDocument";
 import { AgentPanel } from "./AgentPanel";
@@ -42,7 +43,7 @@ import type { ReadingPosition } from "../shared/reader/position";
 import { AgentSettingsForm } from "./AgentSettingsForm";
 import { ProductSkillsForm } from "./ProductSkillsForm";
 import { ParsingSettingsForm } from "./ParsingSettingsForm";
-import { useMarkdownDocuments, isMarkdown, isDirty } from "./useMarkdownDocuments";
+import { useMarkdownDocuments, isMarkdown } from "./useMarkdownDocuments";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog as Modal } from "./ui/Dialog";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -730,7 +731,7 @@ export function App() {
           </>
         )}
       </header>
-      {error && dialog?.type !== "create" && (
+      {error && (!dialog || dialog.type === "arxiv") && (
         <InlineMessage variant="error" className="notice">
           <span>{error}</span>
           <IconButton label="关闭错误提示" onClick={() => setError("")}>
@@ -958,24 +959,7 @@ export function App() {
           </div>
           {left && <div className="panel-resizer left-resizer" {...layout.separator("left")} />}
           <div className="frame">
-            <nav className="tabs" aria-label="文档标签">
-              <div className="file-tabs" role="tablist">
-                {tabs.map((t) => (
-                  <div className={`file-tab ${active === t.key ? "active" : ""}`} key={t.key}>
-                    <button role="tab" aria-selected={active === t.key} title={t.title} onClick={() => void openTab(t)}>
-                      <FileText />
-                      <span>
-                        {t.title}
-                        {t.path && documents.drafts.get(t.path) && isDirty(documents.drafts.get(t.path)!) ? " •" : ""}
-                      </span>
-                    </button>
-                    <IconButton label={`关闭 ${t.title}`} onClick={() => closeTab(t.key)}>
-                      <X />
-                    </IconButton>
-                  </div>
-                ))}
-              </div>
-            </nav>
+            <DocumentTabs tabs={tabs} active={active} drafts={documents.drafts} onOpen={openTab} onClose={closeTab} />
             <div className="body">
               <main
                 className="main"
@@ -986,37 +970,40 @@ export function App() {
                 <div className="toolbar" role="toolbar" aria-label="内容操作">
                   <div className="toolbar-title">
                     <FileText />
-                    <span>{current?.title ?? "文档"}</span>
+                    <span title={current?.path ?? current?.title}>{current?.title ?? "文档"}</span>
                   </div>
                   <div className="toolbar-actions">
                     {current?.key === "notes" && (
-                      <Button onClick={() => setDialog({ type: "note", name: "新笔记.md" })}>
+                      <Button
+                        onClick={() => {
+                          setError("");
+                          setDialog({ type: "note", name: "新笔记.md" });
+                        }}
+                      >
                         <Plus /> 新建笔记
                       </Button>
                     )}
                     {current?.path && !missingCurrent && (
-                      <>
-                        <IconButton
-                          label="改名或移动"
-                          disabled={busy}
-                          onClick={() =>
-                            setDialog({
-                              type: "move",
-                              path: current.path!,
-                              destination: current.path!,
-                            })
-                          }
-                        >
-                          <MoreHorizontal />
-                        </IconButton>
-                        <IconButton
-                          label="在外部应用中打开"
-                          disabled={busy}
-                          onClick={() => void run(() => desktop.openFile(root!, current.path!))}
-                        >
-                          <FolderOpen />
-                        </IconButton>
-                      </>
+                      <IconButton
+                        label="改名或移动"
+                        disabled={busy}
+                        onClick={() => {
+                          setError("");
+                          setDialog({ type: "move", path: current.path!, destination: current.path! });
+                        }}
+                      >
+                        <Pencil />
+                      </IconButton>
+                    )}
+                    {current && (
+                      <DocumentActions
+                        onExternal={
+                          current.path && !missingCurrent && !busy
+                            ? () => void run(() => desktop.openFile(root!, current.path!))
+                            : undefined
+                        }
+                        onClose={() => void closeTab(current.key)}
+                      />
                     )}
                   </div>
                 </div>
@@ -1084,6 +1071,7 @@ export function App() {
           title={dialog.type === "create" ? "新建工程" : dialog.type === "note" ? "新建笔记" : "改名或移动"}
           allowDismiss={!busy}
           initialFocus={dialogInput}
+          error={error}
           finalFocus={dialog.type === "create" ? dialogReturnFocus : undefined}
           onClose={() => {
             setDialog(null);
@@ -1190,7 +1178,10 @@ export function App() {
                 id="note-name"
                 ref={dialogInput}
                 value={dialog.name}
-                onChange={(e) => setDialog({ ...dialog, name: e.target.value })}
+                onChange={(e) => {
+                  setDialog({ ...dialog, name: e.target.value });
+                  setError("");
+                }}
                 required
                 disabled={busy}
               />
@@ -1204,16 +1195,14 @@ export function App() {
                 ref={dialogInput}
                 value={dialog.destination}
                 disabled={busy}
-                onChange={(e) => setDialog({ ...dialog, destination: e.target.value })}
+                onChange={(e) => {
+                  setDialog({ ...dialog, destination: e.target.value });
+                  setError("");
+                }}
                 required
               />
               <Field.Error match="valueMissing">请输入工程内相对路径。</Field.Error>
             </Field.Root>
-          )}
-          {error && (
-            <InlineMessage variant="error" role={dialog.type === "create" ? "alert" : "note"}>
-              {error}
-            </InlineMessage>
           )}
         </Modal>
       )}
