@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:17Z'
-updated_date: '2026-12-26T07:11:06Z'
+updated_date: '2026-12-26T07:11:09Z'
 field_updated_at:
   status: '2026-12-26T07:02:11.607Z'
   assignee: '2026-12-26T07:02:11.607Z'
-  content: '2026-12-26T07:11:06.665Z'
+  content: '2026-12-26T07:11:09.956Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -61,3 +61,13 @@ D2 本地独立评审稿 Paper30Min-D2.html。按 App.tsx 的当前页签和单�
 - TASK-2 阅读工具栏只留语言、批注、更多。更多依次为修正原文、来源与诊断、检查来源更新。修正页按当前段落进入，左选段，右编辑预览，切段和往返保留草稿。实测两种尺寸从滚动位置 410 返回仍为 410，重新进入保留改文。结构化行内元素、冲突、译文失效、真实发布和 Electron 回归归 TASK-2。D2 只在页面存续期间保留草稿。
 - 规范提案：亮色蓝靛，背景 #F7F8FB、面板 #FFFFFF、主字 #252735、次字 #62677A、主色 #5951C7、选中 #EEEDFC、边线 #E6E7EE。系统本地字体，控件 13px、消息 14px、正文 15px/1.75、最大宽 860px。间距 4/8/12/16/24/32px，控件与面板圆角 6/10px，焦点 2px，目标至少 24×24。浮层淡入约 100ms，面板约 350ms，拖动即时，减少动态时取消非必要动画。窄窗先收左栏，保留正文与 Agent。错误与状态有文字。原型未逐项验收无障碍、动效或真实 PDF 渲染。
 <!-- SECTION:NOTES:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-26T07:11:09Z by @codex
+
+> 是否按 D2 的单活动文档、就近菜单、右侧 Agent 和阅读修正往返方案更新 doc-14？
+<!-- SECTION:QUESTIONS:END -->
