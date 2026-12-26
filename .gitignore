@@ -8,6 +8,7 @@ venv/
 tmp/
 paper-list/
 *.log
+*.db
 .env
 .env.*
 
@@ -26,13 +27,4 @@ Thumbs.db
 
 # 独立资料工作树
 /backlog/
-
-# Beads / Dolt files (added by bd init)
-.dolt/
-*.db
-.beads-credential-key
-.beads/proxieddb/
-*.gate.lock*
-# bv（beads TUI）本地产物：UI 展开状态与只读导出，不入库
-.beads/tree-state.json
-.beads/issues.jsonl
+/groma/

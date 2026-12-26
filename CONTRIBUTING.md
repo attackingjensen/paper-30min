@@ -26,16 +26,21 @@ git switch -c feat/my-change origin/main
 
 ## 共享项目资料
 
-[规格、决策和历史资料](https://github.com/attackingjensen/paper-30min/tree/backlog)位于独立分支 `backlog`，不合入 `main`。首次克隆后，若主工作树尚无 `backlog/`，在主工作树根目录挂载已有远端分支。
+[任务、规格和决策](https://github.com/attackingjensen/paper-30min/tree/backlog)与[架构图](https://github.com/attackingjensen/paper-30min/tree/groma)各用一个独立分支，不合入 `main`。在主工作树根目录运行两个 CLI，其他工作树共用这份资料。首次克隆后按需挂载已有分支。
 
 ```bash
 git fetch origin
 git worktree add --track -b backlog ./backlog origin/backlog
 backlog doc view doc-15 --plain
+git worktree add --track -b groma ./groma origin/groma
+groma plugin install
+groma view --plain
 ```
 
-若已有本地分支且尚未挂载，改用 `git worktree add ./backlog backlog`。本项目的分支名与 `setup-backlog` 脚本的默认值不同，请勿重新初始化。
+若本地分支已存在，只需用 `git worktree add ./backlog backlog` 或 `git worktree add ./groma groma` 恢复缺失的挂载。不要重复初始化。
 
-从主工作树根目录运行 Backlog CLI。编辑前用 `git -C backlog pull --ff-only` 同步，交付前核对 `git -C backlog status -sb` 和提交，再用 `git -C backlog push` 单独推送。资料公开，不提交个人路径、凭据或原始运行产物。
+编辑前用 `git -C backlog pull --ff-only` 同步。Backlog 自动提交到本地，交付前核对 `git -C backlog status -sb` 和提交，再用 `git -C backlog push` 单独推送。GitHub Issues 保留外部反馈，确认执行后在 Backlog 建票并附来源。
+
+Groma 同样单独拉取和推送。需要更新架构图时，先确认主工作树检出的源码版本，运行 `groma scanner check` 和 `groma scan`，用 `groma view --plain` 核对结果。检查 `git -C groma status -sb`，只在 `groma` 分支提交架构资料。两个分支均公开，不提交个人路径、凭据或原始运行产物。
 
 确认产品行为变化时更新原规格。能力边界、依赖或引用变化时再改能力地图。已按规格完成的功能只需在任务里记录结果。

@@ -4,7 +4,7 @@
 
 目标版本为 `v2.0.0`。新版以论文正文为中心，围绕原文、译文、批注和阅读成果组织工作区。产品范围见[能力地图](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/spec/能力地图.md)，其中包含尚未交付的目标。
 
-开发入口见[桌面客户端](app/README.md)、[项目约定](AGENTS.md)和[贡献指南](CONTRIBUTING.md)。规格、技术资料与决策由 [Backlog.md](https://github.com/attackingjensen/paper-30min/tree/backlog) 独立维护。
+开发入口见[桌面客户端](app/README.md)、[项目约定](AGENTS.md)和[贡献指南](CONTRIBUTING.md)。任务、规格与决策见 [Backlog.md](https://github.com/attackingjensen/paper-30min/tree/backlog)，架构图见 [Groma.md](https://github.com/attackingjensen/paper-30min/tree/groma)。
 
 ## 已发布版本 v1.4.0
 

@@ -4,5 +4,5 @@
   "embeddedLanguageFormatting": "off",
   "sortImports": false,
   "sortPackageJson": false,
-  "ignorePatterns": [".beads/", ".agents/", ".omp/", "skills/"]
+  "ignorePatterns": [".omp/", "skills/"]
 }
