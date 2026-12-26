@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:31:39Z'
+updated_date: '2026-12-26T07:36:01Z'
 field_updated_at:
   status: '2026-12-26T07:31:11.096Z'
   assignee: '2026-12-26T07:31:11.096Z'
-  content: '2026-12-26T07:31:39.924Z'
+  content: '2026-12-26T07:36:01.379Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -24,6 +24,11 @@ documentation:
   - doc-17
 decisions:
   - decision-10
+modified_files:
+  - app/package-lock.json
+  - app/package.json
+  - app/src/renderer/ui/tokens.css
+  - app/vite.config.ts
 priority: high
 type: enhancement
 ordinal: 7000
