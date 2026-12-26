@@ -6,14 +6,17 @@ import {
   ChevronRight,
   File,
   FileText,
+  FileSearch,
   Folder,
   FolderOpen,
   Home,
+  Network,
   Pencil,
   PanelLeft,
   PanelRight,
   Plus,
   RefreshCw,
+  Search,
   Settings,
   Sparkles,
   X,
@@ -56,6 +59,15 @@ import { chooseProjectPath, ProjectLocation } from "./ProjectLocation";
 import "./home.css";
 
 const desktop = window.desktop;
+const settingsPages = [
+  { id: "projects", title: "工程文件夹", icon: Folder },
+  { id: "agent", title: "Agent 模型", icon: Sparkles },
+  { id: "search", title: "Agent 网络搜索", icon: Search },
+  { id: "skills", title: "产品 Skill", icon: FileText },
+  { id: "parsing", title: "解析模型", icon: FileSearch },
+  { id: "proxy", title: "代理配置", icon: Network },
+] as const;
+type SettingsPage = (typeof settingsPages)[number]["id"];
 type Tab = DocumentTab;
 interface PdfRecovery {
   root: string;
@@ -104,8 +116,8 @@ export function App() {
   const [navigation, setNavigation] = useState<"reading" | "files">("reading");
   const layout = usePanelLayout();
   const { left, right, setLeft, setRight } = layout;
-  const [settings, setSettingsState] = useState<string | null>(null);
-  const skillDirty = useRef(false);
+  const [settings, setSettingsState] = useState<SettingsPage | null>(null);
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const navigationRequest = useRef(0);
   const [resultTarget, setResultTarget] = useState<{
     request: number;
@@ -132,17 +144,19 @@ export function App() {
     confirmationReply.current = null;
     reply?.(confirmed);
   }
-  async function setSettings(value: string | null) {
-    if (settings === "skills" && value !== settings && skillDirty.current) {
+  async function setSettings(value: SettingsPage | null) {
+    if (value === settings) return;
+    if (settingsDirty) {
+      const subject = settings === "skills" ? "提示词" : "设置";
       const confirmed = await confirmAction({
-        title: "未保存的提示词",
-        description: "放弃尚未保存的提示词编辑并离开？",
+        title: "未保存的" + subject,
+        description: `离开后会丢弃尚未保存的${subject}修改。确定离开吗？`,
         confirmLabel: "放弃并离开",
       });
       if (!confirmed) return;
     }
-    const request = ++navigationRequest.current;
-    if (request === navigationRequest.current) setSettingsState(value);
+    navigationRequest.current++;
+    setSettingsState(value);
   }
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const dialogInput = useRef<HTMLInputElement>(null);
@@ -194,14 +208,14 @@ export function App() {
   const correctionTabs = useRef(new Map<string, CorrectionDrafts>());
   useEffect(() => {
     const protect = (event: BeforeUnloadEvent) => {
-      if ([...correctionTabs.current.values()].some((tab) => tab.size)) {
+      if (settingsDirty || [...correctionTabs.current.values()].some((tab) => tab.size)) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, []);
+  }, [settingsDirty]);
   const documents = useMarkdownDocuments(
     root,
     tabs,
@@ -800,42 +814,28 @@ export function App() {
       {settings ? (
         <section className="settings-workspace">
           <aside className="settings-nav">
-            <button className="nav settings-back" onClick={() => setSettings(null)}>
+            <button className="nav" onClick={() => setSettings(null)}>
               <ArrowLeft /> 返回{project ? "工作台" : "工程"}
             </button>
             <div className="section-label">设置</div>
-            {[
-              ["projects", "工程文件夹"],
-              ["agent", "Agent 模型"],
-              ["search", "Agent 网络搜索"],
-              ["skills", "产品 Skill"],
-              ["parsing", "解析模型"],
-              ["proxy", "代理配置"],
-            ].map(([id, name]) => (
-              <button key={id} className={`nav ${settings === id ? "selected" : ""}`} onClick={() => setSettings(id)}>
-                {id === "projects" ? <Folder /> : id === "agent" ? <Sparkles /> : <Settings />}
-                <span>{name}</span>
+            {settingsPages.map(({ id, title, icon: Icon }) => (
+              <button
+                key={id}
+                className={`nav ${settings === id ? "selected" : ""}`}
+                aria-current={settings === id ? "page" : undefined}
+                onClick={() => setSettings(id)}
+              >
+                <Icon />
+                <span>{title}</span>
               </button>
             ))}
           </aside>
-          <main className="settings-canvas">
+          <main className="settings-canvas" key={settings}>
             <article className="settings-content">
-              <h1>
-                {settings === "projects"
-                  ? "工程文件夹"
-                  : settings === "agent"
-                    ? "Agent 模型"
-                    : settings === "search"
-                      ? "Agent 网络搜索"
-                      : settings === "skills"
-                        ? "产品 Skill"
-                        : settings === "parsing"
-                          ? "解析模型"
-                          : "代理配置"}
-              </h1>
+              <h1>{settingsPages.find((page) => page.id === settings)?.title}</h1>
               {settings === "projects" ? (
                 <>
-                  <label>默认工程文件夹</label>
+                  <p>默认工程文件夹</p>
                   <div className="setting-value path">{preferences.defaultFolder ?? "尚未设置"}</div>
                   <div className="row">
                     <Button
@@ -874,18 +874,12 @@ export function App() {
                     )}
                   </div>
                 </>
-              ) : settings === "agent" || settings === "proxy" || settings === "search" ? (
-                <AgentSettingsForm key={settings} section={settings} />
               ) : settings === "skills" ? (
-                <ProductSkillsForm
-                  onDirty={(dirty) => {
-                    skillDirty.current = dirty;
-                  }}
-                />
+                <ProductSkillsForm onDirty={setSettingsDirty} />
               ) : settings === "parsing" ? (
-                <ParsingSettingsForm />
+                <ParsingSettingsForm onDirty={setSettingsDirty} />
               ) : (
-                <EmptyState>尚未接入</EmptyState>
+                <AgentSettingsForm section={settings} onDirty={setSettingsDirty} />
               )}
             </article>
           </main>

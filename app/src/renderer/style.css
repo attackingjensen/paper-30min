@@ -113,7 +113,7 @@ h3 {
 .slash {
   @apply tw:text-muted;
 }
-#root:has(> .shell) {
+#root:has(> .shell, > .settings-workspace) {
   @apply tw:flex tw:h-dvh tw:flex-col;
 }
 .shell {
@@ -381,46 +381,26 @@ h3 {
   @apply tw:flex tw:h-full tw:w-(--aside) tw:flex-col tw:overflow-hidden;
 }
 .settings-workspace {
-  display: flex;
-  height: calc(100dvh - 42px);
-  padding: 0 9px 9px 0;
+  @apply tw:flex tw:min-h-0 tw:flex-1 tw:pr-2 tw:pb-2;
 }
 .settings-nav {
-  width: var(--sidebar);
-  flex-shrink: 0;
-  padding: 10px 14px;
-  overflow: auto;
-}
-.settings-back {
-  margin-bottom: 30px;
-  font-size: 12px;
-}
-.settings-nav .section-label {
-  margin: 0 8px 12px;
+  @apply tw:w-(--sidebar) tw:shrink-0 tw:overflow-auto tw:px-3 tw:py-2;
 }
 .settings-canvas {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-  background: var(--surface-subtle);
+  @apply tw:min-w-0 tw:flex-1 tw:overflow-auto tw:rounded-panel tw:bg-surface-subtle;
   border: 1px solid var(--border);
-  border-radius: 10px;
 }
 .settings-content {
-  max-width: 750px;
-  margin: 0 auto;
-  padding: 64px 44px;
+  @apply tw:mx-auto tw:max-w-[750px] tw:px-8 tw:py-8;
+}
+.settings-content:has(.agent-model-layout) {
+  @apply tw:max-w-[1040px];
 }
 .settings-content h1 {
-  font-size: 24px;
-  margin-bottom: 32px;
-}
-.settings-content label {
-  color: var(--text-secondary);
+  @apply tw:mb-3 tw:text-2xl tw:font-semibold;
 }
 .setting-value {
-  margin: 16px 0 24px;
-  padding: 14px 0;
+  @apply tw:mt-2 tw:mb-6 tw:pb-4 tw:text-text-secondary;
   border-bottom: 1px solid var(--border);
 }
 .notice {
@@ -440,9 +420,6 @@ h3 {
   background: var(--danger-soft);
   color: var(--danger);
   border-bottom: 1px solid var(--danger-border);
-}
-body:has(.notice) .settings-workspace {
-  height: calc(100dvh - 86px);
 }
 @media (max-width: 1150px) {
   :root {
@@ -499,14 +476,13 @@ body:has(.notice) .settings-workspace {
     font-size: 21px;
   }
   .settings-nav {
-    width: 155px;
-    padding: 10px;
+    @apply tw:px-2;
   }
   .settings-content {
-    padding: 32px 20px;
+    @apply tw:p-4;
   }
   .settings-content h1 {
-    font-size: 21px;
+    @apply tw:text-xl;
   }
 }
 .resizing :is(.sidebar-slot, .right-slot, .frame) {
@@ -550,18 +526,4 @@ body:has(.notice) .settings-workspace {
 
 .pdf-reader {
   position: relative;
-}
-.product-skills-form {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.product-skills-form textarea {
-  width: 100%;
-  min-height: 360px;
-  resize: vertical;
-  font:
-    14px/1.6 Consolas,
-    monospace;
-  padding: 12px;
 }

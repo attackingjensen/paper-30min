@@ -502,6 +502,11 @@ test("模型设置在服务和模型间保留草稿并在重开后显示保存�
   await page.getByRole("button", { name: "选择服务 服务 A" }).click();
   await expect(page.getByLabel("模型端点")).toHaveValue("https://a-updated.example/v1");
   await expect(page.getByLabel("API 密钥", { exact: true })).toHaveValue("secret-a");
+  await page.getByLabel("API 密钥", { exact: true }).clear();
+  await page.getByRole("button", { name: "选择服务 服务 B" }).click();
+  await page.getByRole("button", { name: "选择服务 服务 A" }).click();
+  await expect(page.getByLabel("API 密钥", { exact: true })).toHaveValue("");
+  await page.getByLabel("API 密钥", { exact: true }).fill("secret-a");
   await page.getByRole("button", { name: "编辑模型 模型 A 已编辑" }).click();
   await expect(page.getByLabel("模型显示名称")).toHaveValue("模型 A 已编辑");
   await expect(page.getByLabel("上下文预算", { exact: true })).toHaveValue("");
@@ -2701,6 +2706,36 @@ test("UI 未保存提示词重新载入与离开经 renderer 确认", async () =
   await expect(page.getByLabel("百度任务地址", { exact: true })).toBeVisible();
 });
 
+test("UI 窄窗离开模型、搜索和解析设置前可继续编辑或放弃草稿", async () => {
+  await page.setViewportSize({ width: 560, height: 720 });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("设置").click();
+  const confirm = page.getByRole("dialog", { name: "未保存的设置" });
+  for (const [section, label] of [
+    ["Agent 模型", "API 密钥"],
+    ["Agent 网络搜索", "Exa API key"],
+    ["解析模型", "百度 Token"],
+  ]) {
+    await button(section).click();
+    const field = page.getByLabel(label, { exact: true });
+    await expect(field).toHaveAttribute("type", "password");
+    await expect(field).toHaveValue("");
+    await field.fill("unsaved-draft");
+    await button("返回工程").click();
+    await expect(confirm).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveValue("unsaved-draft");
+    await expect(button("返回工程")).toBeFocused();
+    await button("工程文件夹").click();
+    await confirm.getByRole("button", { name: "放弃并离开" }).click();
+    await button(section).click();
+    await expect(field).toHaveValue("");
+    await expect.poll(() => page.getByRole("main").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await button("返回工程").click();
+  await expect(button("设置")).toBeVisible();
+});
+
 test("UI Select 键盘选择与统一浮层语义色", async () => {
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "代理配置", exact: true }).click();
@@ -2716,8 +2751,19 @@ test("UI Select 键盘选择与统一浮层语义色", async () => {
   await page.keyboard.press("Enter");
   await expect(proxy).toHaveValue("custom");
   await expect(page.getByLabel("代理地址", { exact: true })).toBeVisible();
+  const address = page.getByLabel("代理地址", { exact: true });
+  await address.fill("invalid");
+  await page.getByRole("button", { name: "保存配置" }).click();
+  await expect(address).toHaveAttribute("aria-invalid", "true");
+  await expect(address).toHaveAccessibleDescription(/HTTP 或 HTTPS/);
 
   await page.getByRole("button", { name: "Agent 模型", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "未保存的设置" });
+  await confirm.getByRole("button", { name: "继续编辑" }).click();
+  await expect(proxy).toHaveValue("custom");
+  await expect(address).toHaveValue("invalid");
+  await page.getByRole("button", { name: "Agent 模型", exact: true }).click();
+  await confirm.getByRole("button", { name: "放弃并离开" }).click();
   await expect(page.getByRole("button", { name: "编辑服务名称", exact: true })).toHaveCSS("width", "32px");
   const api = page.getByLabel("接口协议", { exact: true });
   await expect(api).toHaveValue("openai-completions");
