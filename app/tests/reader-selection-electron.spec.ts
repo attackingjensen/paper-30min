@@ -384,6 +384,15 @@ test("R0 audit 选区提问往返设置只追加一次，清空后打开 B 不�
     await expect(composer).toBeVisible();
     expect.soft(await composer.inputValue(), "返回工作台后 A 的输入").toBe(once);
     await expect(page.locator(".chat-message.user")).toHaveCount(0);
+    await composer.fill(once + "我的补充");
+    await page.getByRole("button", { name: "预览选区" }).click();
+    const preview = page.getByRole("region", { name: "选区预览" });
+    await expect(preview).toContainText("Café");
+    await expect(preview).not.toContainText("已有问题");
+    await expect(preview).not.toContainText("我的补充");
+    await page.getByRole("button", { name: "移除选区" }).click();
+    await expect(preview).toBeHidden();
+    await expect(composer).toHaveValue(/^已有问题\s*我的补充$/);
     await composer.fill("");
     await expect(composer).toHaveValue("");
     await page.getByRole("button", { name: "所有工程", exact: true }).click();

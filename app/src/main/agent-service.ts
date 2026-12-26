@@ -40,6 +40,8 @@ import type { ChatAttachment } from "../shared/chat-input.js";
 import { ProductSkills } from "./product-skills.js";
 import type { ProductSkill } from "../shared/product-skills.js";
 
+const unsentEntryType = "paper30min.unsent";
+
 type SessionCommand = Exclude<AgentCommand, { type: "settings" | "saveSettings" | "selectModel" }>;
 type ReadSettings = () => Promise<ModelConfig>;
 type ConversationCommand =
@@ -261,6 +263,9 @@ export class AgentService {
     const messages: ChatMessage[] = [];
     const pending = new Map<string, ChatTool>();
     for (const entry of c.manager.getBranch()) {
+      if (entry.type === "custom" && entry.customType === unsentEntryType && typeof entry.data === "string") {
+        messages.push({ id: entry.id, role: "user", text: entry.data, status: "unsent" });
+      }
       if (entry.type !== "message") continue;
       const m = entry.message;
       if (m.role === "toolResult") {
@@ -760,12 +765,7 @@ export class AgentService {
     await withProjectWriteLock(
       c.state.root,
       async () => {
-        for (const text of messages)
-          c.manager.appendMessage({
-            role: "user",
-            content: [{ type: "text", text: "本条排队消息尚未送达模型，未执行。保留提交时的材料：\n\n" + text }],
-            timestamp: Date.now(),
-          });
+        for (const text of messages) c.manager.appendCustomEntry(unsentEntryType, text);
       },
       "operation",
     );

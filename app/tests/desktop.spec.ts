@@ -918,6 +918,11 @@ test("read_pdf 经真实 Electron 和 Pi 传送完整页图，保留视口且不
     await page.getByRole("button", { name: /PDF 工具工程/ }).click();
     await expect(page.locator('[data-tool="read_pdf"][data-status="done"]')).toHaveCount(2);
     await expect(page.locator(".message-text.chat-markdown").last()).toContainText("暂无可用引用");
+    const readPdf = page.locator('[data-tool="read_pdf"]').last();
+    await readPdf.locator("summary").click();
+    await expect(readPdf.locator(".tool-source")).toContainText("text/paper.pdf");
+    await expect(readPdf.locator(".tool-source")).toContainText("第 3 页");
+    await page.screenshot({ path: "test-results/agent-pdf-source.png" });
     const sessionFiles = await fs.readdir(path.join(root, ".pi/sessions"));
     const history = await fs.readFile(path.join(root, ".pi/sessions", sessionFiles[0]), "utf8");
     expect(history).toContain('"type":"image"');
