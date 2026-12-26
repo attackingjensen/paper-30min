@@ -4,6 +4,9 @@ title: UI 1 · 在真实客户端交付统一的 Tailwind 公共组件
 status: To Do
 assignee: []
 created_date: '2026-12-26T06:58:34Z'
+updated_date: '2026-12-26T07:28:11Z'
+field_updated_at:
+  content: '2026-12-26T07:28:11.355Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -37,3 +40,9 @@ workflow_history:
 - [ ] #2 真实业务界面使用统一按钮、字段、选择、弹窗与反馈组件，清退已替换的旧规则，不保留双轨公共组件。
 - [ ] #3 在 Electron 验证键盘选择、焦点恢复、遮罩保护、窄窗口、减少动效及正文排版无意外变化，记录性能对照、证据和限制。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+来自 D2 组件一致性复查，实施前的静态核查，未验证 Electron。对照 renderer/ui/primitives.css 的 .button 11px、select.css 的 option 12px/32px/5px、agent.css 的 .model-picker-trigger 11px 和 doc-14。AgentPanel.tsx 的会话与思考等级用 select，模型用自定义搜索菜单。连同 AgentSettingsForm、ParsingSettingsForm、ProductSkillsForm 的选择器一起核对。按组件跨页面比对默认、悬停、当前、键盘焦点、禁用、长文本、窄窗与减少动效。选择项左图标右对勾，操作项无需对勾，搜索和多选保留各自功能。验证方向键不选到关闭按钮，Esc 还焦，Tab 可达关闭按钮。保留原生键盘能力和高影响操作确认。
+<!-- SECTION:NOTES:END -->
