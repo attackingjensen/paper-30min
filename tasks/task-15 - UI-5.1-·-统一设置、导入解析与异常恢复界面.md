@@ -4,10 +4,10 @@ title: UI 5.1 · 统一设置、导入解析与异常恢复界面
 status: Done
 assignee: []
 created_date: '2026-12-26T09:12:33Z'
-updated_date: '2026-12-26T14:42:31Z'
+updated_date: '2026-12-26T15:33:29Z'
 field_updated_at:
   status: '2026-12-26T14:01:35.045Z'
-  content: '2026-12-26T14:42:31.464Z'
+  content: '2026-12-26T15:33:29.028Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -76,5 +76,5 @@ PR #219 已压缩合入 main（f14fa11）。合入前独立 Windows Electron 对
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Task 15 与 Task 16 已合提 PR #219。表单统一保护草稿，PDF 与 arXiv 失败恢复按受理状态区分操作并保留原件，核验失败可重读。旧开发工程沿用现有兼容行为。
+与 TASK-16 一同通过 PR #219 合入 main（f14fa11）。表单统一保护草稿，PDF 与 arXiv 失败恢复按受理状态区分操作并保留原件，核验失败可重读。旧开发工程沿用现有兼容行为。
 <!-- SECTION:FINAL_SUMMARY:END -->
