@@ -130,11 +130,7 @@ export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => vo
         </IconButton>
         {status && <InlineMessage variant="success">{status}</InlineMessage>}
       </div>
-      {error && (
-        <InlineMessage variant="error" className="form-error">
-          {error}
-        </InlineMessage>
-      )}
+      {error && <InlineMessage variant="error">{error}</InlineMessage>}
       {confirmReload && (
         <ConfirmDialog
           title="未保存的提示词"

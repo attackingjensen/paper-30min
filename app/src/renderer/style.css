@@ -1,12 +1,11 @@
 :root {
   font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-size-control);
   font-synthesis: none;
   --sidebar: 232px;
   --aside: 336px;
   --radius: var(--radius-panel);
-  --panel-motion: 350ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 * {
   box-sizing: border-box;
@@ -27,10 +26,10 @@ button {
   background: none;
   border: 0;
   padding: 7px 9px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   text-align: left;
 }
-button:hover {
+button:where(:enabled:not(.button)):hover {
   background: var(--surface-hover);
 }
 button:disabled {
@@ -39,8 +38,9 @@ button:disabled {
 }
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-width) solid var(--focus);
   outline-offset: 2px;
 }
 button svg {
@@ -71,17 +71,6 @@ h2 {
 h3 {
   font-size: 14px;
 }
-button.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 1px solid var(--accent);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-button.primary:hover {
-  background: var(--accent-hover);
-}
 .muted {
   color: var(--muted);
 }
@@ -99,16 +88,6 @@ button.primary:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-.icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 5px;
-  color: var(--muted);
-  flex-shrink: 0;
 }
 .pill {
   font-size: 11px;
@@ -285,7 +264,7 @@ button.primary:hover {
 .switch button {
   flex: 1;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--font-size-control);
   padding: 5px;
 }
 .switch .active {
@@ -412,8 +391,8 @@ button.primary:hover {
 }
 .file-tab .icon {
   opacity: 0;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   margin-right: 3px;
 }
 .file-tab:hover .icon,
@@ -509,20 +488,6 @@ button.primary:hover {
     sans-serif;
   color: var(--text-secondary);
   margin-top: 30px;
-}
-.borderbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  font-size: 12px;
-  box-shadow: var(--control-shadow);
-}
-.empty {
-  padding: 35px 10px;
-  text-align: center;
-  color: var(--muted);
 }
 .document-row {
   display: flex;
@@ -665,9 +630,6 @@ body:has(.notice) .shell,
 body:has(.notice) .settings-workspace {
   height: calc(100dvh - 86px);
 }
-.form-error {
-  color: var(--danger);
-}
 .left-collapsed .frame {
   margin-left: 10px;
 }
@@ -736,9 +698,6 @@ body:has(.notice) .settings-workspace {
   .switch {
     margin: 12px 0 8px;
   }
-  .switch button {
-    font-size: 10px;
-  }
   .article {
     padding: 25px 18px;
   }
@@ -758,9 +717,6 @@ body:has(.notice) .settings-workspace {
   }
   .settings-content h1 {
     font-size: 21px;
-  }
-  .modal {
-    padding: 20px;
   }
   .sidebar-footer {
     margin-left: -8px;

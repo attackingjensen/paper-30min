@@ -82,6 +82,7 @@
   "devDependencies": {
     "@playwright/test": "1.64.0",
     "@swc/core": "1.16.22",
+    "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.10.1",
     "@types/pngjs": "6.0.5",
     "@types/react": "19.2.7",
@@ -91,6 +92,7 @@
     "knip": "6.45.1",
     "oxfmt": "0.79.0",
     "oxlint": "1.94.0",
+    "tailwindcss": "4.3.5",
     "tsrs": "7.1.0-beta.tsrs4",
     "typescript": "7.0.2",
     "vite": "8.4.5"

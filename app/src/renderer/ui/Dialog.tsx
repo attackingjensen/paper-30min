@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type FormEventHandler, type ReactNode, type RefObject } from "react";
+import { IconButton } from "./Button";
 
 interface DialogProps {
   open: boolean;
@@ -73,9 +74,9 @@ export function Dialog({
           {title}
         </h2>
         {onClose && allowDismiss && (
-          <button type="button" className="button ghost icon ui-dialog-close" aria-label="关闭弹窗" onClick={onClose}>
+          <IconButton label="关闭弹窗" onClick={onClose}>
             <X />
-          </button>
+          </IconButton>
         )}
       </div>
       {description && <p className="ui-dialog-description">{description}</p>}

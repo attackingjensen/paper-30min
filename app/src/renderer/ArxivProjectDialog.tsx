@@ -350,7 +350,7 @@ export function ArxivProjectDialog({
         </>
       )}
       {diagnostic && (
-        <InlineMessage variant="error" className="form-error arxiv-diagnostic">
+        <InlineMessage variant="error" className="arxiv-diagnostic">
           <strong>{diagnosticMessage(diagnostic)}</strong>
           <code>{diagnostic.code}</code>
           <small>{diagnostic.messageKey}</small>
@@ -358,11 +358,7 @@ export function ArxivProjectDialog({
         </InlineMessage>
       )}
       {notice && <InlineMessage variant="warning">{notice}</InlineMessage>}
-      {error && (
-        <InlineMessage variant="error" className="form-error">
-          {error}
-        </InlineMessage>
-      )}
+      {error && <InlineMessage variant="error">{error}</InlineMessage>}
       {!published && pdfTask && (
         <Button className="arxiv-fallback-action" disabled={busy} onClick={() => void resumePdfTask()}>
           恢复 PDF 任务

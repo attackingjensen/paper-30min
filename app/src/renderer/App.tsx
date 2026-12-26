@@ -1197,7 +1197,7 @@ export function App() {
             </Field.Root>
           )}
           {error && (
-            <InlineMessage variant="error" className="form-error" role="note">
+            <InlineMessage variant="error" role="note">
               {error}
             </InlineMessage>
           )}
