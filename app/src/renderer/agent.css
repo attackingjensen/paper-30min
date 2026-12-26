@@ -285,16 +285,19 @@
   box-shadow: var(--control-shadow);
   container-type: inline-size;
 }
-.composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+.composer:has(textarea:focus-visible) {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 .composer textarea {
   @apply tw:block tw:w-full tw:resize-y tw:border-0 tw:bg-transparent tw:px-1 tw:py-1 tw:text-control;
   min-height: 68px;
   max-height: min(200px, 24dvh);
-  outline: none;
   line-height: 1.75;
+}
+.composer textarea:focus-visible {
+  outline: none;
 }
 .composer textarea::placeholder {
   @apply tw:text-muted;
