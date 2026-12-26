@@ -1,9 +1,15 @@
 ---
 id: TASK-19
 title: 排查 Qwen4 Max 在“不思考”模式下将思考内容混入回答正文的问题
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-26T11:33:37Z'
+updated_date: '2026-12-26T13:25:43Z'
+field_updated_at:
+  status: '2026-12-26T13:25:43.955Z'
+  assignee: '2026-12-26T13:25:43.955Z'
+  content: '2026-12-26T13:25:43.955Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -25,6 +31,9 @@ ordinal: 19000
 workflow_history:
   - at: '2026-12-26T11:33:38Z'
     status: To Do
+  - at: '2026-12-26T13:25:43Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -39,3 +48,9 @@ workflow_history:
 - [ ] #2 覆盖独立思考字段、仅正文、两者混入同一字段及正常中英文混排。明确哪些情况可可靠区分，避免按语言或关键词猜测并误删正文。
 - [ ] #3 在 Electron 核对流式输出、回复完成和会话重开三种状态下思考块及正文的表现，记录修复建议与回归判据。用脱敏样例，不记录密钥、真实会话或原始思考文本。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+用受控兼容服务核对每轮请求及独立字段、纯正文、同字段拼接和正常混排。实跑 Electron 流式、完成、重开，按首个异常点决定修复范围，提交独立 PR。现有长期授权仅涵盖 qwen3.8-flash，未涵盖 qwen4-max。
+<!-- SECTION:PLAN:END -->
