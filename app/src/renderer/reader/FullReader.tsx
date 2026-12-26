@@ -3,7 +3,19 @@ import type { CorrectionDrafts } from "./correction-draft";
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
 // 原始 HTML 或云端 Markdown 作为另一份正文。渲染层不发隐式远端请求：
 // 图片经 paper30min 受管协议，外链经主进程受控打开入口。
-import { useSyncExternalStore, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, memo } from "react";
+import {
+  useSyncExternalStore,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  memo,
+} from "react";
+import { createPortal } from "react-dom";
+import { ReaderNavigation } from "./ReaderNavigation";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { ProjectChange, ProjectRevisionContext } from "../../shared/contracts";
@@ -471,6 +483,7 @@ interface SelectionToolbarState {
 
 export function FullReader({
   drafts,
+  toolbarHost,
   root,
   epoch = 0,
   onAsk,
@@ -479,6 +492,7 @@ export function FullReader({
 }: {
   root: string;
   drafts: CorrectionDrafts;
+  toolbarHost: HTMLDivElement | null;
   epoch?: number;
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
   onAsk?: (action: { text: string }) => void;
@@ -514,7 +528,11 @@ export function FullReader({
   const [updateStatus, setUpdateStatus] = useState("");
   const [updateBusy, setUpdateBusy] = useState(false);
   const [localEpoch, setLocalEpoch] = useState(0);
-  const [translations] = useState(() => new TranslationSession());
+  const [translations] = useState(() => {
+    const session = new TranslationSession();
+    if (savedPosition?.language) session.restore(savedPosition.language);
+    return session;
+  });
   const [translationState, setTranslationState] = useState(() => translations.snapshot());
   const { language, view } = translationState;
   const translation = view?.projection ?? null;
@@ -537,29 +555,12 @@ export function FullReader({
   const annotationRequest = useRef(0);
   const verificationRequest = useRef(0);
   const articleRef = useRef<HTMLElement | null>(null);
-  const activeRestore = useRef<(() => void) | null>(null);
-  // 用户真实滚动意图（wheel/触摸/键盘）：程序化恢复滚动不算。
-  const userScrolled = useRef(false);
-  // 程序化滚动归属：记录 scrollTo 之后浏览器实际落点（含钳制），
-  // scroll 事件落在该位置即程序化；其余一律用户意图，恢复让位（§5.6）。
-  const expectedScrollTop = useRef<number | null>(null);
-  const atExpectedPosition = useCallback((container: HTMLElement) => {
-    const expected = expectedScrollTop.current;
-    return expected !== null && Math.abs(container.scrollTop - expected) <= 2;
-  }, []);
-  const programmaticScrollTo = useCallback((container: HTMLElement, top: number) => {
-    if (Math.abs(container.scrollTop - top) <= 1) return;
-    container.scrollTo({ top, behavior: "instant" });
-    // 读回实际落点：末尾锚点会被浏览器钳制，归属必须按钳制后位置比较。
-    expectedScrollTop.current = container.scrollTop;
-  }, []);
-  const cancelRestore = useCallback(() => {
-    userScrolled.current = true;
-    activeRestore.current?.();
-    expectedScrollTop.current = null;
-  }, []);
   const savedRef = useRef(savedPosition);
-  savedRef.current = savedPosition;
+  const viewport = useRef<{
+    capture: () => ReadingPosition | null;
+    align: () => void;
+    save: () => void;
+  } | null>(null);
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
   const stateRef = useRef<ReaderState | null>(null);
@@ -835,203 +836,121 @@ export function FullReader({
     };
   }, [status, refreshSelection]);
 
-  // 位置捕获（SPEC-reader §5.1）：视口最上方可见锚点＋锚内相对偏移；
-  // scrollTop 只作辅助。用户滚动使进行中的恢复失效（§5.6）。
-  const capturePosition = useCallback((): ReadingPosition | null => {
+  useLayoutEffect(() => {
     const article = articleRef.current;
-    const current = stateRef.current;
     const container = article?.parentElement;
-    if (!article || !current || !container) return null;
-    const containerTop = container.getBoundingClientRect().top;
+    if (!state || !article || !container) return;
+    const toolbar = container.querySelector(":scope > .toolbar");
+    const top = () => toolbar?.getBoundingClientRect().bottom ?? container.getBoundingClientRect().top;
     const candidates = article.querySelectorAll<HTMLElement>("[data-block-id], [data-section-id]");
-    let chosen: HTMLElement | null = null;
-    let anchor: ReadingPositionAnchor | null = null;
-    for (const element of candidates) {
-      const rect = element.getBoundingClientRect();
-      if (rect.height === 0 || rect.bottom <= containerTop + 1) continue;
-      const unitId = element.getAttribute("data-unit-id");
-      const sectionId = element.getAttribute("data-section-id");
-      const blockId = element.getAttribute("data-block-id");
-      if (unitId && current.tree.units[unitId]) anchor = { kind: "unit", unitId };
-      else if (sectionId && current.tree.sections[sectionId]) anchor = { kind: "section", sectionId };
-      else if (blockId && current.tree.blocks.some((block) => block.id === blockId))
-        anchor = { kind: "block", blockId };
-      else continue;
-      chosen = element;
-      break;
-    }
-    if (!chosen || !anchor) return null;
-    const excerpt = (chosen.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-    return {
-      revisionId: current.revisionId,
-      view: languageRef.current === null ? "source" : "translation",
-      anchor,
-      parentSectionId: parentSectionOf(current.tree, anchor),
-      excerpt,
-      offsetWithinAnchor: containerTop - chosen.getBoundingClientRect().top,
-      scrollTop: container.scrollTop,
-      capturedAt: new Date().toISOString(),
-    };
-  }, []);
+    const overflowAnchor = container.style.overflowAnchor;
+    container.style.overflowAnchor = "none";
 
-  // 语言切换与渐进提交的阅读位置稳定（SPEC-translation §5.2）：译文文本长度
-  // 变化会重排上方内容；布局变化前捕获视口锚点，变化后按同一锚点重对齐。
-  // 不做持续恢复窗口：用户滚动即让位，后续渐进提交重新捕获当前视口锚点。
-  const translationLayoutKey = translationViews
-    ? `${language}:${translation?.translationRevision ?? "none"}`
-    : `${language}:source-fallback`;
-  const translationLayoutRef = useRef<{ key: string; position: ReadingPosition | null } | null>(null);
-  // 渲染期（DOM 仍是旧布局）捕获上一布局的视口锚点；effect 在布局提交后对齐。
-  if (translationLayoutRef.current?.key !== translationLayoutKey) {
-    translationLayoutRef.current = {
-      key: translationLayoutKey,
-      position: status === "ready" ? capturePosition() : null,
-    };
-  }
-  const pendingTranslationAnchor = translationLayoutRef.current.position;
-  useEffect(() => {
-    if (status !== "ready" || !state || !pendingTranslationAnchor) return;
-    translationLayoutRef.current = { key: translationLayoutKey, position: null };
-    const container = articleRef.current?.parentElement;
-    const article = articleRef.current;
-    if (!container || !article || userScrolled.current) return;
-    const element = article.querySelector<HTMLElement>(positionAnchorSelector(pendingTranslationAnchor.anchor));
-    if (!element) return;
-    const top = Math.max(
-      0,
-      container.scrollTop +
-        element.getBoundingClientRect().top -
-        container.getBoundingClientRect().top -
-        pendingTranslationAnchor.offsetWithinAnchor,
-    );
-    programmaticScrollTo(container, top);
-  }, [status, state, translationLayoutKey, pendingTranslationAnchor, capturePosition, programmaticScrollTo]);
-
-  useEffect(() => {
-    if (status !== "ready") return;
-    const container = articleRef.current?.parentElement;
-    if (!container) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onScroll = () => {
-      if (!atExpectedPosition(container)) cancelRestore();
-      else if (!activeRestore.current) expectedScrollTop.current = null;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        const position = capturePosition();
-        if (position) onPositionRef.current?.(position);
-      }, 200);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) cancelRestore();
-    };
-    container.addEventListener("scroll", onScroll, { passive: true });
-    const onWheel = () => cancelRestore();
-    container.addEventListener("wheel", onWheel, { passive: true });
-    container.addEventListener("touchmove", cancelRestore, { passive: true });
-    window.addEventListener("keydown", onKey);
-    return () => {
-      container.removeEventListener("scroll", onScroll);
-      container.removeEventListener("wheel", onWheel);
-      container.removeEventListener("touchmove", cancelRestore);
-      window.removeEventListener("keydown", onKey);
-      clearTimeout(timer);
-      // 仅在仍对应当前 revision 时落盘：revision 切换的清理不得把
-      // 旧 DOM 的视口位置写成新 revision 的捕获（卸载/切 tab 仍会捕获）。
-      const position = capturePosition();
-      if (position && position.revisionId === stateRef.current?.revisionId) onPositionRef.current?.(position);
-    };
-  }, [status, capturePosition, atExpectedPosition, cancelRestore]);
-
-  // 恢复（SPEC-reader §5.2–5.5）：先按锚点定位已挂载目标，等字体/图片/公式
-  // 布局稳定后恢复锚内相对偏移；removed 按父 section 显式回退并展示摘录。
-  useEffect(() => {
-    if (status !== "ready" || !state) return;
     const saved = savedRef.current;
-    const container = articleRef.current?.parentElement;
-    const article = articleRef.current;
-    if (!saved || !container || !article) return;
-    const resolution = resolveReadingPosition(saved, {
-      tree: state.tree,
-      projection: state.projection,
-      changeset: state.context.changeset,
-      tombstones: state.context.tombstones,
-    });
-    const target = resolution.status === "removed" ? resolution.fallback : resolution.anchor;
-    setNotice(
-      resolution.status === "restored"
-        ? null
-        : {
-            text: resolution.notice,
-            excerpt:
-              resolution.status === "removed" ? resolution.tombstone?.excerpt || resolution.excerpt || null : null,
-          },
-    );
-    const offset = resolution.status === "removed" ? 0 : resolution.offsetWithinAnchor;
-    const previousOverflowAnchor = container.style.overflowAnchor;
-    const finish = () => {
-      if (activeRestore.current !== finish) return;
-      activeRestore.current = null;
-      window.clearTimeout(timeout);
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-      container.style.overflowAnchor = previousOverflowAnchor;
+    if (saved) {
+      const resolution = resolveReadingPosition(saved, {
+        tree: state.tree,
+        projection: state.projection,
+        changeset: state.context.changeset,
+        tombstones: state.context.tombstones,
+      });
+      const removed = resolution.status === "removed";
+      setNotice(
+        resolution.status === "restored"
+          ? null
+          : {
+              text: resolution.notice,
+              excerpt: removed ? resolution.tombstone?.excerpt || resolution.excerpt || null : null,
+            },
+      );
+      const target = removed ? resolution.fallback : resolution.anchor;
+      const element = target && article.querySelector<HTMLElement>(positionAnchorSelector(target));
+      const offset = removed ? 0 : resolution.offsetWithinAnchor;
+      container.scrollTop = element ? container.scrollTop + element.getBoundingClientRect().top - top() + offset : 0;
+    }
+
+    const measure = () => {
+      const y = top();
+      let start = 0;
+      let end = candidates.length;
+      while (start < end) {
+        const mid = (start + end) >> 1;
+        if (candidates[mid].getBoundingClientRect().bottom <= y + 1) start = mid + 1;
+        else end = mid;
+      }
+      const element = candidates[start];
+      return element
+        ? { element, offset: y - element.getBoundingClientRect().top, scrollTop: container.scrollTop }
+        : null;
+    };
+
+    let location = measure();
+    const capture = (): ReadingPosition | null => {
+      // 切页时相邻窗格可能已卸载并撑宽正文，保留最后一次滚动时看到的锚点。
+      if (article.isConnected && location?.scrollTop !== container.scrollTop) location = measure();
+      if (!location) return null;
+      const { element, offset, scrollTop } = location;
+      const { unitId, sectionId, blockId } = element.dataset;
+      const anchor: ReadingPositionAnchor = unitId
+        ? { kind: "unit", unitId }
+        : sectionId
+          ? { kind: "section", sectionId }
+          : { kind: "block", blockId: blockId! };
+      const selected = languageRef.current;
+      return {
+        revisionId: state.revisionId,
+        ...(selected ? { view: "translation", language: selected } : { view: "source" }),
+        anchor,
+        parentSectionId: parentSectionOf(state.tree, anchor),
+        excerpt: (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
+        offsetWithinAnchor: offset,
+        scrollTop,
+        capturedAt: new Date().toISOString(),
+      };
+    };
+    const save = () => {
+      const position = capture();
+      if (!position) return;
+      savedRef.current = position;
+      onPositionRef.current?.(position);
     };
     const align = () => {
-      if (activeRestore.current !== finish) return;
-      // DOM 变化可能先于 scroll 事件送达，此时也要让位给用户的新位置。
-      if (!atExpectedPosition(container)) return cancelRestore();
-      const element = target ? article.querySelector<HTMLElement>(positionAnchorSelector(target)) : null;
-      if (target && !element) return;
-      const top = Math.max(
-        0,
-        element
-          ? container.scrollTop + element.getBoundingClientRect().top - container.getBoundingClientRect().top - offset
-          : 0,
-      );
-      programmaticScrollTo(container, top);
+      // 调栏宽时 scroll 和 ResizeObserver 可能同帧到达，只补偿重排造成的位移。
+      if (location && container.scrollTop > 0) {
+        const scrolled = container.scrollTop - location.scrollTop;
+        const shift = location.element.getBoundingClientRect().top - top() + location.offset + scrolled;
+        if (Math.abs(shift) >= 1) container.scrollTop += shift;
+      }
+      location = measure();
     };
-    const resizeObserver = new ResizeObserver(align);
-    const mutationObserver = new MutationObserver(align);
-    const timeout = window.setTimeout(finish, 2000);
-    activeRestore.current = finish;
-    userScrolled.current = false;
-    container.style.overflowAnchor = "none";
-    expectedScrollTop.current = container.scrollTop;
-    align();
-    resizeObserver.observe(article);
-    mutationObserver.observe(article, { childList: true, subtree: true, characterData: true });
-    return finish;
-  }, [status, state, atExpectedPosition, cancelRestore, programmaticScrollTo]);
-
-  // resize/布局变化：以当前锚点为中心重定位，不追求旧绝对像素（§5.3）。
-  useEffect(() => {
-    if (status !== "ready") return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const onResize = () => {
+    const onScroll = () => {
+      if (location?.scrollTop !== container.scrollTop) align();
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        const position = capturePosition();
-        const container = articleRef.current?.parentElement;
-        const article = articleRef.current;
-        if (!position || !container || !article) return;
-        const element = article.querySelector<HTMLElement>(positionAnchorSelector(position.anchor));
-        if (!element) return;
-        const top = Math.max(
-          0,
-          container.scrollTop +
-            element.getBoundingClientRect().top -
-            container.getBoundingClientRect().top -
-            position.offsetWithinAnchor,
-        );
-        programmaticScrollTo(container, top);
-      }, 150);
+      timer = setTimeout(save, 200);
     };
-    window.addEventListener("resize", onResize);
+    viewport.current = { capture, align, save };
+    const observer = new ResizeObserver(align);
+    observer.observe(article);
+    observer.observe(container);
+    container.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      window.removeEventListener("resize", onResize);
       clearTimeout(timer);
+      observer.disconnect();
+      container.removeEventListener("scroll", onScroll);
+      save();
+      viewport.current = null;
+      container.style.overflowAnchor = overflowAnchor;
     };
-  }, [status, capturePosition, programmaticScrollTo]);
+  }, [state]);
+
+  useLayoutEffect(() => {
+    viewport.current?.align();
+  }, [language, translation]);
+
+  useLayoutEffect(() => {
+    viewport.current?.save();
+  }, [language]);
 
   function ask(mode: "解释" | "提问") {
     if (!toolbar || !onAsk) return;
@@ -1083,25 +1002,24 @@ export function FullReader({
     () => (state ? summarizeVerification(state.tree, verification) : null),
     [state, verification],
   );
-  const jumpTo = useCallback(
-    (selector: string) => {
-      const article = articleRef.current;
-      const container = article?.parentElement;
-      const target = article?.querySelector<HTMLElement>(selector);
-      if (!container || !target) return;
-      const top = Math.max(
-        0,
-        container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24,
-      );
-      cancelRestore();
-      programmaticScrollTo(container, top);
-      target.classList.add("reader-jump-target");
-      target.setAttribute("tabindex", "-1");
-      target.focus({ preventScroll: true });
-      window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
-    },
-    [cancelRestore, programmaticScrollTo],
-  );
+  const jumpTo = useCallback((selector: string) => {
+    const article = articleRef.current;
+    const container = article?.parentElement;
+    const target = article?.querySelector<HTMLElement>(selector);
+    if (!container || !target) return;
+    const top =
+      container.querySelector(":scope > .toolbar")?.getBoundingClientRect().bottom ??
+      container.getBoundingClientRect().top;
+    container.scrollTop = target.hasAttribute("data-paper-title")
+      ? 0
+      : container.scrollTop + target.getBoundingClientRect().top - top - 12;
+    viewport.current?.save();
+    target.classList.add("reader-jump-target");
+    target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+    window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
+    return target;
+  }, []);
   const navigateUnit = useCallback((unitId: string) => jumpTo(`[data-unit-id="${unitId}"]`), [jumpTo]);
 
   // 来源更新入口（SPEC-reader §9.1）：显式检查新版本并构建候选；
@@ -1185,6 +1103,16 @@ export function FullReader({
   const diagnosticCount = panelOpen ? blocks.diagnostics.length : blocks.projectionCount;
   return (
     <StaleExpansionProvider value={staleExpansion}>
+      {toolbarHost &&
+        createPortal(
+          <ReaderNavigation
+            articleRef={articleRef}
+            projection={state.projection}
+            translation={translation}
+            jumpTo={jumpTo}
+          />,
+          toolbarHost,
+        )}
       <article
         className="full-reader"
         data-revision-id={state.revisionId}

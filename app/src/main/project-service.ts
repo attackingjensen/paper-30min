@@ -97,6 +97,7 @@ function validateReading(value: ReadingState): ReadingState {
         !p ||
         typeof p.revisionId !== "string" ||
         !["source", "translation"].includes(p.view) ||
+        (p.language !== undefined && (p.view !== "translation" || !["en", "zh"].includes(p.language))) ||
         !p.anchor ||
         typeof p.anchor.kind !== "string" ||
         (p.parentSectionId !== null && typeof p.parentSectionId !== "string") ||

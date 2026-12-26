@@ -172,6 +172,7 @@ export function App() {
       .catch((e) => setError((e as Error).message));
   };
   const [content, setContent] = useState<string | null>(null);
+  const [readerToolbar, setReaderToolbar] = useState<HTMLDivElement | null>(null);
   const current = tabs.find((t) => t.key === active);
   const root = project?.root;
   const missingCurrent = !!current?.path && !project?.files.some((f) => f.path === current.path && !f.directory);
@@ -596,6 +597,7 @@ export function App() {
         <FullReader
           key={id}
           drafts={drafts}
+          toolbarHost={readerToolbar}
           root={root}
           epoch={readerRefresh}
           savedPosition={readerPositions.current[root] ?? null}
@@ -968,10 +970,14 @@ export function App() {
                 }}
               >
                 <div className="toolbar" role="toolbar" aria-label="内容操作">
-                  <div className="toolbar-title">
-                    <FileText />
-                    <span title={current?.path ?? current?.title}>{current?.title ?? "文档"}</span>
-                  </div>
+                  {current?.key === "paper" && !current.path ? (
+                    <div className="toolbar-title" ref={setReaderToolbar} />
+                  ) : (
+                    <div className="toolbar-title">
+                      <FileText />
+                      <span title={current?.path ?? current?.title}>{current?.title ?? "文档"}</span>
+                    </div>
+                  )}
                   <div className="toolbar-actions">
                     {current?.key === "notes" && (
                       <Button

@@ -146,12 +146,16 @@ export class TranslationSession {
     this.source = source;
   }
 
-  select(language: TranslationLanguage | null) {
+  restore(language: TranslationLanguage | null) {
     this.reset();
     this.language = language;
-    if (!this.source || !language) return null;
-    this.intent = "switch";
-    return this.refresh(this.source);
+    return this.source && language ? this.refresh(this.source) : null;
+  }
+
+  select(language: TranslationLanguage | null) {
+    const read = this.restore(language);
+    if (read) this.intent = "switch";
+    return read;
   }
 
   refresh({ root, revisionId }: Pick<Document, "root" | "revisionId">): Read | null {

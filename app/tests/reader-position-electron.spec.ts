@@ -161,7 +161,8 @@ async function scrollToUnit(root: string, unitId: string) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const settled = await target.evaluate((element) => {
       const container = document.querySelector(".main")!;
-      const rect = element.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      const rect =
+        element.getBoundingClientRect().top - container.querySelector(".toolbar")!.getBoundingClientRect().bottom;
       if (Math.abs(rect) > 2) {
         container.scrollTo({ top: container.scrollTop + rect, behavior: "instant" });
         return false;
@@ -175,7 +176,7 @@ async function scrollToUnit(root: string, unitId: string) {
   const geometry = await target.evaluate((element) => {
     const container = document.querySelector(".main")!;
     return {
-      rect: element.getBoundingClientRect().top - container.getBoundingClientRect().top,
+      rect: element.getBoundingClientRect().top - container.querySelector(".toolbar")!.getBoundingClientRect().bottom,
       top: container.scrollTop,
       max: container.scrollHeight - container.clientHeight,
     };
@@ -217,6 +218,62 @@ async function refreshReader(target: Locator) {
   await expect(target).toBeInViewport({ timeout: 15000 });
 }
 
+test("reader 目录跳转聚焦实际章节，滚动时显示当前章节和进度", async () => {
+  await publish("阅读目录");
+  const menu = page.getByRole("button", { name: "目录", exact: true });
+  const progress = page.getByRole("progressbar", { name: "阅读进度" });
+  await expect(progress).toHaveAttribute("aria-valuenow", "0");
+  await menu.click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.getByRole("menuitem", { name: "2 方法" }).click();
+  const heading = page.getByRole("heading", { name: "2 方法" });
+  await expect(heading).toBeFocused();
+  await expect(menu).toContainText("2 方法");
+  await expect.poll(async () => Number(await progress.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
+  const bar = await page.getByRole("toolbar", { name: "内容操作" }).boundingBox();
+  expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height);
+  await page.locator(".main").evaluate((container) => (container.scrollTop = container.scrollHeight));
+  await expect(progress).toHaveAttribute("aria-valuenow", "100");
+  await expect(menu).toContainText("附录 A 证明");
+  await menu.click();
+  await page.getByRole("menuitem", { name: "文首" }).click();
+  await expect.poll(scrollTop).toBe(0);
+  await expect(menu).toContainText("文首");
+});
+
+test("reader 段中切语言、调整栏宽、立即切页和重开均保留锚内偏移", async () => {
+  const { created, filler } = await publish("段中偏移");
+  const target = page.locator(`[data-unit-id="${filler[20]}"]`);
+  await scrollToUnit(created.root, filler[20]);
+  const offset = () =>
+    target.evaluate((element) =>
+      Math.round(
+        document.querySelector(".main > .toolbar")!.getBoundingClientRect().bottom -
+          element.getBoundingClientRect().top,
+      ),
+    );
+  await page.locator(".main").evaluate((container) => (container.scrollTop += 16));
+  await expect.poll(offset).toBeCloseTo(16, -1);
+  const original = await offset();
+  await page.getByRole("button", { name: "中文", exact: true }).evaluate((button: HTMLButtonElement) => button.click());
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-language-view", "zh");
+  await expect(target.locator("[data-translation-status]").first()).toHaveAttribute("data-translation-status", "gap");
+  await expect.poll(async () => Math.abs((await offset()) - original)).toBeLessThanOrEqual(2);
+  await page.setViewportSize({ width: 760, height: 650 });
+  await expect.poll(async () => Math.abs((await offset()) - original)).toBeLessThanOrEqual(2);
+  await page.locator(".main").evaluate((container) => (container.scrollTop += 12));
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "返回工作台", exact: true }).click();
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-language-view", "zh");
+  await expect.poll(async () => Math.abs((await offset()) - original - 12)).toBeLessThanOrEqual(2);
+  await page.getByRole("button", { name: "所有工程" }).click();
+  await openFolder(created.root);
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-language-view", "zh");
+  await expect.poll(async () => Math.abs((await offset()) - original - 12)).toBeLessThanOrEqual(2);
+});
+
 test("reader 滚动位置按锚点捕获，重开后恢复到同一单元而非旧 scrollTop", async () => {
   const { created, filler } = await publish("位置重开工程");
   const target = filler[20];
@@ -233,7 +290,7 @@ test("reader 滚动位置按锚点捕获，重开后恢复到同一单元而非�
   const unitRect = () =>
     page.locator(`.full-reader [data-unit-id="${target}"]`).evaluate((element) => {
       const container = document.querySelector(".main")!;
-      return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      return element.getBoundingClientRect().top - container.querySelector(".toolbar")!.getBoundingClientRect().bottom;
     });
   // 目标单元回到视口顶部附近（±40px 容差），不是文首；恢复窗口含布局兜底。
   await expect.poll(async () => Math.abs(await unitRect()), { timeout: 10000 }).toBeLessThan(40);
@@ -249,7 +306,7 @@ test("reader resize 后以当前锚点重定位，不追求旧绝对像素", asy
   const unitRect = () =>
     page.locator(`.full-reader [data-unit-id="${target}"]`).evaluate((element) => {
       const container = document.querySelector(".main")!;
-      return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      return element.getBoundingClientRect().top - container.querySelector(".toolbar")!.getBoundingClientRect().bottom;
     });
   await expect.poll(async () => Math.abs(await unitRect()), { timeout: 10000 }).toBeLessThan(60);
 });
@@ -318,7 +375,8 @@ test("reader revision 移动目标单元（moved）：仍恢复原锚点", async
     await page.waitForTimeout(500);
     geometry = await page.locator(`.full-reader [data-unit-id="${target}"]`).evaluate((element) => {
       const container = document.querySelector(".main") as HTMLElement;
-      const rect = element.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      const rect =
+        element.getBoundingClientRect().top - container.querySelector(".toolbar")!.getBoundingClientRect().bottom;
       return { rect, scrollTop: container.scrollTop, maxScroll: container.scrollHeight - container.clientHeight };
     });
     const atTop = Math.abs(geometry.rect) < 60;

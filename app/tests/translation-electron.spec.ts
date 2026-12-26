@@ -454,6 +454,10 @@ test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、�
     await openFolder(created.root);
     const reopened = page.locator(".full-reader");
     await expect(reopened).toBeVisible();
+    await expect(reopened).toHaveAttribute("data-language-view", "zh");
+    await expect(reopened.locator(`[data-sentence-id="${ids.abstractSentence}"]`)).toContainText(
+      "译文：We study progressive reading",
+    );
     await reopened.getByRole("button", { name: "中文", exact: true }).click();
     await expect(reopened.locator(`[data-sentence-id="${ids.abstractSentence}"]`)).toContainText(
       "译文：We study progressive reading",
@@ -1795,6 +1799,14 @@ test("translation 启动失败显示原因并结束等待", async () => {
   await expect(chinese).toBeEnabled();
   await expect(reader.getByRole("button", { name: "停止翻译" })).toHaveCount(0);
   expect(await commands.jsonValue()).toEqual(["coreTranslationStart"]);
+  await page.getByRole("button", { name: "所有工程" }).click();
+  await openFolder(created.root);
+  await expect(reader).toHaveAttribute("data-language-view", "zh");
+  await expect(reader.getByRole("button", { name: /补译缺口/ })).toBeEnabled();
+  expect(await commands.jsonValue()).toEqual(["coreTranslationStart"]);
+  await chinese.click();
+  await expect(reader.locator(".reader-translation-status")).toContainText("受控启动失败");
+  expect(await commands.jsonValue()).toEqual(["coreTranslationStart", "coreTranslationStart"]);
 });
 
 test("translation 在途切换不停止，回到运行中的语言不重复启动", async () => {
