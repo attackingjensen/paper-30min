@@ -1,9 +1,13 @@
 ---
 id: TASK-15
 title: UI 5.1 · 统一设置、导入解析与异常恢复界面
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T09:12:33Z'
+updated_date: '2026-12-26T13:31:31Z'
+field_updated_at:
+  status: '2026-12-26T13:31:31.031Z'
+  content: '2026-12-26T13:31:31.031Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -26,6 +30,9 @@ ordinal: 15000
 workflow_history:
   - at: '2026-12-26T09:12:34Z'
     status: To Do
+  - at: '2026-12-26T13:31:31Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -40,3 +47,9 @@ workflow_history:
 - [ ] #2 PDF 解析、核验及 arXiv 导入更新可辨认来源、当前阶段、失败原因与可用恢复操作。上传须明确确认，取消后不上传。
 - [ ] #3 在 Electron 用受控服务验证配置往返、失败重试、重开继续与窄窗操作。未就绪、旧工程及不可用状态提供相应说明，已可读内容仍可访问。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+先核对 main 与配置、上传、恢复契约。独立工作树分开改设置表单、导入恢复、核验与更新。由主工作树统一接入导航和验证，按可单独验收的界面收敛，跑 Electron 后再做 TASK-16，共用一个 PR。
+<!-- SECTION:PLAN:END -->
