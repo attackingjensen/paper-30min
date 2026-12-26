@@ -965,9 +965,10 @@ export function FullReader({
       onPositionRef.current?.(position);
     };
     const align = () => {
-      // 调栏宽时 scroll 和 ResizeObserver 可能同帧到达，只补偿重排造成的位移。
       if (location && container.scrollTop > 0) {
-        const scrolled = container.scrollTop - location.scrollTop;
+        // 内容变短时浏览器已把 scrollTop 限制在新文末，这部分位移不能算作用户滚动。
+        const limit = container.scrollHeight - container.clientHeight;
+        const scrolled = container.scrollTop - Math.min(location.scrollTop, limit);
         const shift = location.element.getBoundingClientRect().top - top() + location.offset + scrolled;
         if (Math.abs(shift) >= 1) container.scrollTop += shift;
       }
