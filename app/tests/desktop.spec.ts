@@ -2504,6 +2504,14 @@ test("Markdown 三种视图、真实文件保真、图片公式与多标签草�
   await page.getByRole("button", { name: "分屏", exact: true }).click();
   await expect(editor).toBeVisible();
   await expect(page.locator(".markdown-preview")).toContainText("用户补充");
+  await expect(editor).toBeFocused();
+  await page.setViewportSize({ width: 560, height: 730 });
+  const previewPane = page.locator(".markdown-preview");
+  await expect.poll(async () => (await previewPane.boundingBox())!.y).toBeGreaterThan((await editor.boundingBox())!.y);
+  await expect(previewPane).toBeInViewport();
+  await expect(page.getByRole("button", { name: "分屏", exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "test-results/markdown-split-narrow.png", animations: "disabled" });
+  await page.setViewportSize({ width: 1440, height: 960 });
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "返回工作台", exact: true }).click();
   await expect(editor).toContainText("用户补充");
@@ -2553,6 +2561,10 @@ test("Markdown 外部变更自动同步，冲突与文件消失保留用户输�
   await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
   await fs.writeFile(note, "# 第三次外部更新\n");
   await expect(page.getByRole("textbox", { name: "当前磁盘内容", exact: true })).toHaveValue("# 第三次外部更新\n");
+  await page.getByRole("button", { name: "返回编辑器" }).click();
+  await expect(editor).toBeFocused();
+  await expect(editor).toContainText("用户未保存内容");
+  expect(await fs.readFile(note, "utf8")).toBe("# 第三次外部更新\n");
   await fs.rename(note, path.join(root, "notes/外部改名.md"));
   await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await expect(page.getByRole("button", { name: "外部改名.md", exact: true })).toBeVisible();

@@ -1,5 +1,6 @@
 import type { ResultLocation } from "../shared/results";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { invertedEffects } from "@codemirror/commands";
 import { EditorState, StateField, StateEffect } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -61,25 +62,22 @@ export function MarkdownDocument({
   onPosition: (position: { mode: MarkdownView["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const editor = useRef<EditorView | null>(null);
   const preview = useRef<HTMLElement>(null);
   const [showConflict, setShowConflict] = useState(false);
   const [linkError, setLinkError] = useState("");
   const callbacks = useRef({ onChange, onSave, onPosition });
   callbacks.current = { onChange, onSave, onPosition };
   const positionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flushPosition = useCallback(() => {
+    clearTimeout(positionTimer.current);
+    const { mode, scroll, readScroll, cursor } = pane;
+    callbacks.current.onPosition({ mode, scroll, readScroll, cursor });
+  }, [pane]);
   const recordPosition = useCallback(() => {
     clearTimeout(positionTimer.current);
-    positionTimer.current = setTimeout(
-      () =>
-        callbacks.current.onPosition({
-          mode: pane.mode,
-          scroll: pane.scroll,
-          readScroll: pane.readScroll,
-          cursor: pane.cursor,
-        }),
-      180,
-    );
-  }, [pane]);
+    positionTimer.current = setTimeout(flushPosition, 180);
+  }, [flushPosition]);
   const readOnly = /^sources\//i.test(draft.path);
   const editing = !readOnly && pane.mode !== "read";
   useLayoutEffect(() => {
@@ -136,6 +134,7 @@ export function MarkdownDocument({
         }
         pane.editor = update.state;
         pane.cursor = update.state.selection.main.head;
+        if (update.selectionSet) recordPosition();
       }),
     ];
     const snapshot = pane.text === draft.text ? pane.snapshot : undefined;
@@ -154,6 +153,7 @@ export function MarkdownDocument({
     pane.text = draft.text;
     pane.editor = state;
     const view = new EditorView({ state, parent: host.current, scrollTo: snapshot });
+    editor.current = view;
     if (!snapshot) view.scrollDOM.scrollTop = pane.scroll;
     const scrolled = () => {
       pane.scroll = view.scrollDOM.scrollTop;
@@ -163,39 +163,25 @@ export function MarkdownDocument({
     return () => {
       pane.snapshot = view.scrollSnapshot();
       pane.scroll = view.scrollDOM.scrollTop;
-      callbacks.current.onPosition({
-        mode: pane.mode,
-        scroll: pane.scroll,
-        readScroll: pane.readScroll,
-        cursor: pane.cursor,
-      });
       view.scrollDOM.removeEventListener("scroll", scrolled);
       view.destroy();
+      editor.current = null;
       if (draft.composing) {
         draft.composing = false;
         callbacks.current.onChange();
       }
     };
   }, [pane, draft, editing, draft.loading, draft.revision, recordPosition]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (preview.current) preview.current.scrollTop = pane.readScroll;
   }, [pane, pane.mode, draft.loading]);
   useEffect(() => {
-    const flush = () => {
-      clearTimeout(positionTimer.current);
-      callbacks.current.onPosition({
-        mode: pane.mode,
-        scroll: pane.scroll,
-        readScroll: pane.readScroll,
-        cursor: pane.cursor,
-      });
-    };
-    window.addEventListener("beforeunload", flush);
+    window.addEventListener("beforeunload", flushPosition);
     return () => {
-      window.removeEventListener("beforeunload", flush);
-      flush();
+      window.removeEventListener("beforeunload", flushPosition);
+      flushPosition();
     };
-  }, [pane]);
+  }, [flushPosition]);
 
   const html = useMemo(() => {
     const tokens = renderer.parse(draft.text.replace(/^\uFEFF/, ""), {});
@@ -247,17 +233,24 @@ export function MarkdownDocument({
     };
   }, [root, draft, draft.loading, draft.error, draft.text, target]);
 
-  function mode(value: MarkdownView["mode"]) {
-    pane.mode = value;
-    onChange();
-    onPosition({
-      mode: value,
-      scroll: pane.scroll,
-      readScroll: pane.readScroll,
-      cursor: pane.cursor,
+  function switchMode(value: MarkdownView["mode"]) {
+    flushSync(() => {
+      setShowConflict(false);
+      pane.mode = value;
+      flushPosition();
     });
+    if (value === "read") preview.current?.focus({ preventScroll: true });
+    else editor.current?.focus();
   }
-  if (draft.loading) return <EmptyState>正在读取文档…</EmptyState>;
+  if (draft.loading) return <EmptyState role="status">正在读取文档…</EmptyState>;
+  if (!draft.file)
+    return (
+      <InlineMessage variant="error" className="markdown-notice">
+        无法读取 {draft.path}。{draft.error} 请检查文件后刷新工程。
+      </InlineMessage>
+    );
+  const conflict = draft.external !== undefined;
+  const dirty = isDirty(draft);
   return (
     <section className="markdown-document">
       <div className="markdown-actions">
@@ -272,50 +265,68 @@ export function MarkdownDocument({
                 ["split", "分屏"],
               ] as const
             ).map(([id, label]) => (
-              <Button
-                key={id}
-                aria-pressed={pane.mode === id}
-                className={pane.mode === id ? "active" : ""}
-                onClick={() => mode(id)}
-              >
+              <Button key={id} aria-pressed={pane.mode === id} onClick={() => switchMode(id)}>
                 {label}
               </Button>
             ))}
           </div>
         )}
+        {!readOnly && (
+          <span className="muted" role="status">
+            {draft.saving ? "正在保存…" : conflict ? "已暂停自动保存" : dirty ? "未保存" : "已保存"}
+          </span>
+        )}
       </div>
-      {(draft.error || linkError) && (
-        <InlineMessage variant="error" className="notice error">
-          {draft.error || linkError}
-          {draft.error && draft.external === undefined && isDirty(draft) && (
-            <Button onClick={onSave} disabled={draft.saving}>
-              重试自动保存
-            </Button>
+      {(draft.error || conflict || linkError) && (
+        <div className="markdown-feedback">
+          {conflict ? (
+            <InlineMessage variant="warning" className="markdown-notice" role="alert">
+              <span>
+                {draft.external === null
+                  ? "文件已被删除或移动，你的内容仍保留在此标签中。请将文件放回原路径后刷新工程。"
+                  : "文档已在外部修改。你的编辑已保留，尚未覆盖磁盘文件。"}
+              </span>
+              <Button aria-expanded={showConflict} onClick={() => setShowConflict(!showConflict)}>
+                {showConflict ? "收起对照" : "查看双方内容"}
+              </Button>
+              {showConflict && !readOnly && (
+                <Button onClick={() => switchMode(editing ? pane.mode : "edit")}>返回编辑器</Button>
+              )}
+            </InlineMessage>
+          ) : (
+            draft.error && (
+              <InlineMessage variant="error" className="markdown-notice">
+                <span>{draft.error}</span>
+                {dirty && (
+                  <Button onClick={onSave} disabled={draft.saving}>
+                    重试自动保存
+                  </Button>
+                )}
+              </InlineMessage>
+            )
           )}
-        </InlineMessage>
-      )}
-      {draft.external !== undefined && (
-        <InlineMessage variant="warning" className="markdown-conflict" role="alert">
-          <span>文档已在外部修改。你的编辑已保留，尚未覆盖磁盘文件。</span>
-          <Button onClick={() => setShowConflict(!showConflict)}>查看双方内容</Button>
-          <small>Agent 整合将在后续接入。</small>
-        </InlineMessage>
-      )}
-      {showConflict && draft.external !== undefined && (
-        <div className="markdown-conflict-inputs">
-          <label>
-            我的未保存内容
-            <textarea className="ui-input" aria-label="我的未保存内容" readOnly value={draft.text} />
-          </label>
-          <label>
-            当前磁盘内容
-            <textarea
-              className="ui-input"
-              aria-label="当前磁盘内容"
-              readOnly
-              value={draft.external?.text ?? "文件已不存在"}
-            />
-          </label>
+          {linkError && (
+            <InlineMessage variant="error" className="markdown-notice">
+              {linkError}
+            </InlineMessage>
+          )}
+          {showConflict && conflict && (
+            <div className="markdown-conflict-inputs">
+              <label>
+                我的未保存内容
+                <textarea className="ui-input" aria-label="我的未保存内容" readOnly value={draft.text} />
+              </label>
+              <label>
+                当前磁盘内容
+                <textarea
+                  className="ui-input"
+                  aria-label="当前磁盘内容"
+                  readOnly
+                  value={draft.external?.text ?? "文件已不存在"}
+                />
+              </label>
+            </div>
+          )}
         </div>
       )}
       <div className={"markdown-panes " + (readOnly ? "read" : pane.mode)}>
@@ -324,6 +335,7 @@ export function MarkdownDocument({
           <article
             ref={preview}
             className="markdown-preview"
+            tabIndex={0}
             aria-label="Markdown 阅读"
             onScroll={(event) => {
               pane.readScroll = event.currentTarget.scrollTop;

@@ -1,149 +1,128 @@
+@reference "./ui/tokens.css";
+
 .main:has(.markdown-document) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  @apply tw:flex tw:flex-col tw:overflow-hidden;
 }
 .main:has(.markdown-document) > .toolbar {
-  flex-shrink: 0;
+  @apply tw:shrink-0;
 }
 .markdown-document {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  @apply tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:overflow-hidden;
+  container-type: inline-size;
 }
 .markdown-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 20px;
+  @apply tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:px-3 tw:py-2 tw:text-control;
   border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
 }
 .markdown-actions .switch {
-  margin: 0;
-  width: auto;
-  min-width: 180px;
-  border-radius: var(--radius-control);
-  background: var(--surface-selected);
+  @apply tw:m-0 tw:w-[min(180px,100%)] tw:shrink;
 }
 .markdown-actions .switch .button {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
+  @apply tw:min-w-0 tw:border-transparent tw:bg-transparent tw:shadow-none;
 }
 .markdown-actions .switch .button:hover {
-  background: var(--surface-hover);
+  @apply tw:bg-surface-hover;
 }
-.markdown-actions .switch .button.active {
-  background: var(--surface);
-  color: var(--text);
+.markdown-actions .switch .button[aria-pressed="true"] {
+  @apply tw:bg-surface tw:text-accent-ink;
   box-shadow: var(--control-shadow);
 }
-.markdown-actions .switch .button.active:hover {
-  background: var(--surface);
-}
 .markdown-panes {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  @apply tw:flex tw:min-h-0 tw:flex-1 tw:overflow-hidden;
 }
 .markdown-editor,
 .markdown-preview {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-}
-.markdown-editor {
-  height: 100%;
+  @apply tw:min-h-0 tw:min-w-0 tw:flex-1 tw:overflow-auto tw:overscroll-contain;
 }
 .markdown-panes.split > .markdown-editor {
   border-right: 1px solid var(--border);
 }
 .markdown-preview {
-  padding: 24px 32px;
-  line-height: 1.85;
-  overflow-wrap: anywhere;
+  @apply tw:px-4 tw:py-6 tw:wrap-anywhere tw:text-[15px] tw:leading-[1.75];
+}
+.markdown-panes.read .markdown-preview {
+  padding-inline: max(16px, (100% - 860px) / 2);
+}
+.markdown-preview:focus-visible,
+.markdown-editor .cm-editor.cm-focused {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: -2px;
+}
+.markdown-preview > * + * {
+  @apply tw:mt-3;
 }
 .markdown-preview h1 {
-  font-size: 27px;
+  @apply tw:text-[24px];
 }
 .markdown-preview h2 {
-  font-size: 22px;
+  @apply tw:text-[20px];
+}
+.markdown-preview h3 {
+  @apply tw:text-[17px];
 }
 .markdown-preview img {
-  max-width: 100%;
-  height: auto;
+  @apply tw:h-auto tw:max-w-full;
 }
 .markdown-preview pre {
-  white-space: pre;
-  overflow: auto;
-  background: var(--surface-subtle);
-  padding: 14px;
-  border-radius: var(--radius-panel);
+  @apply tw:overflow-auto tw:rounded-panel tw:bg-surface-subtle tw:p-4 tw:whitespace-pre;
 }
 .markdown-preview code {
   font-family: Consolas, monospace;
 }
 .markdown-preview table {
-  border-collapse: collapse;
-  display: block;
-  overflow: auto;
+  @apply tw:block tw:border-collapse tw:overflow-auto;
 }
 .markdown-preview th,
 .markdown-preview td {
-  padding: 8px 12px;
+  @apply tw:px-3 tw:py-2;
   border: 1px solid var(--border);
 }
 .markdown-preview blockquote {
+  @apply tw:mx-0 tw:pl-4 tw:text-text-secondary;
   border-left: 3px solid var(--border-strong);
-  margin-left: 0;
-  padding-left: 18px;
-  color: var(--text-secondary);
 }
 .markdown-preview .katex-display {
-  overflow: auto;
-  padding: 8px 0;
+  @apply tw:overflow-auto tw:py-2;
 }
 .markdown-preview a {
-  color: var(--accent-ink);
+  @apply tw:text-accent-ink;
 }
-.markdown-conflict {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 12px 20px;
-  background: var(--warning-bg);
+.markdown-feedback {
+  @apply tw:max-h-[40%] tw:shrink-0 tw:overflow-auto tw:overscroll-contain;
+  border-bottom: 1px solid var(--border);
 }
-.markdown-conflict small {
-  width: 100%;
-  color: var(--warning);
+.markdown-notice {
+  @apply tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:px-3 tw:py-2 tw:leading-relaxed;
+}
+.markdown-notice > span {
+  @apply tw:min-w-0 tw:flex-[1_1_240px];
+}
+.markdown-notice.warning {
+  @apply tw:bg-warning-bg;
 }
 .markdown-conflict-inputs {
-  display: flex;
-  gap: 12px;
-  max-height: 240px;
-  padding: 12px;
-  overflow: auto;
+  @apply tw:grid tw:grid-cols-2 tw:gap-3 tw:bg-surface-subtle tw:p-3;
 }
 .markdown-conflict-inputs label {
-  flex: 1;
-  min-width: 0;
+  @apply tw:grid tw:min-w-0 tw:gap-2 tw:text-control tw:text-text-secondary;
 }
 .markdown-conflict-inputs textarea {
-  display: block;
-  width: 100%;
-  height: 170px;
-  resize: vertical;
-  font:
-    12px/1.6 Consolas,
-    monospace;
+  @apply tw:h-32 tw:resize-y tw:font-mono tw:text-control tw:leading-relaxed;
 }
-.markdown-document .notice {
-  flex-shrink: 0;
+@container (width < 620px) {
+  .markdown-panes.split {
+    @apply tw:flex-col;
+  }
+  .markdown-panes.split > .markdown-editor {
+    @apply tw:border-r-0;
+    border-bottom: 1px solid var(--border);
+  }
+  .markdown-preview {
+    @apply tw:py-4;
+  }
+  .markdown-conflict-inputs {
+    @apply tw:grid-cols-1;
+  }
 }
 .cm-editor .cm-search input {
   min-width: 60px;
