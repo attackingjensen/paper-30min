@@ -29,6 +29,8 @@ export function summarize(samples, repeats) {
       "idleCpu",
       "agentBytes",
       "translationBytes",
+      "translationNotifications",
+      "translationReads",
       "closedKiB",
       "peakKiB",
       "exitMs",
