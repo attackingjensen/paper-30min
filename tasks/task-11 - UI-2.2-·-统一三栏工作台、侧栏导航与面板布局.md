@@ -1,9 +1,14 @@
 ---
 id: TASK-11
 title: UI 2.2 · 统一三栏工作台、侧栏导航与面板布局
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-26T09:12:13Z'
+updated_date: '2026-12-26T09:16:37Z'
+field_updated_at:
+  status: '2026-12-26T09:16:37.842Z'
+  assignee: '2026-12-26T09:16:37.842Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -20,6 +25,9 @@ ordinal: 11000
 workflow_history:
   - at: '2026-12-26T09:12:14Z'
     status: To Do
+  - at: '2026-12-26T09:16:37Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
