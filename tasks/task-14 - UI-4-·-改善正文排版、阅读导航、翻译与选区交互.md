@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:28Z'
-updated_date: '2026-12-26T12:01:33Z'
+updated_date: '2026-12-26T12:08:20Z'
 field_updated_at:
   status: '2026-12-26T12:01:33.940Z'
   assignee: '2026-12-26T12:01:33.940Z'
-  content: '2026-12-26T12:01:33.940Z'
+  content: '2026-12-26T12:08:20.061Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -53,3 +53,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 在 feat/reader-14-2 先完成 TASK-14。核对阅读位置与选区归属，按 doc-14 迁移阅读界面，实跑长文、翻译、选区与回链。验证后再衔接 TASK-2。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+基线 8da96ba。Windows Electron 的 reader-electron、reader-position-electron 与 reader-selection-electron 共 24 项通过。另以 complexFiles(80) 定位第 40 段，段中切设置返回时偏移反向，跨段点批注后表单在屏外。现有 scanResultCards 尚未接入正文。按原有锚点恢复，缓存语言只读，正文与 Markdown 回链均核对原摘录。
+<!-- SECTION:NOTES:END -->
