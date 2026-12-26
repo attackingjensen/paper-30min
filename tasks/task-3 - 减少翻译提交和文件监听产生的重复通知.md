@@ -1,13 +1,13 @@
 ---
 id: TASK-3
 title: 减少翻译提交和文件监听产生的重复通知
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T06:13:29Z'
-updated_date: '2026-12-26T12:24:36Z'
+updated_date: '2026-12-26T12:30:25Z'
 field_updated_at:
-  status: '2026-12-26T12:05:45.959Z'
-  content: '2026-12-26T12:24:36.702Z'
+  status: '2026-12-26T12:30:25.405Z'
+  content: '2026-12-26T12:30:25.405Z'
 labels: []
 dependencies: []
 references:
@@ -31,6 +31,9 @@ workflow_history:
     checked: {ac: [2]}
   - at: '2026-12-26T12:24:36Z'
     checked: {ac: [1, 3]}
+  - at: '2026-12-26T12:30:25Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -77,4 +80,12 @@ Windows 10.0.26300 / i5-13500H / Node 24.15.0。8da96ba 与候选版均用 npm r
 每轮普通 13、长文 93 次模型请求，译文缺口归零，缓存回切均零新增。每笔索引提交和任务结束各通知一次，另有首次选择和缓存回切两次读取。窗口通知按 [root, change] 的 UTF-8 JSON 估算，单条均 170 B。普通少 510 B（17.6%），长文少 4760 B（23.0%）。相对旧复核线仍多 1288 / 8168 B，来自单条比历史 84 B 多 86 B 以及保留一次终态通知。未计协议、工程进程传给主进程的摘要和监听复核索引的磁盘读取。回切中位数增加 55 / 48 ms，正文、首译和回切差值均小于组内最大极差。共享机器并行开发，不能证明阅读提速或稳定退化。
 
 9835f9e 按订阅、正文版本和语言核对索引字节，异步核对只允许最新结果生效，失联和补查清空历史。保留任务结束通知。npm run audit:runtime -- --repeat-each=2 重放六组核心场景，两轮通过。含对照共 35/36，PDF 重开对照一次 Playwright worker 异常退出（3221226505，0 ms），npm run audit:runtime -- --repeat-each=2 desktop.spec.ts 独立复跑 2/2 通过。按 doc-17 工程通知专项另加焦点刷新共 10/10，通过子进程写入同一路径、删除恢复、两种先后顺序、漏收和重连检查。单段提交实测一条通知、一次 coreTranslationRead，选区与滚动保留。translation-session.spec.ts 覆盖同正文后发读取先返回、旧译文不得覆盖。
+
+生产构建、npm run test:fast（720/720）、check:fast、check:architecture、check:lint:type-aware、check:dependencies 通过。Windows 默认 CRLF 会导致格式检查报差异，取 Git LF 内容后 format:check 259 个文件通过，树与提交一致。初扫仅命中两份验证用构建副本的相同五行，validation finish task3 后 gitleaks --redact 复扫零命中。依赖审计 5 项低或中风险，0 项高或严重，依赖及锁文件未改动。Windows 全量 Electron 回归交由 PR CI，开 PR 时 Ubuntu 与 Windows 均在运行。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+已按用户要求提交待评审 PR https://github.com/attackingjensen/paper-30min/pull/215 ，基于 8da96ba，提交 2b1ea1a、9835f9e。普通与长文中位数分别减少 3 和 28 次通知及读取。未合并、未发布。
+<!-- SECTION:FINAL_SUMMARY:END -->
