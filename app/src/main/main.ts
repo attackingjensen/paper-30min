@@ -153,9 +153,9 @@ async function start() {
       return;
     }
     if (message.translationChanged) {
-      const { root, revisionId, language } = message.translationChanged;
+      const { root, revisionId, language, indexDigest } = message.translationChanged;
       for (const subscription of subscriptions.values())
-        subscription.committed(root, { kind: "translation", revisionId, language });
+        subscription.committed(root, { kind: "translation", revisionId, language }, indexDigest);
       return;
     }
     if (message.dismissUploadConfirm) {

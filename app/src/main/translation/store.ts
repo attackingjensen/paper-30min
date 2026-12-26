@@ -7,6 +7,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import Type from "typebox";
 import Schema from "typebox/schema";
+import { indexBudget, indexDigest, managedDirectory, readJsonFile } from "./files.js";
 import { renameManaged } from "../managed-rename.js";
 import {
   openProject,
@@ -35,7 +36,6 @@ import type {
 import { maximumUnitBytes, type TranslationMetaContent, type TranslationMetaSources } from "./model-io.js";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const indexBudget = 64 * 1024 * 1024;
 const maximumLanguageContentBytes = 64 * 1024 * 1024;
 
 const InlinePartSchema = Type.Union([
@@ -229,39 +229,6 @@ export interface CommitTranslationUnitInput {
   hooks?: TranslationCommitHooks;
 }
 
-async function managedDirectory(root: string, relative: string, create: boolean) {
-  let target = root;
-  for (const part of relative.split("/")) {
-    if (!part || part === "." || part === ".." || part.includes("\\")) throw new Error("译文侧车路径无效。");
-    target = path.join(target, part);
-    let entry;
-    try {
-      entry = await fs.lstat(target);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      if (!create) return undefined;
-      await fs.mkdir(target);
-      entry = await fs.lstat(target);
-    }
-    if (entry.isSymbolicLink() || !entry.isDirectory())
-      throw new Error("译文受管目录不能通过符号链接、目录联接或普通文件访问。");
-  }
-  return target;
-}
-
-async function readJsonFile(file: string, budget: number, description: string): Promise<unknown> {
-  const entry = await fs.lstat(file);
-  if (entry.isSymbolicLink() || !entry.isFile() || entry.size > budget)
-    throw new Error(`${description}无效或超过读取预算。`);
-  const bytes = await fs.readFile(file);
-  if (bytes.byteLength > budget) throw new Error(`${description}超过读取预算。`);
-  try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
-  } catch {
-    throw new Error(`${description}损坏；请保留现场检查。`);
-  }
-}
-
 async function atomicWriteJson(destination: string, value: unknown, budget: number, description: string) {
   const bytes = Buffer.from(JSON.stringify(value, null, 2) + "\n");
   if (bytes.byteLength > budget) throw new Error(`${description}超过写入预算，未发布。`);
@@ -339,7 +306,7 @@ export function parseTranslationUnitFile(value: unknown, entry: TranslationUnitI
  * 更新与补译的最小提交单位），其余已提交句连同 generator 与 atom 快照原样保留。 */
 export async function commitTranslationUnit(
   input: CommitTranslationUnitInput,
-): Promise<{ translationRevision: string; logicalContentBytes: number }> {
+): Promise<{ translationRevision: string; logicalContentBytes: number; indexDigest: string }> {
   if (!uuid.test(input.baseRevision)) throw new Error("baseRevision 必须是 revision ID。");
   if (input.language !== "zh" && input.language !== "en") throw new Error("目标语言无效。");
   const root = await fs.realpath(input.root);
@@ -481,7 +448,7 @@ export async function commitTranslationUnit(
     // 旧代文件已成为未引用残留：index 推进后才清理；崩溃时残留不作为当前投影。
     if (previousEntry) await fs.rm(path.join(directory, previousEntry.file), { force: true });
     await input.hooks?.afterIndexReplace?.();
-    return { translationRevision, logicalContentBytes };
+    return { translationRevision, logicalContentBytes, indexDigest: indexDigest(bytes) };
   });
 }
 
@@ -785,7 +752,7 @@ export interface CommitTranslationMetaInput {
  * 与单元提交同一写锁与 current 复核口径；失败保留旧 index。 */
 export async function commitTranslationMeta(
   input: CommitTranslationMetaInput,
-): Promise<{ translationRevision: string; logicalContentBytes: number }> {
+): Promise<{ translationRevision: string; logicalContentBytes: number; indexDigest: string }> {
   if (!uuid.test(input.baseRevision)) throw new Error("baseRevision 必须是 revision ID。");
   if (input.language !== "zh" && input.language !== "en") throw new Error("目标语言无效。");
   const root = await fs.realpath(input.root);
@@ -956,7 +923,7 @@ export async function commitTranslationMeta(
     for (const entry of previous?.sections ?? [])
       if (affected.has(entry.sectionId)) await fs.rm(path.join(directory, entry.file), { force: true });
     await input.hooks?.afterIndexReplace?.();
-    return { translationRevision, logicalContentBytes };
+    return { translationRevision, logicalContentBytes, indexDigest: indexDigest(bytes) };
   });
 }
 

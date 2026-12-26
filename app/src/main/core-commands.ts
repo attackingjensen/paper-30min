@@ -55,9 +55,13 @@ import {
 import { arxivFetch } from "./arxiv/transport.js";
 import { isArxivFixtureEnvironment } from "./arxiv/fixture-command.js";
 import type { ArxivFetchOptions, ArxivFetchResponse, ArxivTransport } from "./arxiv/fetch.js";
-import type { ModelConfig } from "./agent-settings.js";
 import { readTranslationProjection } from "./translation/store.js";
-import { hasActiveTranslationTask, runProjectTranslation, stopTranslationTasks } from "./translation/run.js";
+import {
+  hasActiveTranslationTask,
+  runProjectTranslation,
+  stopTranslationTasks,
+  type TranslationRunInput,
+} from "./translation/run.js";
 import { mutateAnnotation } from "./annotations/commands.js";
 import { readAnnotationStore } from "./annotations/store.js";
 
@@ -170,7 +174,7 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
 export async function dispatchCoreCommand(
   command: CoreCommand,
   pdf?: PdfCommandContext,
-  translation?: { config: ModelConfig; onChanged?: (revisionId: string) => void },
+  translation?: Pick<TranslationRunInput, "config" | "onChanged">,
   task?: TaskContext,
 ): Promise<unknown> {
   if (isProjectQuery(command)) return queryCore(command);
