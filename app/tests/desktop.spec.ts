@@ -2075,6 +2075,66 @@ test("普通文件与工程论文改名移动保留内容并更新清单", async
   await expectPdfRendered();
 });
 
+test("UI 面板独立滚动，收放和键盘调宽保留文档位置及会话草稿", async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await create(fixture, path.join(sandbox, "projects"));
+  await page.getByRole("button", { name: "所有工程" }).click();
+  const root = path.join(sandbox, "projects/研究工程");
+  await fs.writeFile(path.join(root, "notes/阅读记录.txt"), "实验步骤\n".repeat(160));
+  const session = SessionManager.create(root, path.join(root, ".pi/sessions"));
+  session.appendMessage({ role: "user", content: "历史问题\n".repeat(120), timestamp: Date.now() });
+  await page.getByRole("button", { name: /^研究工程/ }).click();
+  await expectPdfRendered();
+  await page.getByRole("button", { name: "工程文件" }).press("Enter");
+  const file = page.getByRole("button", { name: "阅读记录.txt", exact: true });
+  await file.press("Enter");
+  await expect(file).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("main")).toContainText("实验步骤");
+  await expect(page.locator(".chat")).toContainText("历史问题");
+  const reader = page.getByRole("main");
+  const agent = page.locator(".right");
+  for (const panel of [reader, agent]) {
+    await expect(panel).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(panel).toHaveCSS("border-radius", "10px");
+    await expect(panel).toHaveCSS("border-width", "1px");
+  }
+  const paper = (await reader.boundingBox())!;
+  const chat = (await agent.boundingBox())!;
+  expect(chat.y).toBe(paper.y);
+  expect(chat.height).toBe(paper.height);
+  expect(chat.x - paper.x - paper.width).toBe(8);
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(chat.x + chat.width).toBeLessThan(viewport.width);
+  expect(chat.y + chat.height).toBeLessThan(viewport.height);
+  await page.getByLabel("Agent 消息").fill("待补充");
+  await reader.evaluate((el) => (el.scrollTop = 300));
+  const history = page.locator(".chat");
+  await history.evaluate((el) => (el.scrollTop = 120));
+  await expect(reader).toHaveJSProperty("scrollTop", 300);
+  await page.getByRole("separator", { name: "调整 Agent 宽度" }).press("ArrowLeft");
+  expect((await agent.boundingBox())!.width).toBe(chat.width + 10);
+  await page.getByRole("button", { name: "收起 Agent" }).press("Enter");
+  expect((await reader.boundingBox())!.width).toBe(paper.width + chat.width + 8);
+  await page.getByRole("button", { name: "展开 Agent" }).press("Enter");
+  await expect(page.getByLabel("Agent 消息")).toHaveValue("待补充");
+  await expect(history).toHaveJSProperty("scrollTop", 120);
+  await expect(reader).toHaveJSProperty("scrollTop", 300);
+  await page.screenshot({ path: "test-results/ui2-panels-desktop.png" });
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(page.getByRole("button", { name: "展开 Agent" })).toBeVisible();
+  await page.getByRole("button", { name: "展开左侧栏" }).press("Enter");
+  await expect(file).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "阅读导航" }).press("Enter");
+  await page.getByRole("button", { name: "笔记", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "笔记" })).toBeVisible();
+  await page.getByRole("button", { name: "展开 Agent" }).press("Enter");
+  await expect(page.getByLabel("Agent 消息")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel("Agent 消息")).toHaveValue("待补充");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/ui2-panels-narrow.png" });
+});
+
 test("侧栏拖拽跟手、限制中栏宽度并在收放和重启后恢复", async () => {
   await create(fixture, path.join(sandbox, "projects"));
   let left = page.getByRole("separator", { name: "调整左侧栏宽度" });

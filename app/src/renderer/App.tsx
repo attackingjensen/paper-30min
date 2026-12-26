@@ -3,7 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNod
 import {
   ArrowLeft,
   BookOpen,
-  ChevronDown,
+  ChevronRight,
   File,
   FileText,
   Folder,
@@ -97,9 +97,8 @@ export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState("");
   const [navigation, setNavigation] = useState<"reading" | "files">("reading");
-  const [left, setLeft] = useState(true);
-  const [right, setRight] = useState(window.innerWidth >= 900);
-  const layout = usePanelLayout(left, right);
+  const layout = usePanelLayout();
+  const { left, right, setLeft, setRight } = layout;
   const [settings, setSettingsState] = useState<string | null>(null);
   const skillDirty = useRef(false);
   const navigationRequest = useRef(0);
@@ -252,13 +251,6 @@ export function App() {
   useEffect(() => {
     void run(reloadPreferences);
   }, [run]);
-  useEffect(() => {
-    const onResize = () => {
-      if (window.innerWidth < 900) setRight(false);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -349,6 +341,7 @@ export function App() {
 
   async function openTab(tab: Tab, activate?: () => void, request = ++navigationRequest.current) {
     if (request !== navigationRequest.current || activeRoot.current !== root) return;
+    if (layout.overlay) setRight(false);
     activate?.();
     setTabs((old) => (old.some((t) => t.key === tab.key) ? old : [...old, tab]));
     setActive(tab.key);
@@ -583,7 +576,11 @@ export function App() {
 
   function nav(label: string, icon: ReactNode, tab: Tab) {
     return (
-      <button className={`nav ${active === tab.key ? "selected" : ""}`} onClick={() => openTab(tab)}>
+      <button
+        className={`nav ${active === tab.key ? "selected" : ""}`}
+        aria-current={active === tab.key ? "page" : undefined}
+        onClick={() => openTab(tab)}
+      >
         {icon}
         <span>{label}</span>
       </button>
@@ -711,18 +708,31 @@ export function App() {
   return (
     <>
       <header className="top">
-        <IconButton label={left ? "收起左侧栏" : "展开左侧栏"} onClick={() => setLeft(!left)}>
-          <PanelLeft />
-        </IconButton>
+        {project && !settings && (
+          <IconButton label={left ? "收起左侧栏" : "展开左侧栏"} aria-expanded={left} onClick={() => setLeft(!left)}>
+            <PanelLeft />
+          </IconButton>
+        )}
         <BookOpen className="brand-mark" />
         <span className="brand">Paper30Min</span>
         <span className="slash">/</span>
         <span>{settings ? "设置" : project ? "工作台" : "本地工程"}</span>
         <span className="spacer" />
-        <span className="tiny muted">本地工程</span>
-        <IconButton label={right ? "收起 Agent" : "展开 Agent"} onClick={() => setRight(!right)}>
-          <PanelRight />
-        </IconButton>
+        {project && !settings && (
+          <>
+            <span className="tiny muted">本地工程</span>
+            <IconButton
+              label={right ? "收起 Agent" : "展开 Agent"}
+              aria-expanded={right}
+              onClick={() => {
+                setRight(!right);
+                if (!right && layout.overlay) requestAnimationFrame(() => composer.current?.focus());
+              }}
+            >
+              <PanelRight />
+            </IconButton>
+          </>
+        )}
       </header>
       {error && (
         <InlineMessage variant="error" className="notice">
@@ -866,13 +876,12 @@ export function App() {
           style={layout.style}
         >
           <div className="sidebar-slot" inert={!left} aria-hidden={!left}>
-            <aside className="sidebar">
+            <aside className="sidebar" aria-label="工程导航">
               <div className="workspace">
                 <span className="avatar">
                   <BookOpen />
                 </span>
                 本地工作空间
-                <ChevronDown />
               </div>
               <button
                 className="nav"
@@ -891,20 +900,20 @@ export function App() {
                 <Plus />
                 <span>从 PDF 新建工程</span>
               </button>
-              <button className="nav" disabled={busy} onClick={() => void newArxivProject()}>
+              <button className="nav" title="从 arXiv 新建工程" disabled={busy} onClick={() => void newArxivProject()}>
                 <FileText />
                 <span>从 arXiv 新建工程</span>
               </button>
               <div className="section-label">当前工程</div>
               <div className="project-name" title={project.manifest.name}>
-                <span className="project-dot" />
-                {project.manifest.name}
+                <FolderOpen />
+                <span>{project.manifest.name}</span>
               </div>
               <div className="switch" role="group" aria-label="导航模式">
-                <button className={navigation === "reading" ? "active" : ""} onClick={() => setNavigation("reading")}>
+                <button aria-pressed={navigation === "reading"} onClick={() => setNavigation("reading")}>
                   阅读导航
                 </button>
-                <button className={navigation === "files" ? "active" : ""} onClick={() => setNavigation("files")}>
+                <button aria-pressed={navigation === "files"} onClick={() => setNavigation("files")}>
                   工程文件
                 </button>
               </div>
@@ -920,7 +929,7 @@ export function App() {
                     {nav("笔记", <FileText />, { key: "notes", title: "笔记" })}
                   </>
                 ) : (
-                  <FileTree files={project.files} onOpen={openPath} />
+                  <FileTree files={project.files} activePath={current?.path} onOpen={openPath} />
                 )}
               </nav>
               <footer className="sidebar-footer">
@@ -955,7 +964,12 @@ export function App() {
               </div>
             </nav>
             <div className="body">
-              <main className="main">
+              <main
+                className="main"
+                onFocus={() => {
+                  if (right && layout.overlay) setRight(false);
+                }}
+              >
                 <div className="toolbar" role="toolbar" aria-label="内容操作">
                   <div className="toolbar-title">
                     <FileText />
@@ -1295,10 +1309,12 @@ function PdfRecoveryBar({
 
 function FileTree({
   files,
+  activePath,
   onOpen,
   prefix = "",
 }: {
   files: Project["files"];
+  activePath?: string;
   onOpen: (path: string) => void;
   prefix?: string;
 }) {
@@ -1309,14 +1325,20 @@ function FileTree({
         .map((f) =>
           f.directory ? (
             <details key={f.path} open>
-              <summary>
+              <summary title={f.path}>
+                <ChevronRight />
                 <Folder />
-                {f.path.slice(prefix.length)}
+                <span>{f.path.slice(prefix.length)}</span>
               </summary>
-              <FileTree files={files} onOpen={onOpen} prefix={f.path + "/"} />
+              <FileTree files={files} activePath={activePath} onOpen={onOpen} prefix={f.path + "/"} />
             </details>
           ) : (
-            <button key={f.path} onClick={() => onOpen(f.path)} title={f.path}>
+            <button
+              key={f.path}
+              aria-current={f.path === activePath ? "page" : undefined}
+              onClick={() => onOpen(f.path)}
+              title={f.path}
+            >
               <File /> <span>{f.path.slice(prefix.length)}</span>
             </button>
           ),
