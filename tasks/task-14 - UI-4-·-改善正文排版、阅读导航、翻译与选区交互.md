@@ -1,9 +1,15 @@
 ---
 id: TASK-14
 title: UI 4 · 改善正文排版、阅读导航、翻译与选区交互
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-26T09:12:28Z'
+updated_date: '2026-12-26T12:01:33Z'
+field_updated_at:
+  status: '2026-12-26T12:01:33.940Z'
+  assignee: '2026-12-26T12:01:33.940Z'
+  content: '2026-12-26T12:01:33.940Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -24,6 +30,9 @@ ordinal: 14000
 workflow_history:
   - at: '2026-12-26T09:12:30Z'
     status: To Do
+  - at: '2026-12-26T12:01:33Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -38,3 +47,9 @@ workflow_history:
 - [ ] #2 目录跳转、切换语言、翻译等待与失败恢复、切页及重开后，当前位置和进度可辨，阅读锚点按规格恢复。
 - [ ] #3 在 Electron 用长文验证跨段选区、批注、成果回链及向 Agent 提问。选区工具不越界，传递上下文时不重复添加、不自动发送。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在 feat/reader-14-2 先完成 TASK-14。核对阅读位置与选区归属，按 doc-14 迁移阅读界面，实跑长文、翻译、选区与回链。验证后再衔接 TASK-2。
+<!-- SECTION:PLAN:END -->
