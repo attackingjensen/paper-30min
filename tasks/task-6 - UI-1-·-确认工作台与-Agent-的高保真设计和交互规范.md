@@ -1,15 +1,15 @@
 ---
 id: TASK-6
 title: UI 1 · 确认工作台与 Agent 的高保真设计和交互规范
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:17Z'
-updated_date: '2026-12-26T07:17:29Z'
+updated_date: '2026-12-26T07:17:31Z'
 field_updated_at:
-  status: '2026-12-26T07:02:11.607Z'
+  status: '2026-12-26T07:17:31.670Z'
   assignee: '2026-12-26T07:02:11.607Z'
-  content: '2026-12-26T07:17:29.134Z'
+  content: '2026-12-26T07:17:31.670Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -30,6 +30,10 @@ workflow_history:
     status: In Progress
   - at: '2026-12-26T07:11:06Z'
     checked: {ac: [1, 2]}
+  - at: '2026-12-26T07:17:31Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [3]}
 ---
 
 ## Description
@@ -42,7 +46,7 @@ D 原型方向已认可，具体布局仍待打磨。用户反馈疑似多个 PD
 <!-- AC:BEGIN -->
 - [x] #1 在常用和窄窗口展示工作台、阅读与 Agent 的真实内容和关键状态，核实 PDF 重复展示反馈，明确页签切换和当前文档的展示规则。
 - [x] #2 模型、思考等级与会话选择就近弹出，明确越界、键盘、焦点恢复和危险操作确认规则。选区提问、附件、生成、停止与草稿恢复符合现行业务语义。
-- [ ] #3 核对 TASK-2 的阅读工具栏和修正页往返，给出其他页面可复用的排版、颜色、间距、圆角及动效规范。经用户确认后同步 doc-14，保留无障碍要求，只交付亮色。
+- [x] #3 核对 TASK-2 的阅读工具栏和修正页往返，给出其他页面可复用的排版、颜色、间距、圆角及动效规范。经用户确认后同步 doc-14，保留无障碍要求，只交付亮色。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,7 +64,15 @@ D2 本地独立评审稿 Paper30Min-D2.html。按 App.tsx 的当前页签和单�
 - 选区提问追加附件，保留输入，等待读者发送。译文关联原文，正式客户端沿用来源版本、章节和邻文校验。附件可预览移除，切换页签不改会话。Enter 发送、Ctrl+Enter 换行，支持仅附件和生成时补充。停止保留已收内容，清空未执行队列。侧栏收放及切换会话后恢复当前草稿。
 - TASK-2 阅读工具栏只留语言、批注、更多。更多依次为修正原文、来源与诊断、检查来源更新。修正页按当前段落进入，左选段，右编辑预览，切段和往返保留草稿。实测两种尺寸从滚动位置 410 返回仍为 410，重新进入保留改文。结构化行内元素、冲突、译文失效、真实发布和 Electron 回归归 TASK-2。D2 只在页面存续期间保留草稿。
 - 规范提案：亮色蓝靛，背景 #F7F8FB、面板 #FFFFFF、主字 #252735、次字 #62677A、主色 #5951C7、选中 #EEEDFC、边线 #E6E7EE。系统本地字体，控件 13px、消息 14px、正文 15px/1.75、最大宽 860px。间距 4/8/12/16/24/32px，控件与面板圆角 6/10px，焦点 2px，目标至少 24×24。浮层淡入约 100ms，面板约 350ms，拖动即时，减少动态时取消非必要动画。窄窗先收左栏，保留正文与 Agent。错误与状态有文字。原型未逐项验收无障碍、动效或真实 PDF 渲染。
+
+修订 D2。对照 style.css 的 .main、.right 和 .right-slot，在 Chrome 1440、900、390 像素宽度下核查卡片与 Agent 展开收起。两栏并排时间距 8px，圆角 10px，无整页横向溢出。见 evidence/cards.cjs 和 cards*.png。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+确认工作台、Agent 和阅读修正往返方案，保留中右两张独立圆角卡片，已同步 doc-14。验证对象为独立 D2，真实客户端由后续任务实施和验证。
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 
