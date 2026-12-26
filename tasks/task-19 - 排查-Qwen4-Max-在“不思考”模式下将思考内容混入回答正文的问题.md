@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T11:33:37Z'
-updated_date: '2026-12-26T13:37:59Z'
+updated_date: '2026-12-26T13:49:50Z'
 field_updated_at:
   status: '2026-12-26T13:37:59.194Z'
   assignee: '2026-12-26T13:25:43.955Z'
-  content: '2026-12-26T13:37:59.194Z'
+  content: '2026-12-26T13:49:50.940Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -71,6 +71,8 @@ workflow_history:
 Windows Electron 实测。app/ 下 npm run build 后运行 npx playwright test tests/desktop.spec.ts -g 百炼 --trace off。用受控代理核对 /compatible-mode/v1/chat/completions，每轮均匹配预期模型、enable_thinking 和 reasoning_effort。测试提交 87b8996 在原构建报错：旧模型思考。旧模型正文。修复 046f6e0 后只收到旧模型正文。两项通过。受控回显也先失败再通过。对比 qwen3.8-max high → qwen4-max off → medium → off → off。流式停帧、完成、重启 Electron 重开工程均可展开和收起独立思考，纯正文没有思考卡，同字段紧邻拼接和正常中英混排完整保留。跨模型请求不再将旧思考当作正文，同模型仍按 reasoning_content 独立回传，重开没有额外模型请求。只按协议字段区分。同字段无法可靠还原边界，禁止按词或语言删除内容。若原场景再次出现，应在用户授权下核对当轮模型、协议、开关、是否切换模型和各字段有无，避免保存正文或思考原文。
 
 另运行 npx playwright test tests/desktop-agent-model-electron.spec.ts tests/desktop-agent-runtime-electron.spec.ts tests/agent-shutdown.spec.ts tests/chat-updates.spec.ts tests/agent-files.spec.ts --trace off，19 项通过。npm run check:fast、check:architecture、check:lint:type-aware、check:dependencies、变更文件 oxfmt 和 git diff --check 通过。临时加密配置的 Electron Local State 曾触发扫描，已执行 npm run validation -- finish task-19 并复扫通过，未提交配置。审计 5 项低中危，高于 M4 基线 1 项，零高危和严重项，本次未改依赖。未本地运行全部回归。PR #218 已正式创建，CI 已触发，未合并。
+
+用户补充原场景很可能为沿用 qwen3.8-flash 的旧会话切换到 Qwen4 Max，与已复现的跨模型请求路径吻合，仍无当轮响应可证实模型是否复述。PR #218 同步 main 2fe8fa8，合并提交 ede2006 解决 desktop.spec.ts 唯一冲突。沿用 withDashScope，在保存设置后创建工程，保留主干 #217 新增测试。Windows app/ 下 npm run build、npm run check:fast、改动文件格式与 git diff --check 通过。npx playwright test tests/desktop.spec.ts -g "百炼|Agent 模型菜单|Agent 模型删除|Exa 密钥设置|模型设置在服务" --trace off 六项通过。GitHub 已确认 MERGEABLE，CI 重新启动，未合入 main。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
