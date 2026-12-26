@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:13:22Z'
-updated_date: '2026-12-26T12:34:37Z'
+updated_date: '2026-12-26T13:25:36Z'
 field_updated_at:
   status: '2026-12-26T12:34:37.586Z'
   assignee: '2026-12-26T12:17:05.845Z'
-  content: '2026-12-26T12:34:37.586Z'
+  content: '2026-12-26T13:25:36.490Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -56,4 +56,6 @@ workflow_history:
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 已交付 https://github.com/attackingjensen/paper-30min/pull/216 ，与 TASK-14 同一 PR，aa8cd45。阅读工具栏的更多操作首项为修正原文。独立视图保留按段草稿，返回恢复位置和语言。修正预览列出锚点、批注、译文与核验记录影响，发布必须确认，冲突保留原输入。Windows 真实 Electron 阅读和翻译专项 78 项通过。最终分离预览模块后 npm run test:fast -- document-correction.spec.ts result-cards.spec.ts 20 项、生产构建及 11 项 Electron 复验通过，含 PDF 核验、文字与行内公式、拆分删除、段中往返、基线拒绝、局部译文失效及 Agent 会话和未发输入。check:fast、架构、类型感知 lint、Git LF 文件格式通过。依赖审计 0 高危或严重，5 项低中危。受控服务，无付费调用，未验安装包。完整 CI https://github.com/attackingjensen/paper-30min/actions/runs/51948371730 进行中。未合并、未发布。
+
+PR #216 于 2026-12-26 合入 main，提交 4f5404f。与 #215 有三个共改文件，无冲突。独立 Windows Electron 对照验证通过（8da96ba 9 项、072dfe0 13 项）。基于最新主干 83587ad 试合并后，生产构建、17 项翻译和工程变更契约、6 项阅读与翻译 Electron 回归通过。已核对远端合并提交文件树与试合并结果一致，已登记 merged，未发布。
 <!-- SECTION:FINAL_SUMMARY:END -->
