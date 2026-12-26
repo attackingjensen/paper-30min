@@ -1533,7 +1533,7 @@ export function FullReader({
             {translationState.status}
             {translationBusy && (
               <Button
-                className="reader-translation-stop"
+                className="tw:ml-2"
                 onClick={() => {
                   setConfirmRetranslateFull(false);
                   translate(translations.stop());

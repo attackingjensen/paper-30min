@@ -315,9 +315,6 @@ span.reader-warning {
 .reader-update-status span {
   @apply tw:flex-[1_1_200px] tw:wrap-anywhere;
 }
-.reader-translation-stop {
-  @apply tw:ml-2 tw:min-h-6 tw:px-2 tw:py-0;
-}
 .reader-translation-note {
   @apply tw:ml-1 tw:rounded-control tw:bg-info-soft tw:px-1 tw:text-[12px] tw:font-normal tw:text-text-secondary;
 }
