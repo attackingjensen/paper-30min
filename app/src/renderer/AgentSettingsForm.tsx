@@ -147,7 +147,7 @@ export function AgentSettingsForm({
   };
   const addModel = (services: Service[], id: string) => {
     const model = newModel(id);
-    update({ services, models: [...catalog.models, model], selectedModelId: model.id });
+    update({ services, models: [...catalog.models, model] });
     setServiceId(id);
     setExpandedModelId(model.id);
   };
@@ -298,14 +298,9 @@ export function AgentSettingsForm({
                     onClick={() => {
                       const services = catalog.services.filter((item) => item.id !== serviceId);
                       const models = catalog.models.filter((item) => item.serviceId !== serviceId);
-                      update({
-                        services,
-                        models,
-                        selectedModelId: models.some((model) => model.id === catalog.selectedModelId)
-                          ? catalog.selectedModelId
-                          : models[0].id,
-                      });
-                      setServiceId(models[0].serviceId);
+                      const selected = models.find((model) => model.id === catalog.selectedModelId);
+                      update({ services, models, selectedModelId: selected?.id ?? "" });
+                      setServiceId((selected ?? models[0]).serviceId);
                       const keys = { ...apiKeys };
                       delete keys[serviceId];
                       setApiKeys(keys);
@@ -453,8 +448,7 @@ export function AgentSettingsForm({
                               const models = catalog.models.filter((item) => item.id !== model.id);
                               update({
                                 models,
-                                selectedModelId:
-                                  catalog.selectedModelId === model.id ? models[0].id : catalog.selectedModelId,
+                                selectedModelId: catalog.selectedModelId === model.id ? "" : catalog.selectedModelId,
                               });
                               setExpandedModelId(undefined);
                             }}

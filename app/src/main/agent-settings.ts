@@ -35,7 +35,7 @@ export class AgentSettingsStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT")
         return {
-          ...structuredClone(defaultAgentSettings),
+          ...this.validate(defaultAgentSettings),
           keys: {},
           unreadableKeys: [],
         };
@@ -193,10 +193,11 @@ export class AgentSettingsStore {
       };
     });
     if (settings.selectedModelId && !modelIds.has(settings.selectedModelId)) throw new Error("已选模型不存在。");
+    const selected = models.find((model) => model.id === settings.selectedModelId);
     return {
       services,
       models,
-      selectedModelId: settings.selectedModelId || models[0]?.id || "",
+      selectedModelId: selected?.model ? selected.id : (models.find((model) => model.model)?.id ?? ""),
       proxy: settings.proxy,
       proxyUrl: settings.proxyUrl.trim(),
     };
@@ -272,7 +273,8 @@ export class AgentSettingsStore {
   async select(modelId: string, thinking?: ThinkingLevel) {
     const current = await this.read();
     const model = current.models.find((item) => item.id === modelId);
-    if (!model || (thinking && !model.availableThinking.includes(thinking))) throw new Error("模型或思考等级不可用。");
+    if (!model?.model || (thinking && !model.availableThinking.includes(thinking)))
+      throw new Error("模型或思考等级不可用。");
     const { keys: _keys, unreadableKeys: _unreadableKeys, ...settings } = current;
     settings.selectedModelId = modelId;
     if (thinking) model.thinking = thinking;
