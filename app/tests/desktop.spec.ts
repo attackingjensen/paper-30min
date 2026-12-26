@@ -2763,3 +2763,67 @@ test("UI reduced-motion 与三种窗口宽度保持焦点和布局", async () =>
     await page.screenshot({ path: `test-results/ou7-workbench-${width}.png`, animations: "disabled" });
   }
 });
+
+test("UI 首页窄窗键盘核对 PDF 与 arXiv 保存位置，同名时保留输入，取消后还焦", async () => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  const parent = path.join(sandbox, "projects");
+  const name = "已存在的工程";
+  await fs.mkdir(path.join(parent, name));
+  await expect(page.getByText("尚无最近工程", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/ui-home-empty.png" });
+  for (const source of ["PDF", "arXiv"]) {
+    const trigger = page.getByRole("button", { name: "从 " + source + " 新建工程", exact: true });
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    if (source === "PDF") await choose(fixture);
+    await trigger.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const projectName = dialog.getByLabel("工程名称", { exact: true });
+    if (source === "arXiv") {
+      await expect(dialog.getByLabel("arXiv URL 或 ID", { exact: true })).toBeFocused();
+      await page.keyboard.type("2401.01234v2");
+      await page.keyboard.press("Tab");
+    }
+    await expect(projectName).toBeFocused();
+    await projectName.fill(name);
+    await choose(parent);
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "选择位置" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByText(path.join(parent, name), { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "选择位置" })).toBeFocused();
+    await dialog.getByRole("button", { name: "创建工程" }).press("Enter");
+    await expect(dialog.getByRole("alert")).toContainText("同名工程文件夹已存在");
+    await expect(projectName).toHaveValue(name);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await choose(sandbox);
+    await dialog.getByRole("button", { name: "选择位置" }).press("Enter");
+    await expect(dialog.getByText(path.join(sandbox, name), { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    expect(await fs.readdir(path.join(parent, name))).toEqual([]);
+  }
+});
+
+test("UI 首页窄窗长名称与路径不遮挡入口，最近工程搬迁后可重新选择", async () => {
+  const parent = path.join(sandbox, "projects");
+  const name = "Project".repeat(7);
+  await page.setViewportSize({ width: 390, height: 720 });
+  await create(fixture, parent, name);
+  await desktop.close();
+  const moved = path.join(sandbox, "新位置");
+  await fs.rename(path.join(parent, name), moved);
+  await launch();
+  await page.setViewportSize({ width: 390, height: 720 });
+  const recent = page.getByRole("button", { name: new RegExp(name) });
+  await expect(recent).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/ui-home-recent.png" });
+  await recent.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("找不到工程目录");
+  const open = page.getByRole("button", { name: "打开工程文件夹", exact: true });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  await choose(moved);
+  await open.press("Enter");
+  await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
+});

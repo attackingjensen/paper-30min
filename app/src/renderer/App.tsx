@@ -49,6 +49,8 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Field } from "./ui/Field";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
 import { ArxivProjectDialog, type ArxivRecovery } from "./ArxivProjectDialog";
+import { chooseProjectPath, ProjectLocation } from "./ProjectLocation";
+import "./home.css";
 
 const desktop = window.desktop;
 type Tab = DocumentTab;
@@ -404,9 +406,9 @@ export function App() {
   async function openProject(folder?: string) {
     if (!(await documents.mayLeave())) return;
     dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const selected = folder ?? (await chooseProjectPath("folder", setError));
+    if (!selected) return;
     await run(async () => {
-      const selected = folder ?? (await desktop.choose("folder"));
-      if (!selected) return;
       const p = await desktop.invoke<OpenedProject>({
         type: "open",
         root: selected,
@@ -446,25 +448,23 @@ export function App() {
   async function newProject() {
     dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!(await documents.mayLeave())) return;
-    await run(async () => {
-      const source = await desktop.choose("pdf");
-      if (!source) return;
-      const name = source
+    const source = await chooseProjectPath("pdf", setError);
+    if (!source) return;
+    setDialog({
+      type: "create",
+      source,
+      name: source
         .split(/[\\/]/)
         .at(-1)!
-        .replace(/\.pdf$/i, "");
-      setDialog({
-        type: "create",
-        source,
-        name,
-        parent: preferences.defaultFolder ?? "",
-        makeDefault: !preferences.defaultFolder,
-      });
+        .replace(/\.pdf$/i, ""),
+      parent: preferences.defaultFolder ?? "",
+      makeDefault: !preferences.defaultFolder,
     });
   }
   async function newArxivProject() {
     dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!(await documents.mayLeave())) return;
+    setError("");
     setDialog({ type: "arxiv" });
   }
   async function finishArxivProject(root: string, parent: string, makeDefault: boolean) {
@@ -569,10 +569,6 @@ export function App() {
     if (!isMarkdown(from)) setActive((old) => (old === from ? to : old));
   }
   const pdfPath = pdf ? `sources/${pdf.sourceSnapshotId}/paper.pdf` : undefined;
-  const separator =
-    preferences.defaultFolder?.includes("\\") || (dialog?.type === "create" && dialog.parent.includes("\\"))
-      ? "\\"
-      : "/";
 
   function nav(label: string, icon: ReactNode, tab: Tab) {
     return (
@@ -734,7 +730,7 @@ export function App() {
           </>
         )}
       </header>
-      {error && (
+      {error && dialog?.type !== "create" && (
         <InlineMessage variant="error" className="notice">
           <span>{error}</span>
           <IconButton label="关闭错误提示" onClick={() => setError("")}>
@@ -836,15 +832,17 @@ export function App() {
           </main>
         </section>
       ) : !project ? (
-        <main className="start">
-          <div className="start-heading">
-            <BookOpen />
+        <main className="home">
+          <div className="home-heading">
+            <span>
+              <BookOpen />
+            </span>
             <h1>Paper30Min</h1>
             <IconButton label="设置" onClick={() => setSettings("projects")}>
               <Settings />
             </IconButton>
           </div>
-          <div className="row start-actions">
+          <div className="home-actions">
             <Button variant="primary" disabled={busy} onClick={() => void newProject()}>
               <Plus /> 从 PDF 新建工程
             </Button>
@@ -855,20 +853,35 @@ export function App() {
               <FolderOpen /> 打开工程文件夹
             </Button>
           </div>
-          <h2>最近工程</h2>
-          {preferences.recent.length ? (
-            preferences.recent.map((r) => (
-              <button className="recent" key={r.root} onClick={() => void openProject(r.root)} disabled={busy}>
-                <Folder />
-                <span>
-                  {r.name}
-                  <small>{r.root}</small>
-                </span>
-              </button>
-            ))
-          ) : (
-            <EmptyState className="muted">尚无最近工程</EmptyState>
-          )}
+          <section aria-label="最近工程">
+            <h2>最近工程</h2>
+            <div className="recent-projects">
+              {preferences.recent.length ? (
+                preferences.recent.map(({ name, root }) => (
+                  <Button
+                    variant="ghost"
+                    key={root}
+                    title={root}
+                    onClick={() => void openProject(root)}
+                    disabled={busy}
+                  >
+                    <Folder />
+                    <span>
+                      <strong title={name}>{name}</strong>
+                      <small>{root}</small>
+                    </span>
+                    <ChevronRight />
+                  </Button>
+                ))
+              ) : (
+                <EmptyState>
+                  <FolderOpen />
+                  <strong>尚无最近工程</strong>
+                  <p>新建或打开工程后，可以在这里继续阅读。</p>
+                </EmptyState>
+              )}
+            </div>
+          </section>
         </main>
       ) : (
         <div
@@ -1124,7 +1137,7 @@ export function App() {
               <Button
                 variant="primary"
                 type="submit"
-                disabled={busy || (dialog.type === "create" && (!dialog.parent || !dialog.name))}
+                disabled={busy || (dialog.type === "create" && (!dialog.parent || !dialog.name.trim()))}
               >
                 {busy
                   ? "处理中…"
@@ -1146,42 +1159,29 @@ export function App() {
                   ref={dialogInput}
                   value={dialog.name}
                   disabled={busy}
-                  onChange={(e) => setDialog({ ...dialog, name: e.target.value })}
+                  onChange={(e) => {
+                    setDialog({ ...dialog, name: e.target.value });
+                    setError("");
+                  }}
                   required
                 />
                 <Field.Error match="valueMissing">请输入工程名称。</Field.Error>
               </Field.Root>
-              <label>原始 PDF</label>
-              <div className="path source-path">{dialog.source}</div>
-              <p className="muted">工程会保存原始 PDF。生成正文需要云端解析，上传前会另行确认。</p>
-              <label>保存位置</label>
-              <div className="location">
-                <span className="path">{dialog.parent || "请选择工程文件夹"}</span>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      const folder = await desktop.choose("folder");
-                      if (folder) setDialog({ ...dialog, parent: folder });
-                    })
-                  }
-                >
-                  <FolderOpen /> 选择位置
-                </Button>
+              <div className="tw:grid tw:gap-2">
+                <span className="ui-field-label">原始 PDF</span>
+                <div className="path">{dialog.source}</div>
+                <p className="ui-field-description">原件保存在工程中。生成正文需要云端解析，上传前会另行确认。</p>
               </div>
-              <label>完整工程路径</label>
-              <output className="path preview" data-testid="project-preview">
-                {dialog.parent ? dialog.parent.replace(/[\\/]$/, "") + separator + dialog.name : "尚未选择保存位置"}
-              </output>
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={dialog.makeDefault}
-                  disabled={busy}
-                  onChange={(e) => setDialog({ ...dialog, makeDefault: e.target.checked })}
-                />
-                将此位置设为默认工程文件夹
-              </label>
+              <ProjectLocation
+                name={dialog.name}
+                parent={dialog.parent}
+                makeDefault={dialog.makeDefault}
+                busy={busy}
+                previewId="project-preview"
+                onParentChange={(parent) => setDialog({ ...dialog, parent })}
+                onDefaultChange={(makeDefault) => setDialog({ ...dialog, makeDefault })}
+                onError={setError}
+              />
             </>
           ) : dialog.type === "note" ? (
             <Field.Root validationMode="onBlur">
@@ -1211,7 +1211,7 @@ export function App() {
             </Field.Root>
           )}
           {error && (
-            <InlineMessage variant="error" role="note">
+            <InlineMessage variant="error" role={dialog.type === "create" ? "alert" : "note"}>
               {error}
             </InlineMessage>
           )}

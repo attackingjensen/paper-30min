@@ -1,0 +1,62 @@
+@reference "./ui/tokens.css";
+
+.home {
+  @apply tw:mx-auto tw:grid tw:max-w-[760px] tw:gap-8 tw:px-6;
+  padding-block: clamp(32px, 9vh, 96px);
+}
+.home-heading {
+  @apply tw:flex tw:items-center tw:gap-3;
+}
+.home-heading > span {
+  @apply tw:grid tw:size-10 tw:place-items-center tw:rounded-panel tw:bg-accent-soft tw:text-accent-ink;
+}
+.home-heading > span svg,
+.recent-projects .empty svg {
+  @apply tw:size-6;
+}
+.home-heading h1 {
+  @apply tw:m-0 tw:flex-1;
+}
+.home-actions {
+  @apply tw:grid tw:grid-cols-3 tw:gap-3;
+}
+.home-actions .button {
+  @apply tw:min-h-10;
+}
+.home h2 {
+  @apply tw:mb-3;
+}
+.recent-projects {
+  @apply tw:grid tw:grid-cols-1 tw:rounded-panel tw:bg-surface tw:p-2;
+  border: 1px solid var(--border);
+}
+.recent-projects .button {
+  @apply tw:gap-3 tw:p-3 tw:text-muted;
+}
+.recent-projects .button > span {
+  @apply tw:min-w-0 tw:flex-1 tw:text-left;
+}
+.recent-projects strong,
+.recent-projects small {
+  @apply tw:block tw:truncate tw:leading-normal;
+}
+.recent-projects strong {
+  @apply tw:font-medium tw:text-text;
+}
+.recent-projects small {
+  @apply tw:mt-1 tw:text-[12px] tw:font-normal;
+}
+.recent-projects .button:focus-visible :is(strong, small) {
+  @apply tw:whitespace-normal tw:wrap-anywhere;
+}
+.recent-projects .empty {
+  @apply tw:grid tw:justify-items-center tw:gap-2;
+}
+@media (max-width: 560px) {
+  .home {
+    @apply tw:gap-6 tw:px-4;
+  }
+  .home-actions {
+    @apply tw:grid-cols-1 tw:gap-2;
+  }
+}

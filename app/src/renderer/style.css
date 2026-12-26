@@ -474,50 +474,6 @@ h3 {
   padding: 14px 0;
   border-bottom: 1px solid var(--border);
 }
-.start {
-  max-width: 760px;
-  margin: 60px auto;
-  padding: 0 30px;
-}
-.start-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 30px;
-}
-.start-heading > svg {
-  width: 28px;
-  height: 28px;
-}
-.start-heading h1 {
-  margin: 0;
-  flex: 1;
-}
-.start-actions {
-  margin-bottom: 50px;
-}
-.start h2 {
-  margin-bottom: 16px;
-}
-.recent {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 18px 4px;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-}
-.recent span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.recent small {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 6px;
-}
 .notice {
   display: flex;
   align-items: center;
@@ -606,15 +562,6 @@ body:has(.notice) .settings-workspace {
   }
   .settings-content h1 {
     font-size: 21px;
-  }
-  .start {
-    margin: 35px auto;
-  }
-  .start-actions {
-    align-items: stretch;
-  }
-  .start-actions button {
-    justify-content: center;
   }
 }
 .resizing :is(.sidebar-slot, .right-slot, .frame) {
