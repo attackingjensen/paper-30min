@@ -1,15 +1,15 @@
 ---
 id: TASK-14
 title: UI 4 · 改善正文排版、阅读导航、翻译与选区交互
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:28Z'
-updated_date: '2026-12-26T12:17:01Z'
+updated_date: '2026-12-26T12:34:35Z'
 field_updated_at:
-  status: '2026-12-26T12:01:33.940Z'
+  status: '2026-12-26T12:34:35.306Z'
   assignee: '2026-12-26T12:01:33.940Z'
-  content: '2026-12-26T12:17:01.693Z'
+  content: '2026-12-26T12:34:35.306Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -35,6 +35,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-26T12:17:01Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-26T12:34:35Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -63,3 +66,9 @@ workflow_history:
 
 feat/reader-14-2 已完成阅读改动。Windows 真实 Electron：样式、选区、来源 21 项通过。集成后长文复制、批注、成果双向回链、窄窗、提问只追加一次、目录跳转、语言恢复和失败重试均通过。初测渐进翻译提示收起后文末二次滚动，修复后 reader-position-electron 与 translation-electron 的段中切语言、语言切换渐进阅读各连过两轮。使用本机受控翻译服务。后续与 TASK-2 同 PR 回归。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+已交付 https://github.com/attackingjensen/paper-30min/pull/216 ，feat/reader-14-2 → main，aa8cd45。目录、进度、来源、控件与正文排版统一。段中切语言、栏宽动画、重开按可见正文恢复，只读译文缓存。选区可写批注、一次追加给 Agent、复制链接及与笔记双向跳转。Windows 生产构建后 npm run test:electron -- reader- translation-electron 共 78 项通过，含宽表与公式、长文跨段和双向定位、停止后重开、窄窗选区和失败重试。早期窄窗过渡及启动失败均已复验通过。npm run test:fast 719 项通过。仅用隔离工程和受控服务，未验付费模型、安装包；完整 CI https://github.com/attackingjensen/paper-30min/actions/runs/51948371730 进行中。未合并、未发布。
+<!-- SECTION:FINAL_SUMMARY:END -->
