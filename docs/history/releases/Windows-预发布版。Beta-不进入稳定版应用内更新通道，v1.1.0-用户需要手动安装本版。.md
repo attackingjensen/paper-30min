@@ -1,12 +1,15 @@
 ---
 id: doc-23
-title: Windows 预发布版。Beta 不进入稳定版应用内更新通道，v1.1.0 用户需要手动安装本版。
+title: Paper30Min v1.2.0-beta.1
 created_date: '2026-12-26T04:38:28Z'
+updated_date: '2026-12-26T04:40:01Z'
 labels:
   - history
   - releases
 ---
 > 历史资料，仅适用于当时的版本和样本。[原文](https://github.com/attackingjensen/paper-30min/blob/527dc6b723078fb7dd02ffa836ff18767a48a972/docs/releases/v1.2.0-beta.1.md)
+
+这是 Windows 预发布版。Beta 不进入稳定版应用内更新通道，v1.1.0 用户需要手动安装本版。
 
 ## 从 v1.1.0 升级
 
