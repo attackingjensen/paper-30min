@@ -142,7 +142,6 @@ test("百炼思考配置保持 system 角色，关闭档显式关闭且始终显
   });
   await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   try {
-    await create(fixture, path.join(sandbox, "projects"), "思考协议工程");
     await page.evaluate(
       async (port) => {
         const settings = await window.desktop.agent<AgentSettings>({
@@ -165,6 +164,7 @@ test("百炼思考配置保持 system 角色，关闭档显式关闭且始终显
       },
       (proxy.address() as { port: number }).port,
     );
+    await create(fixture, path.join(sandbox, "projects"), "思考协议工程");
     await page.getByLabel("Agent 消息").fill("你好");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.locator(".message-text").last()).toHaveText("完成 1");
@@ -210,6 +210,10 @@ test("Exa 密钥设置支持加密保存、重开、独立恢复与清除", asyn
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "Agent 模型", exact: true }).click();
   await expect(page.getByLabel("Exa API key", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "编辑模型 新模型" }).click();
+  await page.getByLabel("模型名称").fill("search-test");
+  await page.getByRole("button", { name: "保存配置" }).click();
+  await expect(page.getByRole("status")).toHaveText("已保存");
   await page.getByRole("button", { name: "Agent 网络搜索", exact: true }).click();
   const keyInput = page.getByLabel("Exa API key", { exact: true });
   await expect(keyInput).toHaveAttribute("placeholder", "未配置，使用免费服务");
@@ -420,6 +424,105 @@ test("单服务密钥损坏可独立恢复，协议切换校正该服务模型�
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test("Agent 模型菜单只列出已填写 ID 的模型，旧配置选中空行时恢复首个可用模型", async () => {
+  await create(fixture, path.join(sandbox, "projects"));
+  const picker = page.getByRole("button", { name: "选择模型", exact: true });
+  const menu = page.getByRole("dialog", { name: "选择模型" });
+  const initial = await page.evaluate(() => window.desktop.agent<AgentSettings>({ type: "settings" }));
+  expect(initial.selectedModelId).toBe("");
+  await picker.click();
+  await expect(page.getByLabel("搜索模型")).toBeFocused();
+  await expect(menu.getByRole("status")).toHaveText("没有匹配项");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "模型设置" }).click();
+  await page.getByRole("button", { name: "添加模型" }).click();
+  await page.getByLabel("模型名称").fill("first-model");
+  await page.getByRole("button", { name: "保存配置" }).click();
+  await expect(page.getByRole("status")).toHaveText("已保存");
+  await page.getByRole("button", { name: "返回工作台" }).click();
+  await expect(picker).toHaveText("first-model");
+  await picker.click();
+  await expect(menu.getByRole("button", { name: /first-model/ })).toBeVisible();
+  await expect(menu.getByRole("button", { name: /默认服务/ })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  const file = path.join(sandbox, "profile", "agent-settings.json");
+  const stored = JSON.parse(await fs.readFile(file, "utf8"));
+  stored.models[0].model = "  ";
+  stored.models[0].name = "仅有显示名";
+  stored.selectedModelId = stored.models[0].id;
+  await fs.writeFile(file, JSON.stringify(stored));
+  await page.getByRole("button", { name: "模型设置" }).click();
+  await page.getByRole("button", { name: "返回工作台" }).click();
+  await expect(picker).toHaveText("first-model");
+  await picker.click();
+  await expect(menu.getByRole("button", { name: /first-model/, pressed: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: /仅有显示名/ })).toHaveCount(0);
+  await expect(page.evaluate(() => window.desktop.agent({ type: "selectModel", modelId: "default" }))).rejects.toThrow(
+    "模型或思考等级不可用",
+  );
+});
+
+test("Agent 模型删除可取消或放弃，保存后重启保留选择和密钥", async () => {
+  await create(fixture, path.join(sandbox, "projects"));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const save = async () => {
+    await button("保存配置").click();
+    await expect(page.getByRole("status")).toHaveText("已保存");
+  };
+  await button("模型设置").click();
+  await button("添加服务").click();
+  await page.getByLabel("服务名称", { exact: true }).fill("备用服务");
+  await page.getByLabel("API 密钥", { exact: true }).fill("fixture-key");
+  await page.getByLabel("模型名称").fill("alpha");
+  await button("添加模型").click();
+  await page.getByLabel("模型名称").fill("beta");
+  await save();
+  const file = path.join(sandbox, "profile", "agent-settings.json");
+  const keys = JSON.parse(await fs.readFile(file, "utf8")).encryptedKeys;
+  expect(Object.keys(keys)).toHaveLength(1);
+  await button("返回工作台").click();
+  await button("选择模型").click();
+  await page.getByRole("button", { name: /beta.*备用服务/ }).click();
+  await expect(button("选择模型")).toHaveText("beta");
+  await button("模型设置").click();
+  await button("添加模型").click();
+  await save();
+  await button("返回工作台").click();
+  await expect(button("选择模型")).toHaveText("beta");
+  await button("模型设置").click();
+  await button("删除模型 新模型").click();
+  await button("选择服务 默认服务").click();
+  await button("删除服务").click();
+  await button("返回工作台").click();
+  await expect(button("放弃并离开")).toBeVisible();
+  await button("继续编辑").click();
+  await expect(button("选择服务 默认服务")).toHaveCount(0);
+  await expect(page.getByRole("note")).toContainText("未保存");
+  await save();
+  await button("返回工作台").click();
+  await expect(button("选择模型")).toHaveText("beta");
+  await button("模型设置").click();
+  await button("删除模型 beta").click();
+  await button("代理配置").click();
+  await button("放弃并离开").click();
+  await button("Agent 模型").click();
+  await button("删除模型 beta").click();
+  await save();
+  await button("返回工作台").click();
+  await expect(button("选择模型")).toHaveText("alpha");
+  await desktop.close();
+  await launch();
+  await button("设置").click();
+  await button("Agent 模型").click();
+  await expect(button("编辑模型 alpha")).toBeVisible();
+  await expect(button("编辑模型 新模型")).toHaveCount(0);
+  await expect(button("编辑模型 beta")).toHaveCount(0);
+  await expect(button("选择服务 默认服务")).toHaveCount(0);
+  await expect(page.getByLabel("API 密钥", { exact: true })).toHaveValue("");
+  expect(JSON.parse(await fs.readFile(file, "utf8")).encryptedKeys).toEqual(keys);
 });
 
 test("模型设置在服务和模型间保留草稿并在重开后显示保存结果", async () => {
