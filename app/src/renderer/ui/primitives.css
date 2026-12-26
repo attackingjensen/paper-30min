@@ -189,9 +189,16 @@
     @apply tw:sticky tw:bottom-0;
   }
 }
+.modal .arxiv-recovery {
+  @apply tw:flex tw:min-w-0 tw:flex-col tw:items-start tw:gap-2 tw:rounded-control tw:bg-surface-subtle tw:p-3;
+}
+.modal .arxiv-recovery .source-path {
+  @apply tw:max-w-full tw:whitespace-normal;
+}
 .modal .arxiv-diagnostic {
   @apply tw:flex tw:flex-col tw:gap-1;
 }
+.modal .arxiv-diagnostic code,
 .modal .arxiv-diagnostic small {
   @apply tw:text-text-secondary;
 }

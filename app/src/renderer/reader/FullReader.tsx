@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { ArrowLeft, FileSearch, MessageSquareText, PencilLine, RefreshCw } from "lucide-react";
+import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine, RefreshCw } from "lucide-react";
 import { DocumentActions } from "../DocumentTabs";
 import type { ResultCard } from "../../shared/results";
 import type { MarkdownDraft } from "../useMarkdownDocuments";
@@ -26,10 +26,11 @@ import { ReaderNavigation } from "./ReaderNavigation";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { ProjectChange, ProjectRevisionContext } from "../../shared/contracts";
-import { readDiagnosticArray, type ImportDiagnostic } from "../../shared/arxiv";
+import type { ImportDiagnostic } from "../../shared/arxiv";
+import { diagnosticMessage } from "../arxivDiagnostic";
 import "./reader.css";
 import type { DocumentTree } from "../../shared/document/tree";
-import { createRangeAnchor } from "../../shared/document/anchor";
+import { createRangeAnchor, type DocumentAnchor } from "../../shared/document/anchor";
 import type { ReaderSelection } from "../../shared/reader/reader-selection";
 import type { AnnotationSidecar, TextAnnotation } from "../../shared/annotations/records";
 import type { AnnotationMutation } from "../../shared/annotations/commands";
@@ -43,7 +44,7 @@ import {
 import { resolveReadingPosition, type ReadingPosition, type ReadingPositionAnchor } from "../../shared/reader/position";
 import { collectReaderDiagnostics, type ReaderDiagnostic } from "../../shared/reader/diagnostics";
 import { summarizeVerification, type VerificationRecord } from "../../shared/verification";
-import { SourcePanel, sourcePanelFacts } from "./SourcePanel";
+import { SourcePanel, sourcePanelFacts, type SourcePanelFacts } from "./SourcePanel";
 import { CorrectionPage } from "./CorrectionPage";
 import { ConflictHost } from "./ConflictHost";
 import { ReadingLanguage, TranslationControls } from "./TranslationControls";
@@ -105,11 +106,9 @@ function sanitizeRawHtml(html: string): string {
   return template.innerHTML;
 }
 
-interface ReaderSourceFacts {
-  title: string | null;
-  authors: string[];
-  canonicalId: string | null;
-}
+type SourceUpdate =
+  | { phase: "running"; message: string; operationId: string }
+  | { phase: "done" | "error" | "stopping"; message: string };
 
 interface PreparedBlocks {
   formulas: Map<string, string>;
@@ -123,11 +122,9 @@ interface ReaderState {
   projection: ReaderProjection;
   blocks: PreparedBlocks;
   index: SelectionIndex;
-  facts: ReaderSourceFacts;
+  facts: SourcePanelFacts;
   context: ProjectRevisionContext;
-  /** 来源诊断面板输入（SPEC-reader §7）：事实、警告与核验记录。 */
   snapshot: Record<string, unknown>;
-  snapshotWarnings: ImportDiagnostic[];
 }
 
 /** 位置通知：changed/removed 的显式提示与 removed 摘录（不参与相似匹配）。 */
@@ -167,12 +164,44 @@ function parentSectionOf(tree: DocumentTree, anchor: ReadingPositionAnchor): str
   }
 }
 
-function sourceFacts(snapshot: Record<string, unknown>): ReaderSourceFacts {
-  return {
-    title: typeof snapshot.title === "string" && snapshot.title ? snapshot.title : null,
-    authors: Array.isArray(snapshot.authors) ? snapshot.authors.filter((a): a is string => typeof a === "string") : [],
-    canonicalId: typeof snapshot.canonicalId === "string" ? snapshot.canonicalId : null,
-  };
+function originalPages(tree: DocumentTree, anchors: DocumentAnchor[], pageCount: number) {
+  const pages = new Set<number>();
+  for (const anchor of anchors) {
+    const nodes = anchor.kind === "range" ? anchor.ranges : [anchor];
+    for (const node of nodes) {
+      const source =
+        "unitId" in node
+          ? tree.units[node.unitId]
+          : node.kind === "section"
+            ? tree.sections[node.sectionId]
+            : tree.blocks.find((block) => block.id === node.blockId);
+      if (!source?.sourceAliases?.length) return [];
+      for (const alias of source.sourceAliases) {
+        const match = /^page-([1-9]\d*)\/b\d+$/.exec(alias);
+        if (!match || Number(match[1]) > pageCount) return [];
+        pages.add(Number(match[1]));
+      }
+    }
+  }
+  return [...pages].sort((a, b) => a - b);
+}
+
+function updateFailure(diagnostic: ImportDiagnostic) {
+  switch (diagnostic.code) {
+    case "arxiv-update-current-missing":
+    case "arxiv-update-base-mismatch":
+    case "arxiv-update-version-not-newer":
+      return "当前正文版本已变化，请重新打开工程后再检查。";
+    case "arxiv-update-source-invalid":
+    case "arxiv-update-snapshot-missing":
+      return "无法读取当前正文对应的 arXiv 来源，请检查工程文件。";
+    case "arxiv-update-identity-mismatch":
+      return "新版本与当前论文的 arXiv 编号不同。";
+    case "arxiv-update-merge-failed":
+      return "无法合并新版本与本地修正，请检查工程文件。";
+    default:
+      return diagnosticMessage(diagnostic, "更新");
+  }
 }
 
 function prepareBlocks(projection: ReaderProjection): PreparedBlocks {
@@ -505,6 +534,7 @@ export function FullReader({
   epoch = 0,
   markdownDrafts,
   onOpenResult,
+  originalPdf,
   onAsk,
   savedPosition = null,
   onPosition,
@@ -516,6 +546,7 @@ export function FullReader({
   epoch?: number;
   markdownDrafts: ReadonlyMap<string, MarkdownDraft>;
   onOpenResult: OpenResult;
+  originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
   onAsk?: (action: { text: string }) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
@@ -530,8 +561,7 @@ export function FullReader({
   const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
-  const [verification, setVerification] = useState<VerificationRecord[]>([]);
-  const [verificationError, setVerificationError] = useState<string | null>(null);
+  const [verification, setVerification] = useState<VerificationRecord[] | { error: string } | null>(null);
   const [annotations, setAnnotations] = useState<TextAnnotation[]>([]);
   const [annotationPanel, setAnnotationPanel] = useState(false);
   const [annotationDraft, setAnnotationDraft] = useState<{
@@ -544,6 +574,7 @@ export function FullReader({
   const [annotationBusy, setAnnotationBusy] = useState(false);
   const [notice, setNotice] = useState<PositionNotice | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [pagePrompt, setPagePrompt] = useState<string | number[] | null>(null);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
   const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedUnit);
   const units = useMemo(() => (state ? readerProjectionUnits(state.projection) : []), [state]);
@@ -551,8 +582,9 @@ export function FullReader({
   const [candidate, setCandidate] = useState<(DocumentMergeResult & { root: string; sourceSnapshotId: string }) | null>(
     null,
   );
-  const [updateStatus, setUpdateStatus] = useState("");
-  const [updateBusy, setUpdateBusy] = useState(false);
+  const [update, setUpdate] = useState<SourceUpdate | null>(null);
+  const updateBusy = update?.phase === "running" || update?.phase === "stopping";
+  const updateOperation = useRef<string | null>(null);
   const [localEpoch, setLocalEpoch] = useState(0);
   const [translations] = useState(() => {
     const session = new TranslationSession();
@@ -584,7 +616,7 @@ export function FullReader({
   const savedRef = useRef(savedPosition);
   const viewport = useRef<{
     align: () => void;
-    save: () => void;
+    save: () => ReadingPositionAnchor | undefined;
   } | null>(null);
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
@@ -624,6 +656,21 @@ export function FullReader({
     [translate, translations],
   );
 
+  function readVerification() {
+    if (!state || stateRef.current !== state || state.root !== root) return;
+    const request = ++verificationRequest.current;
+    const current = () => stateRef.current === state && verificationRequest.current === request;
+    void desktop.query({ type: "corePdfReadVerification", root, revisionId: state.revisionId }).then(
+      (records) => {
+        if (current()) setVerification(records);
+      },
+      (error: Error) => {
+        if (current())
+          setVerification({ error: error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") });
+      },
+    );
+  }
+
   const refreshSidecars = useEffectEvent((changes?: ProjectChange[]) => {
     if (!state) return;
     const { revisionId } = state;
@@ -640,19 +687,7 @@ export function FullReader({
       );
     }
     if (!changes || changes.some((change) => change.kind === "verification" && change.revisionId === revisionId)) {
-      const request = ++verificationRequest.current;
-      const current = () => stateRef.current === state && verificationRequest.current === request;
-      void desktop.query({ type: "corePdfReadVerification", root, revisionId }).then(
-        (records) => {
-          if (!current()) return;
-          setVerification(records);
-          setVerificationError(null);
-        },
-        (error: Error) => {
-          if (current())
-            setVerificationError(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-        },
-      );
+      readVerification();
     }
     if (
       language === null ||
@@ -708,8 +743,9 @@ export function FullReader({
       setConfirmRetranslateFull(false);
       setToolbar(null);
       setAnnotations([]);
-      setVerification([]);
-      setVerificationError(null);
+      setVerification(null);
+      setUpdate(null);
+      setPagePrompt(null);
       if (!revision) {
         setStatus("empty");
         return;
@@ -734,6 +770,18 @@ export function FullReader({
         }),
       ]);
       if (disposed) return;
+      let pdf = snapshot.kind === "pdf" ? snapshot : null;
+      if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
+        const parent = await desktop
+          .query({
+            type: "coreReadSource",
+            root,
+            sourceSnapshotId: snapshot.parentSourceSnapshotId,
+          })
+          .catch(() => null);
+        if (disposed) return;
+        if (parent?.kind === "pdf") pdf = parent;
+      }
       // 结构校验由主进程读取路径承担；渲染层对受损 current 仍按投影防御
       // （危险链接降级、raw 白名单消毒），不以拒绝渲染代替安全降级。
       const projection = buildReaderProjection(tree);
@@ -744,10 +792,9 @@ export function FullReader({
         projection,
         blocks: prepareBlocks(projection),
         index: buildSelectionIndex(projection),
-        facts: sourceFacts(snapshot),
+        facts: sourcePanelFacts(snapshot, context.revision, pdf),
         context,
         snapshot,
-        snapshotWarnings: readDiagnosticArray(snapshot.warnings),
       };
       translations.document(next);
       setState(next);
@@ -949,6 +996,7 @@ export function FullReader({
       if (!position) return;
       savedRef.current = position;
       onPositionRef.current?.(position);
+      return position.anchor;
     };
     const align = () => {
       if (location && container.scrollTop > 0) {
@@ -1036,7 +1084,10 @@ export function FullReader({
   }
 
   const verificationSummary = useMemo(
-    () => (state ? summarizeVerification(state.tree, verification) : null),
+    () =>
+      state && Array.isArray(verification)
+        ? { counts: summarizeVerification(state.tree, verification).counts, records: verification }
+        : null,
     [state, verification],
   );
   const jumpTo = useCallback((selector: string) => {
@@ -1083,13 +1134,43 @@ export function FullReader({
 
   const navigateUnit = useCallback((unitId: string) => jumpTo(`[data-unit-id="${unitId}"]`), [jumpTo]);
 
-  // 来源更新入口（SPEC-reader §9.1）：显式检查新版本并构建候选；
-  // 候选进入冲突宿主，确认发布前 current 不变。
+  useEffect(
+    () => () => {
+      const operationId = updateOperation.current;
+      if (operationId) {
+        updateOperation.current = null;
+        void desktop.invoke({ type: "coreArxivCancel", operationId }).catch(console.error);
+      }
+    },
+    [state],
+  );
+
+  async function stopSourceUpdate(operationId: string) {
+    if (updateOperation.current !== operationId) return;
+    updateOperation.current = null;
+    setUpdate({ phase: "stopping", message: "正在停止来源更新…" });
+    try {
+      const { cancelled } = await desktop.invoke<{ cancelled: boolean }>({ type: "coreArxivCancel", operationId });
+      if (stateRef.current === state)
+        setUpdate({
+          phase: "done",
+          message: cancelled ? "已停止来源更新，保留当前正文。" : "本轮请求已结束，未替换当前正文。",
+        });
+    } catch (error) {
+      if (stateRef.current === state)
+        setUpdate({ phase: "error", message: `无法确认更新已停止。当前正文未替换。${(error as Error).message}` });
+    }
+  }
+
   async function checkSourceUpdate() {
-    if (!state) return;
-    setUpdateBusy(true);
-    setUpdateStatus("正在检查新版本…");
-    const operationId = crypto.randomUUID();
+    if (!state || updateBusy || !state.facts.canonicalId || state.root !== root) return;
+    let operationId = crypto.randomUUID();
+    const current = () => stateRef.current === state && updateOperation.current === operationId;
+    updateOperation.current = operationId;
+    setUpdate({ phase: "running", message: `正在检查 arXiv ${state.facts.canonicalId} 的新版本…`, operationId });
+    let stage = "检查来源更新";
+    const fail = (reason: string) =>
+      setUpdate({ phase: "error", message: `${stage}失败。${reason}仍可阅读当前正文。` });
     // 更新检查沿用来源谱系的受控端点：快照记录的 absUrl origin 即获取来源；
     // 生产为 https://arxiv.org，测试回环端点仅在主进程测试门控下生效。
     let baseUrl: string | undefined;
@@ -1108,41 +1189,46 @@ export function FullReader({
         operationId,
         ...(baseUrl === undefined ? {} : { baseUrl }),
       });
+      if (!current()) return;
       if (!check.ok) {
-        setUpdateStatus(`无法检查更新：${check.diagnostic.messageKey}`);
+        fail(updateFailure(check.diagnostic));
         return;
       }
       if (check.status === "up-to-date") {
-        setUpdateStatus("已是最新版本。");
+        setUpdate({ phase: "done", message: `arXiv ${check.current.canonicalId} 已是最新版本。` });
         return;
       }
       if (check.status === "withdrawn") {
-        setUpdateStatus("最新版本已撤稿，不自动采用；如需更新请显式选择历史版本。");
+        setUpdate({ phase: "done", message: `arXiv ${check.latest.canonicalId} 已撤稿，保留当前正文。` });
         return;
       }
-      setUpdateStatus(`发现新版本 ${check.latest.canonicalId}，正在构建候选…`);
+      stage = `获取 arXiv ${check.latest.canonicalId} 并准备合并`;
+      operationId = crypto.randomUUID();
+      updateOperation.current = operationId;
+      setUpdate({ phase: "running", message: `正在${stage}，确认发布前保留当前正文。`, operationId });
       const built = await desktop.invoke<ArxivUpdateCandidateCommandResult>({
         type: "coreArxivUpdateCandidate",
         root,
         reference: check.latest,
         baseRevision: state.revisionId,
-        operationId: crypto.randomUUID(),
+        operationId,
         ...(baseUrl === undefined ? {} : { baseUrl }),
       });
+      if (!current()) return;
       if (!built.ok) {
-        setUpdateStatus(`候选构建失败：${built.diagnostic.messageKey}`);
+        fail(updateFailure(built.diagnostic));
         return;
       }
       if (built.outcome === "reused") {
-        setUpdateStatus("同版重取字节一致，未产生新候选。");
+        setUpdate({ phase: "done", message: "来源内容未变化，保留当前正文。" });
         return;
       }
-      setUpdateStatus("");
+      setUpdate(null);
       setCandidate(built.candidate);
     } catch (e) {
-      setUpdateStatus((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+      if (current()) fail((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
     } finally {
-      setUpdateBusy(false);
+      if (current()) updateOperation.current = null;
     }
   }
 
@@ -1150,7 +1236,7 @@ export function FullReader({
   if (status === "empty")
     return (
       <EmptyState className="full-reader-empty" role="status">
-        尚未发布正文：工程已创建，但 current 为空。完成导入后这里会显示全文。
+        尚未发布正文。完成导入后这里会显示全文。
       </EmptyState>
     );
   if (status === "error" || !state)
@@ -1160,11 +1246,27 @@ export function FullReader({
       </InlineMessage>
     );
 
-  const { facts, blocks } = state;
+  const { facts, blocks, tree, snapshot } = state;
   const translationBusy = translationState.waiting || translationState.running;
+  const matchedPdf =
+    originalPdf &&
+    snapshot.kind === "pdf-parse" &&
+    snapshot.parentSourceSnapshotId === originalPdf.sourceSnapshotId &&
+    !facts.pdfMissing
+      ? originalPdf
+      : null;
+  function locateOriginal(selection?: ReaderSelection) {
+    const anchor = viewport.current?.save();
+    if (!originalPdf) return setPagePrompt("此工程没有可对照的原始 PDF。");
+    if (!matchedPdf) return setPagePrompt("无法确认原始 PDF 与当前正文来自同一份文件。");
+    const anchors = selection?.originalAnchors ?? (anchor ? [anchor] : []);
+    const pages = originalPages(tree, anchors, facts.pageCount ?? 0);
+    if (!pages.length) return setPagePrompt("当前内容没有可靠的原页页码。可从阅读导航打开原始 PDF 手动查看。");
+    if (pages.length === 1) matchedPdf.open(pages[0]);
+    else setPagePrompt(pages);
+  }
   function openCorrection() {
-    viewport.current?.save();
-    const anchor = savedRef.current?.anchor;
+    const anchor = viewport.current?.save();
     const article = articleRef.current;
     if (!article) return;
     const target = anchor && article.querySelector(positionAnchorSelector(anchor));
@@ -1220,6 +1322,9 @@ export function FullReader({
       <DocumentActions onClose={onClose}>
         <Menu.Item className="choice-row" disabled={!units.length && !drafts.size} onClick={openCorrection}>
           <PencilLine /> 修正原文
+        </Menu.Item>
+        <Menu.Item className="choice-row" onClick={() => locateOriginal()}>
+          <FileText /> 定位原页
         </Menu.Item>
         <Menu.Item className="choice-row" onClick={() => setPanelOpen(true)}>
           <FileSearch /> 来源与诊断
@@ -1345,25 +1450,36 @@ export function FullReader({
         }}
         onCancelFullRetranslate={() => setConfirmRetranslateFull(false)}
       />
+      {pagePrompt && (
+        <Dialog
+          open
+          title={typeof pagePrompt === "string" ? "无法定位原页" : "选择原页"}
+          description={typeof pagePrompt === "string" ? pagePrompt : "当前内容对应多个页面，仅页级定位。"}
+          onClose={() => setPagePrompt(null)}
+          footer={<Button onClick={() => setPagePrompt(null)}>继续阅读</Button>}
+        >
+          {Array.isArray(pagePrompt) && matchedPdf && (
+            <div className="tw:flex tw:flex-wrap tw:gap-2 tw:px-5 tw:pt-3">
+              {pagePrompt.map((page) => (
+                <Button key={page} onClick={() => matchedPdf.open(page)}>
+                  第 {page} 页
+                </Button>
+              ))}
+            </div>
+          )}
+        </Dialog>
+      )}
       {panelOpen && (
         <Dialog open title="来源与诊断" className="reader-source-dialog" onClose={() => setPanelOpen(false)}>
           <SourcePanel
-            facts={sourcePanelFacts(state.snapshot, state.context.revision)}
-            snapshotWarnings={state.snapshotWarnings}
-            revisionWarnings={(() => {
-              const meta = state.context.revision.arxiv ?? state.context.revision.pdfParse;
-              return meta !== null && typeof meta === "object"
-                ? readDiagnosticArray((meta as Record<string, unknown>).warnings)
-                : [];
-            })()}
+            facts={facts}
             diagnostics={blocks.diagnostics}
-            verification={
-              verificationSummary && {
-                counts: verificationSummary.counts,
-                records: verification,
-              }
-            }
-            verificationError={verificationError}
+            verification={verificationSummary}
+            verificationError={verification && "error" in verification ? verification.error : null}
+            onRetryVerification={() => {
+              setVerification(null);
+              readVerification();
+            }}
             onLocate={(blockId) => {
               setPanelOpen(false);
               requestAnimationFrame(() => jumpTo(`[data-block-id="${blockId}"]`));
@@ -1402,7 +1518,16 @@ export function FullReader({
         onRetranslate={language ? retranslateUnit : undefined}
       />
       <footer className="reader-feedback">
-        {updateStatus && <InlineMessage className="reader-update-status">{updateStatus}</InlineMessage>}
+        {update && (
+          <InlineMessage className="reader-update-status" variant={update.phase === "error" ? "error" : "info"}>
+            <span>{update.message}</span>
+            {update.phase === "running" && (
+              <Button onClick={() => void stopSourceUpdate(update.operationId)}>停止更新</Button>
+            )}
+            {update.phase === "error" && <Button onClick={() => void checkSourceUpdate()}>重试更新</Button>}
+            {!updateBusy && <Button onClick={() => setUpdate(null)}>知道了</Button>}
+          </InlineMessage>
+        )}
         {language && (translationState.status || translationBusy) && (
           <InlineMessage className="reader-translation-status">
             {translationState.status}
@@ -1448,6 +1573,7 @@ export function FullReader({
                 批注
               </Button>
               <Button onClick={() => void copyLink(toolbar.selection!)}>复制链接</Button>
+              {originalPdf && <Button onClick={() => locateOriginal(toolbar.selection!)}>定位原页</Button>}
               {copyError && (
                 <InlineMessage variant="error" role="alert">
                   {copyError}

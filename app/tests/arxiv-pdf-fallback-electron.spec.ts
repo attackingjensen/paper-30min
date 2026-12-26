@@ -40,6 +40,7 @@ let endpoint = "";
 let requests: string[];
 let routes: Map<string, { bytes: Buffer; mime: string }>;
 let posts: number;
+let missingReceipt: boolean;
 let queryStarted: number;
 let holdQuery: boolean;
 let releaseQuery: (() => void) | undefined;
@@ -100,6 +101,7 @@ async function drain(request: IncomingMessage) {
 async function startServers() {
   requests = [];
   posts = 0;
+  missingReceipt = false;
   queryStarted = 0;
   holdQuery = false;
   releaseQuery = undefined;
@@ -133,7 +135,7 @@ async function startServers() {
       if (request.method === "POST") {
         await drain(request);
         posts += 1;
-        response.end(JSON.stringify({ code: 0, data: { jobId: "job-fallback-0" } }));
+        response.end(JSON.stringify({ code: 0, data: missingReceipt ? {} : { jobId: "job-fallback-0" } }));
         return;
       }
       if (request.url === "/jobs/job-fallback-0") {
@@ -579,6 +581,27 @@ test("arxiv-pdf-fallback renderer 停止云端等待后恢复原任务且不重�
   expect(requests.filter((url) => url === PDF_PATH)).toHaveLength(1);
   const manifest = JSON.parse(await fs.readFile(path.join(root, "paper30min.json"), "utf8"));
   expect(manifest.paper.currentRevision).toEqual(expect.any(String));
+});
+
+test("arxiv-pdf-fallback 回执缺失时重开关联原任务号，不重复下载或上传", async () => {
+  missingReceipt = true;
+  const creation = await openFailedArxivCreation("关联原任务");
+  await creation.getByRole("button", { name: "改用此版本 PDF 解析" }).click();
+  await page.getByRole("button", { name: "下载 PDF 并继续" }).click();
+  await page.getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(creation).toContainText("提交结果不明");
+  expect(posts).toBe(1);
+  await closeDesktopForCleanup();
+  await launch();
+  await page.setViewportSize({ width: 560, height: 680 });
+  await page.getByRole("button", { name: /^关联原任务/ }).click();
+  const resume = page.getByRole("button", { name: "恢复 PDF 任务" });
+  await expect(resume).toBeDisabled();
+  await page.getByLabel("原任务号").fill("job-fallback-0");
+  await resume.click();
+  await expect(page.locator(".full-reader")).toContainText("Fallback first page");
+  expect(posts).toBe(1);
+  expect(requests.filter((url) => url === PDF_PATH)).toHaveLength(1);
 });
 
 test("arxiv-pdf-fallback renderer 启动早期停止不创建云端任务", async () => {

@@ -691,6 +691,11 @@ test("模型设置在服务和模型间保留草稿并在重开后显示保存�
   await page.getByRole("button", { name: "选择服务 服务 A" }).click();
   await expect(page.getByLabel("模型端点")).toHaveValue("https://a-updated.example/v1");
   await expect(page.getByLabel("API 密钥", { exact: true })).toHaveValue("secret-a");
+  await page.getByLabel("API 密钥", { exact: true }).clear();
+  await page.getByRole("button", { name: "选择服务 服务 B" }).click();
+  await page.getByRole("button", { name: "选择服务 服务 A" }).click();
+  await expect(page.getByLabel("API 密钥", { exact: true })).toHaveValue("");
+  await page.getByLabel("API 密钥", { exact: true }).fill("secret-a");
   await page.getByRole("button", { name: "编辑模型 模型 A 已编辑" }).click();
   await expect(page.getByLabel("模型显示名称")).toHaveValue("模型 A 已编辑");
   await expect(page.getByLabel("上下文预算", { exact: true })).toHaveValue("");
@@ -764,7 +769,7 @@ test("Agent 回复排版、链接与历史阅读不被流式更新打断", async
     await expect(limit).toHaveValue("");
     await page.getByRole("button", { name: "保存配置" }).click();
     await expect(limit).toHaveValue("");
-    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(page.getByRole("status")).toContainText("预算无效，请检查输出上限");
     await limit.pressSequentially("2048");
     await expect(limit).toHaveValue("2048");
     await page.getByLabel("API 密钥", { exact: true }).fill("ui-test-key");
@@ -2231,9 +2236,28 @@ test("选择取消、复制源消失和复制中取消均不登记工程或遗�
   await expect(page.getByText("尚无最近工程", { exact: true })).toBeVisible();
 });
 
+test("打开旧书库说明如何复用 PDF，不将不完整的目录误报为旧书库", async () => {
+  const root = path.join(sandbox, "旧书库");
+  await fs.mkdir(path.join(root, "attachments"), { recursive: true });
+  await choose(root);
+  const open = page.getByRole("button", { name: "打开工程文件夹", exact: true });
+  await open.click();
+  await expect(page.getByRole("alert")).toContainText("工程清单");
+  await expect(page.getByRole("alert")).not.toContainText("旧书库");
+  await fs.mkdir(path.join(root, "database"));
+  await fs.writeFile(path.join(root, "database/library.sqlite"), "fixture");
+  await open.click();
+  await expect(page.getByRole("alert")).toContainText("旧书库");
+  await expect(page.getByRole("alert")).toContainText("从 PDF 新建工程");
+  await expect(page.getByText("尚无最近工程", { exact: true })).toBeVisible();
+  expect(await fs.readdir(root)).toEqual(["attachments", "database"]);
+  expect(await fs.readFile(path.join(root, "database/library.sqlite"), "utf8")).toBe("fixture");
+});
+
 test("普通文件与工程论文改名移动保留内容并更新清单", async () => {
   const parent = path.join(sandbox, "projects");
   await openLegacyProject(fixture, parent);
+  await expect(page.getByText(/旧格式工程/)).toBeVisible();
   const root = path.join(parent, "研究工程");
   const manifest = await readManifest(root);
   const original = await fs.readFile(fixture);
@@ -2566,6 +2590,14 @@ test("Markdown 三种视图、真实文件保真、图片公式与多标签草�
   await page.getByRole("button", { name: "分屏", exact: true }).click();
   await expect(editor).toBeVisible();
   await expect(page.locator(".markdown-preview")).toContainText("用户补充");
+  await expect(editor).toBeFocused();
+  await page.setViewportSize({ width: 560, height: 730 });
+  const previewPane = page.locator(".markdown-preview");
+  await expect.poll(async () => (await previewPane.boundingBox())!.y).toBeGreaterThan((await editor.boundingBox())!.y);
+  await expect(previewPane).toBeInViewport();
+  await expect(page.getByRole("button", { name: "分屏", exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "test-results/markdown-split-narrow.png", animations: "disabled" });
+  await page.setViewportSize({ width: 1440, height: 960 });
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "返回工作台", exact: true }).click();
   await expect(editor).toContainText("用户补充");
@@ -2615,6 +2647,10 @@ test("Markdown 外部变更自动同步，冲突与文件消失保留用户输�
   await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
   await fs.writeFile(note, "# 第三次外部更新\n");
   await expect(page.getByRole("textbox", { name: "当前磁盘内容", exact: true })).toHaveValue("# 第三次外部更新\n");
+  await page.getByRole("button", { name: "返回编辑器" }).click();
+  await expect(editor).toBeFocused();
+  await expect(editor).toContainText("用户未保存内容");
+  expect(await fs.readFile(note, "utf8")).toBe("# 第三次外部更新\n");
   await fs.rename(note, path.join(root, "notes/外部改名.md"));
   await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await expect(page.getByRole("button", { name: "外部改名.md", exact: true })).toBeVisible();
@@ -2890,6 +2926,36 @@ test("UI 未保存提示词重新载入与离开经 renderer 确认", async () =
   await expect(page.getByLabel("百度任务地址", { exact: true })).toBeVisible();
 });
 
+test("UI 窄窗离开模型、搜索和解析设置前可继续编辑或放弃草稿", async () => {
+  await page.setViewportSize({ width: 560, height: 720 });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("设置").click();
+  const confirm = page.getByRole("dialog", { name: "未保存的设置" });
+  for (const [section, label] of [
+    ["Agent 模型", "API 密钥"],
+    ["Agent 网络搜索", "Exa API key"],
+    ["解析模型", "百度 Token"],
+  ]) {
+    await button(section).click();
+    const field = page.getByLabel(label, { exact: true });
+    await expect(field).toHaveAttribute("type", "password");
+    await expect(field).toHaveValue("");
+    await field.fill("unsaved-draft");
+    await button("返回工程").click();
+    await expect(confirm).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveValue("unsaved-draft");
+    await expect(button("返回工程")).toBeFocused();
+    await button("工程文件夹").click();
+    await confirm.getByRole("button", { name: "放弃并离开" }).click();
+    await button(section).click();
+    await expect(field).toHaveValue("");
+    await expect.poll(() => page.getByRole("main").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await button("返回工程").click();
+  await expect(button("设置")).toBeVisible();
+});
+
 test("UI Select 键盘选择与统一浮层语义色", async () => {
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "代理配置", exact: true }).click();
@@ -2905,8 +2971,19 @@ test("UI Select 键盘选择与统一浮层语义色", async () => {
   await page.keyboard.press("Enter");
   await expect(proxy).toHaveValue("custom");
   await expect(page.getByLabel("代理地址", { exact: true })).toBeVisible();
+  const address = page.getByLabel("代理地址", { exact: true });
+  await address.fill("invalid");
+  await page.getByRole("button", { name: "保存配置" }).click();
+  await expect(address).toHaveAttribute("aria-invalid", "true");
+  await expect(address).toHaveAccessibleDescription(/HTTP 或 HTTPS/);
 
   await page.getByRole("button", { name: "Agent 模型", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "未保存的设置" });
+  await confirm.getByRole("button", { name: "继续编辑" }).click();
+  await expect(proxy).toHaveValue("custom");
+  await expect(address).toHaveValue("invalid");
+  await page.getByRole("button", { name: "Agent 模型", exact: true }).click();
+  await confirm.getByRole("button", { name: "放弃并离开" }).click();
   await expect(page.getByRole("button", { name: "编辑服务名称", exact: true })).toHaveCSS("width", "32px");
   const api = page.getByLabel("接口协议", { exact: true });
   await expect(api).toHaveValue("openai-completions");

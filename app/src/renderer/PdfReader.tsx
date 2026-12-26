@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 import { PDFViewer, type PDFViewerConfig, type PluginRegistry } from "@embedpdf/react-pdf-viewer";
 import { DocumentManagerPlugin } from "@embedpdf/plugin-document-manager";
-import { ScrollPlugin, ScrollStrategy, type ScrollState } from "@embedpdf/plugin-scroll";
+import { ScrollPlugin, ScrollStrategy, type ScrollScope, type ScrollState } from "@embedpdf/plugin-scroll";
 import type { Action } from "@embedpdf/core";
 import { SpreadPlugin, SpreadMode } from "@embedpdf/plugin-spread";
-import { RotatePlugin } from "@embedpdf/plugin-rotate";
+import { RotatePlugin, type RotateScope } from "@embedpdf/plugin-rotate";
 import { ViewportPlugin } from "@embedpdf/plugin-viewport";
-import { ZoomPlugin } from "@embedpdf/plugin-zoom";
+import { ZoomPlugin, type ZoomScope } from "@embedpdf/plugin-zoom";
 import wasmUrl from "@embedpdf/pdfium/pdfium.wasm?url";
 import type { PdfSource, PdfPosition } from "../shared/contracts";
+import { Button, IconButton } from "./ui/Button";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
 
 const pdfViewerTheme = {
@@ -64,12 +66,22 @@ const pdfViewerTheme = {
 type PdfView =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; source: PdfSource; notice: string };
+  | { kind: "ready"; source: PdfSource; notice?: { variant: "info" | "error"; message: string } };
+
+interface PdfTools {
+  scroll: ScrollScope;
+  zoom: ZoomScope;
+  rotate: RotateScope;
+  totalPages: number;
+  target?: number | null;
+}
 
 export function PdfReader({
   root,
   path,
   managedOriginal,
+  initialPage,
+  onReturn,
   position,
   onPosition,
   revision,
@@ -77,12 +89,15 @@ export function PdfReader({
   root: string;
   path: string;
   managedOriginal: boolean;
+  initialPage?: number;
+  onReturn?: () => void;
   position?: PdfPosition;
   revision: unknown;
   onPosition: (position: PdfPosition) => void;
 }) {
   const [view, setView] = useState<PdfView>({ kind: "loading" });
-  const initialPosition = useRef(position);
+  const [retry, setRetry] = useState(0);
+  const location = useRef({ position, initialPage });
   useEffect(() => {
     let disposed = false;
     void window.desktop
@@ -91,11 +106,12 @@ export function PdfReader({
         if (disposed) return;
         setView((previous) => {
           if (previous.kind === "ready" && previous.source.sha256 === source.sha256)
-            return previous.notice ? { ...previous, notice: "" } : previous;
+            return previous.notice ? { kind: "ready", source: previous.source } : previous;
           return {
             kind: "ready",
             source,
-            notice: previous.kind === "ready" ? "PDF 已在外部修改，已重新载入。" : "",
+            notice:
+              previous.kind === "ready" ? { variant: "info", message: "PDF 已在外部修改，已重新载入。" } : undefined,
           };
         });
       })
@@ -107,31 +123,61 @@ export function PdfReader({
         );
         setView((previous) =>
           !managedOriginal && previous.kind === "ready"
-            ? { ...previous, notice: `无法读取磁盘 PDF，当前内容已保留：${message}` }
+            ? { ...previous, notice: { variant: "error", message: `无法读取磁盘 PDF，当前内容已保留。${message}` } }
             : { kind: "error", message },
         );
       });
     return () => {
       disposed = true;
     };
-  }, [root, path, managedOriginal, revision]);
-  const saved = initialPosition.current;
-  if (view.kind === "loading") return <EmptyState>正在打开 PDF…</EmptyState>;
-  if (view.kind === "error")
-    return (
-      <InlineMessage variant="error" className="pdf-error">
-        {managedOriginal ? "原页不可用" : "PDF 打开失败"}：{view.message}
-      </InlineMessage>
-    );
-  const { source, notice } = view;
+  }, [root, path, managedOriginal, revision, retry]);
+  const notice =
+    view.kind === "error"
+      ? { variant: "error" as const, message: `${managedOriginal ? "原页不可用" : "PDF 打开失败"}。${view.message}` }
+      : view.kind === "ready"
+        ? view.notice
+        : undefined;
+  const back = onReturn && (
+    <Button variant="ghost" onClick={onReturn}>
+      <ArrowLeft />
+      返回正文
+    </Button>
+  );
   return (
-    <section className="pdf-workspace">
+    <section className="pdf-workspace" aria-label="PDF 查看器">
+      {back && view.kind !== "ready" && <div className="pdf-context">{back}</div>}
+      {view.kind === "loading" && <EmptyState role="status">正在打开 PDF…</EmptyState>}
       {notice && (
-        <InlineMessage variant="error" className="notice error">
-          {notice}
+        <InlineMessage
+          variant={notice.variant}
+          className={notice.variant === "error" ? "pdf-message pdf-error" : "pdf-message"}
+        >
+          <span>{notice.message}</span>
+          {notice.variant === "error" && (
+            <Button
+              onClick={() => {
+                if (view.kind === "error") setView({ kind: "loading" });
+                setRetry((value) => value + 1);
+              }}
+            >
+              重新打开 PDF
+            </Button>
+          )}
         </InlineMessage>
       )}
-      <PdfDocument key={source.sha256} source={source} path={path} saved={saved} onPosition={onPosition} />
+      {view.kind === "ready" && (
+        <PdfDocument
+          key={view.source.sha256}
+          source={view.source}
+          path={path}
+          {...location.current}
+          back={back}
+          onPosition={(next) => {
+            location.current = { position: next, initialPage: undefined };
+            onPosition(next);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -139,15 +185,22 @@ export function PdfReader({
 function PdfDocument({
   source,
   path,
-  saved,
+  position,
+  initialPage,
+  back,
   onPosition,
 }: {
   source: PdfSource;
   path: string;
-  saved?: PdfPosition;
+  position?: PdfPosition;
+  initialPage?: number;
+  back: ReactNode;
   onPosition: (p: PdfPosition) => void;
 }) {
   const cleanup = useRef<(() => void) | null>(null);
+  const [saved] = useState(position);
+  const [tools, setTools] = useState<PdfTools>();
+  const [page, setPage] = useState(1);
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
   const config = useMemo<PDFViewerConfig>(
@@ -166,7 +219,7 @@ function PdfDocument({
     }),
     [saved],
   );
-  useEffect(
+  useLayoutEffect(
     () => () => {
       cleanup.current?.();
     },
@@ -183,6 +236,7 @@ function PdfDocument({
     const viewport = registry.getPlugin<ViewportPlugin>(ViewportPlugin.id)!.provides();
     const zoom = registry.getPlugin<ZoomPlugin>(ZoomPlugin.id)!.provides();
     const documentId = "reading";
+    const pages = scroll.forDocument(documentId);
     let initialized = !saved;
     let restored = false;
     let pending: PdfPosition | undefined;
@@ -197,10 +251,9 @@ function PdfDocument({
     };
     const save = () => {
       if (!restored || !manager.isDocumentOpen(documentId)) return;
-      const metrics = scroll.forDocument(documentId).getMetrics();
       const view = viewport.forDocument(documentId).getMetrics();
       pending = {
-        page: metrics.currentPage,
+        page: pages.getCurrentPage(),
         x: view.scrollLeft,
         y: view.scrollTop,
         zoom: zoom.forDocument(documentId).getState().currentZoomLevel,
@@ -218,14 +271,34 @@ function PdfDocument({
         zoom.forDocument(documentId).requestZoom(saved!.zoom);
       }
     });
+    const offPage = pages.onPageChange((event) => {
+      setPage(event.pageNumber);
+      save();
+    });
+    const offRotate = rotate.forDocument(documentId).onRotateChange(save);
     const offReady = scroll.onLayoutReady((e) => {
       if (e.documentId !== documentId) return;
       if (restored) {
         save();
         return;
       }
-      if (saved) viewport.forDocument(documentId).scrollTo({ x: saved.x, y: saved.y, behavior: "instant" });
+      const target =
+        initialPage === undefined || (Number.isInteger(initialPage) && initialPage >= 1 && initialPage <= e.totalPages)
+          ? initialPage
+          : null;
+      setTools({
+        scroll: pages,
+        zoom: zoom.forDocument(documentId),
+        rotate: rotate.forDocument(documentId),
+        totalPages: e.totalPages,
+        target,
+      });
+      setPage(e.pageNumber);
       restored = true;
+      if (target != null) {
+        pages.scrollToPage({ pageNumber: target, behavior: "instant" });
+        save();
+      } else if (saved) viewport.forDocument(documentId).scrollTo({ x: saved.x, y: saved.y, behavior: "instant" });
     });
     const offScroll = viewport.onScrollChange((e) => {
       if (e.documentId === documentId) save();
@@ -248,6 +321,8 @@ function PdfDocument({
         save();
       }
       flush();
+      offPage();
+      offRotate();
       offResize();
       offReady();
       offScroll();
@@ -270,20 +345,57 @@ function PdfDocument({
   }
 
   return (
-    <div className="pdf-reader">
-      <PDFViewer
-        config={config}
-        onReady={ready}
-        onInit={(container) => {
-          // Viewer 2.15.1 does not expose SelectionLayer's color through its theme.
-          // Target only its isolated text-selection rectangles, not PDF annotations.
-          const style = document.createElement("style");
-          style.textContent =
-            '[style*="mix-blend-mode: multiply"][style*="isolation: isolate"] > div { background: color-mix(in srgb, var(--accent) 28%, transparent) !important; }';
-          container.shadowRoot!.appendChild(style);
-        }}
-        style={{ width: "100%", height: "100%", minHeight: 0 }}
-      />
-    </div>
+    <>
+      <div className="pdf-context">
+        {back}
+        {tools?.target !== undefined &&
+          (tools.target !== null ? (
+            <span role="status">原页第 {tools.target} 页 · 仅页级定位</span>
+          ) : (
+            <InlineMessage variant="warning">无法定位原页。此 PDF 共 {tools.totalPages} 页，请手动翻页。</InlineMessage>
+          ))}
+        <div className="pdf-tools" role="group" aria-label="PDF 阅读工具">
+          <IconButton
+            label="PDF 上一页"
+            disabled={!tools || page <= 1}
+            onClick={() => tools?.scroll.scrollToPreviousPage("instant")}
+          >
+            <ChevronLeft />
+          </IconButton>
+          <span>{tools ? `${page} / ${tools.totalPages}` : "加载中…"}</span>
+          <IconButton
+            label="PDF 下一页"
+            disabled={!tools || page >= tools.totalPages}
+            onClick={() => tools?.scroll.scrollToNextPage("instant")}
+          >
+            <ChevronRight />
+          </IconButton>
+          <IconButton label="缩小 PDF" disabled={!tools} onClick={() => tools?.zoom.zoomOut()}>
+            <ZoomOut />
+          </IconButton>
+          <IconButton label="放大 PDF" disabled={!tools} onClick={() => tools?.zoom.zoomIn()}>
+            <ZoomIn />
+          </IconButton>
+          <IconButton label="顺时针旋转 PDF" disabled={!tools} onClick={() => tools?.rotate.rotateForward()}>
+            <RotateCw />
+          </IconButton>
+        </div>
+      </div>
+      <div className="pdf-reader">
+        <PDFViewer
+          config={config}
+          onReady={ready}
+          onInit={(container) => {
+            // Viewer 2.15.1 does not expose SelectionLayer's color through its theme.
+            // Target only its isolated text-selection rectangles, not PDF annotations.
+            const style = document.createElement("style");
+            style.textContent =
+              '[style*="mix-blend-mode: multiply"][style*="isolation: isolate"] > div { background: color-mix(in srgb, var(--accent) 28%, transparent) !important; }';
+            container.shadowRoot!.appendChild(style);
+          }}
+          style={{ width: "100%", height: "100%", minHeight: 0 }}
+        />
+      </div>
+    </>
   );
 }

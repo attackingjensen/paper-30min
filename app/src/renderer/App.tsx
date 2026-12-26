@@ -6,14 +6,17 @@ import {
   ChevronRight,
   File,
   FileText,
+  FileSearch,
   Folder,
   FolderOpen,
   Home,
+  Network,
   Pencil,
   PanelLeft,
   PanelRight,
   Plus,
   RefreshCw,
+  Search,
   Settings,
   Sparkles,
   X,
@@ -22,7 +25,6 @@ import type {
   Command,
   CreateInput,
   CreatedPdfProject,
-  PdfImportCommandResult,
   PdfUploadConfirmation,
   Preferences,
   Project,
@@ -51,16 +53,27 @@ import { Dialog as Modal } from "./ui/Dialog";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Field } from "./ui/Field";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
+import { pdfRecoveryAction, PdfTaskStatus, runPdfImport } from "./PdfTaskStatus";
 import { ArxivProjectDialog, type ArxivRecovery } from "./ArxivProjectDialog";
 import { chooseProjectPath, ProjectLocation } from "./ProjectLocation";
 import "./home.css";
 
 const desktop = window.desktop;
+const settingsPages = [
+  { id: "projects", title: "工程文件夹", icon: Folder },
+  { id: "agent", title: "Agent 模型", icon: Sparkles },
+  { id: "search", title: "Agent 网络搜索", icon: Search },
+  { id: "skills", title: "产品 Skill", icon: FileText },
+  { id: "parsing", title: "解析模型", icon: FileSearch },
+  { id: "proxy", title: "代理配置", icon: Network },
+] as const;
+type SettingsPage = (typeof settingsPages)[number]["id"];
 type Tab = DocumentTab;
 interface PdfRecovery {
   root: string;
   sourceSnapshotId: string;
   task?: PdfParseTaskRecord;
+  taskError?: string;
   operationId?: string;
 }
 
@@ -69,9 +82,13 @@ function originalTab(path: string): Tab {
 }
 
 async function pendingPdf(root: string, sourceSnapshotId: string): Promise<PdfRecovery> {
-  const tasks = await desktop.query({ type: "corePdfTasks", root });
-  const task = tasks.find((entry) => entry.parentSourceSnapshotId === sourceSnapshotId);
-  return { root, sourceSnapshotId, ...(task ? { task } : {}) };
+  try {
+    const tasks = await desktop.query({ type: "corePdfTasks", root });
+    const task = tasks.find((entry) => entry.parentSourceSnapshotId === sourceSnapshotId);
+    return { root, sourceSnapshotId, ...(task ? { task } : {}) };
+  } catch (error) {
+    return { root, sourceSnapshotId, taskError: (error as Error).message || "读取任务记录失败。" };
+  }
 }
 
 type Dialog =
@@ -104,18 +121,14 @@ export function App() {
   const [navigation, setNavigation] = useState<"reading" | "files">("reading");
   const layout = usePanelLayout();
   const { left, right, setLeft, setRight } = layout;
-  const [settings, setSettingsState] = useState<string | null>(null);
-  const settingsDirty = useRef(false);
-  const setSettingsDirty = useCallback((dirty: boolean) => {
-    settingsDirty.current = dirty;
-  }, []);
+  const [settings, setSettingsState] = useState<SettingsPage | null>(null);
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const navigationRequest = useRef(0);
-  const [resultTarget, setResultTarget] = useState<{
-    request: number;
-    root: string;
-    path: string;
-    location: ResultLocation;
-  } | null>(null);
+  const [target, setTarget] = useState<
+    | { request: number; root: string; path: string; location: ResultLocation }
+    | { request: number; root: string; path: string; page: number }
+  >();
+  const contentPanel = useRef<HTMLElement>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
   const confirmationReply = useRef<((confirmed: boolean) => void) | null>(null);
   const directoryRequest = useRef(0);
@@ -135,18 +148,19 @@ export function App() {
     confirmationReply.current = null;
     reply?.(confirmed);
   }
-  async function setSettings(value: string | null) {
-    if (value !== settings && settingsDirty.current) {
-      const subject = settings === "skills" ? "提示词" : "模型配置";
+  async function setSettings(value: SettingsPage | null) {
+    if (value === settings) return;
+    if (settingsDirty) {
+      const subject = settings === "skills" ? "提示词" : "设置";
       const confirmed = await confirmAction({
-        title: `未保存的${subject}`,
-        description: `放弃对${subject}的修改并离开？`,
+        title: "未保存的" + subject,
+        description: `离开后会丢弃尚未保存的${subject}修改。确定离开吗？`,
         confirmLabel: "放弃并离开",
       });
       if (!confirmed) return;
     }
-    const request = ++navigationRequest.current;
-    if (request === navigationRequest.current) setSettingsState(value);
+    navigationRequest.current++;
+    setSettingsState(value);
   }
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const dialogInput = useRef<HTMLInputElement>(null);
@@ -198,14 +212,14 @@ export function App() {
   const correctionTabs = useRef(new Map<string, CorrectionDrafts>());
   useEffect(() => {
     const protect = (event: BeforeUnloadEvent) => {
-      if (settingsDirty.current || [...correctionTabs.current.values()].some((tab) => tab.size)) {
+      if (settingsDirty || [...correctionTabs.current.values()].some((tab) => tab.size)) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, []);
+  }, [settingsDirty]);
   const documents = useMarkdownDocuments(
     root,
     tabs,
@@ -245,24 +259,30 @@ export function App() {
       })
       .catch((e) => setError((e as Error).message));
   }
-  const saveReaderPosition = useCallback((projectRoot: string, position: ReadingPosition) => {
-    readerPositions.current[projectRoot] = position;
-    void desktop
-      .invoke({ type: "saveReaderPosition", root: projectRoot, tab: "paper", position })
-      .catch((e) => setError((e as Error).message));
-  }, []);
+  const saveReaderPosition = useCallback(
+    (projectRoot: string, position: ReadingPosition) => {
+      readerPositions.current[projectRoot] = position;
+      void desktop
+        .invoke({ type: "saveReaderPosition", root: projectRoot, tab: "paper", position })
+        .catch((e) => setError((e as Error).message));
+    },
+    [setError],
+  );
 
-  const run = useCallback(async <T,>(operation: () => Promise<T>): Promise<T | undefined> => {
-    setError("");
-    setBusy(true);
-    try {
-      return await operation();
-    } catch (e) {
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const run = useCallback(
+    async <T,>(operation: () => Promise<T>): Promise<T | undefined> => {
+      setError("");
+      setBusy(true);
+      try {
+        return await operation();
+      } catch (e) {
+        setError((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [setError],
+  );
   const reloadPreferences = () => desktop.query({ type: "preferences" }).then(setPreferences);
   useEffect(() => {
     void run(reloadPreferences);
@@ -286,15 +306,18 @@ export function App() {
     };
   }, [root, current?.path, missingCurrent, fileRefresh]);
 
-  const refreshDirectory = useCallback(async (directory: string) => {
-    const id = ++directoryRequest.current;
-    try {
-      const next = await desktop.query({ type: "refresh", root: directory });
-      if (id === directoryRequest.current && activeRoot.current === directory) setProject(next);
-    } catch (error) {
-      if (id === directoryRequest.current && activeRoot.current === directory) setError((error as Error).message);
-    }
-  }, []);
+  const refreshDirectory = useCallback(
+    async (directory: string) => {
+      const id = ++directoryRequest.current;
+      try {
+        const next = await desktop.query({ type: "refresh", root: directory });
+        if (id === directoryRequest.current && activeRoot.current === directory) setProject(next);
+      } catch (error) {
+        if (id === directoryRequest.current && activeRoot.current === directory) setError((error as Error).message);
+      }
+    },
+    [setError],
+  );
 
   const applyChanges = useEffectEvent((directory: string, changes: ProjectChange[]) => {
     if (directory !== root) return;
@@ -466,16 +489,13 @@ export function App() {
             name: p.manifest.name,
             parent: core.root.replace(/[\\/][^\\/]+$/, ""),
             reference: recovery.reference,
+            stage: recovery.stage,
             diagnostic: recovery.diagnostic ?? null,
-            pdfTask: pdfTasks.findLast((task) => task.phase !== "candidate-complete") ?? null,
+            pdfTask: pdfTasks.find((task) => task.phase !== "candidate-complete") ?? null,
           },
         });
       } else if (pdfSourceSnapshotId && p.session.state === "recovery") {
-        const pending = await pendingPdf(p.root, pdfSourceSnapshotId).catch((error) => {
-          closeProject(p.root);
-          throw error;
-        });
-        enter(p, pending);
+        enter(p, await pendingPdf(p.root, pdfSourceSnapshotId));
       } else {
         enter(p);
       }
@@ -529,14 +549,14 @@ export function App() {
   }
   async function importPdf(pending: PdfRecovery, jobId?: string) {
     const { root, sourceSnapshotId, task } = pending;
+    if (pending.taskError) {
+      setPdf(await pendingPdf(root, sourceSnapshotId));
+      return;
+    }
     const operationId = crypto.randomUUID();
     setPdf({ ...pending, operationId });
     try {
-      const result = await desktop.invoke<PdfImportCommandResult>(
-        task && task.phase !== "failed" && task.phase !== "remote-failed"
-          ? { type: "corePdfResume", root, operationId, parseBatchId: task.parseBatchId, ...(jobId ? { jobId } : {}) }
-          : { type: "corePdfImport", root, operationId, sourceSnapshotId },
-      );
+      const result = await runPdfImport({ root, operationId, sourceSnapshotId, task, jobId });
       if (result.outcome === "published") {
         const opened = await desktop.invoke<OpenedProject>({ type: "open", root });
         directoryRequest.current++;
@@ -550,7 +570,6 @@ export function App() {
         setPdf(result.outcome === "cancelled" ? pending : { root, sourceSnapshotId, task: result.task });
       }
     } catch (error) {
-      setPdf(pending);
       setPdf(await pendingPdf(root, sourceSnapshotId));
       throw error;
     }
@@ -622,6 +641,10 @@ export function App() {
   }
   function contentView() {
     if (!current) return <EmptyState>尚未打开文档</EmptyState>;
+    const destination =
+      target && target.request === navigationRequest.current && target.root === root && target.path === current.path
+        ? target
+        : undefined;
     if (!current.path && current.key === "paper" && root) {
       const id = JSON.stringify([root, current.key]);
       let drafts = correctionTabs.current.get(id);
@@ -637,6 +660,21 @@ export function App() {
           onClose={() => void closeTab(current.key)}
           root={root}
           epoch={readerRefresh}
+          originalPdf={
+            pdf && pdfPath && !pdfRecovery
+              ? {
+                  sourceSnapshotId: pdf.sourceSnapshotId,
+                  open: (page) => {
+                    const request = ++navigationRequest.current;
+                    void openTab(
+                      originalTab(pdfPath),
+                      () => setTarget({ request, root, path: pdfPath, page }),
+                      request,
+                    );
+                  },
+                }
+              : undefined
+          }
           markdownDrafts={documents.drafts}
           onOpenResult={(path, location) => {
             const request = ++navigationRequest.current;
@@ -646,7 +684,7 @@ export function App() {
                 const tab = tabs.find((tab) => tab.path === path);
                 const view = tab && documents.views.get(tab.key);
                 if (view?.mode === "edit") view.mode = "read";
-                setResultTarget({ root, request, path, location });
+                setTarget({ root, request, path, location });
               },
               request,
             );
@@ -676,14 +714,7 @@ export function App() {
           onSave={() => void documents.save(draft)}
           onOpen={openPath}
           onPaperLink={openPaperLink}
-          target={
-            resultTarget &&
-            resultTarget.root === root &&
-            resultTarget.path === draft.path &&
-            resultTarget.request === navigationRequest.current
-              ? resultTarget.location
-              : undefined
-          }
+          target={destination && "location" in destination ? destination.location : undefined}
           onPosition={(position) => {
             const updatePosition = (items: Tab[]) =>
               items.map((t) =>
@@ -726,6 +757,12 @@ export function App() {
           root={root!}
           path={current.path}
           managedOriginal={managedOriginal}
+          initialPage={destination && "page" in destination ? destination.page : undefined}
+          onReturn={
+            managedOriginal && !pdfRecovery
+              ? () => void openTab(originalTab(""), () => contentPanel.current?.focus({ preventScroll: true }))
+              : undefined
+          }
           revision={fileRefresh}
           position={positions.current[root!]?.[current.path]}
           onPosition={(p) => savePosition(root!, current.path!, p)}
@@ -804,42 +841,28 @@ export function App() {
       {settings ? (
         <section className="settings-workspace">
           <aside className="settings-nav">
-            <button className="nav settings-back" onClick={() => setSettings(null)}>
+            <button className="nav" onClick={() => setSettings(null)}>
               <ArrowLeft /> 返回{project ? "工作台" : "工程"}
             </button>
             <div className="section-label">设置</div>
-            {[
-              ["projects", "工程文件夹"],
-              ["agent", "Agent 模型"],
-              ["search", "Agent 网络搜索"],
-              ["skills", "产品 Skill"],
-              ["parsing", "解析模型"],
-              ["proxy", "代理配置"],
-            ].map(([id, name]) => (
-              <button key={id} className={`nav ${settings === id ? "selected" : ""}`} onClick={() => setSettings(id)}>
-                {id === "projects" ? <Folder /> : id === "agent" ? <Sparkles /> : <Settings />}
-                <span>{name}</span>
+            {settingsPages.map(({ id, title, icon: Icon }) => (
+              <button
+                key={id}
+                className={`nav ${settings === id ? "selected" : ""}`}
+                aria-current={settings === id ? "page" : undefined}
+                onClick={() => setSettings(id)}
+              >
+                <Icon />
+                <span>{title}</span>
               </button>
             ))}
           </aside>
-          <main className="settings-canvas">
+          <main className="settings-canvas" key={settings}>
             <article className="settings-content">
-              <h1>
-                {settings === "projects"
-                  ? "工程文件夹"
-                  : settings === "agent"
-                    ? "Agent 模型"
-                    : settings === "search"
-                      ? "Agent 网络搜索"
-                      : settings === "skills"
-                        ? "产品 Skill"
-                        : settings === "parsing"
-                          ? "解析模型"
-                          : "代理配置"}
-              </h1>
+              <h1>{settingsPages.find((page) => page.id === settings)?.title}</h1>
               {settings === "projects" ? (
                 <>
-                  <label>默认工程文件夹</label>
+                  <p>默认工程文件夹</p>
                   <div className="setting-value path">{preferences.defaultFolder ?? "尚未设置"}</div>
                   <div className="row">
                     <Button
@@ -878,14 +901,12 @@ export function App() {
                     )}
                   </div>
                 </>
-              ) : settings === "agent" || settings === "proxy" || settings === "search" ? (
-                <AgentSettingsForm key={settings} section={settings} onDirty={setSettingsDirty} />
               ) : settings === "skills" ? (
                 <ProductSkillsForm onDirty={setSettingsDirty} />
               ) : settings === "parsing" ? (
-                <ParsingSettingsForm />
+                <ParsingSettingsForm onDirty={setSettingsDirty} />
               ) : (
-                <EmptyState>尚未接入</EmptyState>
+                <AgentSettingsForm section={settings} onDirty={setSettingsDirty} />
               )}
             </article>
           </main>
@@ -981,6 +1002,11 @@ export function App() {
                 <FolderOpen />
                 <span>{project.manifest.name}</span>
               </div>
+              {project.manifest.paper.path && (
+                <p className="tw:mx-2 tw:mt-1 tw:leading-relaxed tw:text-muted">
+                  旧格式工程。若要解析正文，请用原始 PDF 新建工程。
+                </p>
+              )}
               <div className="switch" role="group" aria-label="导航模式">
                 <button aria-pressed={navigation === "reading"} onClick={() => setNavigation("reading")}>
                   阅读导航
@@ -1020,6 +1046,8 @@ export function App() {
             <DocumentTabs tabs={tabs} active={active} drafts={documents.drafts} onOpen={openTab} onClose={closeTab} />
             <div className="body">
               <main
+                ref={contentPanel}
+                tabIndex={-1}
                 className="main"
                 onFocus={() => {
                   if (right && layout.overlay) setRight(false);
@@ -1045,7 +1073,7 @@ export function App() {
                         <Plus /> 新建笔记
                       </Button>
                     )}
-                    {current?.path && !missingCurrent && (
+                    {current?.path && current.path !== pdfPath && !missingCurrent && (
                       <IconButton
                         label="改名或移动"
                         disabled={busy}
@@ -1069,7 +1097,7 @@ export function App() {
                     )}
                   </div>
                 </div>
-                {pdfRecovery && (
+                {pdfRecovery && (current?.path === pdfPath || pdfRecovery.operationId) && (
                   <PdfRecoveryBar
                     key={pdfRecovery.root}
                     pending={pdfRecovery}
@@ -1285,12 +1313,16 @@ export function App() {
             </>
           }
         >
-          <p>
-            将「{uploadConfirm.request.originalName}」（{uploadConfirm.request.pageCount} 页） 上传到{" "}
-            {uploadConfirm.request.provider} 的 {uploadConfirm.request.model} 解析服务，
-            可能产生费用。提交后本机停止不会取消云端任务。
-          </p>
+          <p>上传整份 PDF 可能产生费用。停止本机等待不会取消云端任务。取消上传会保留本地原件。</p>
           <dl>
+            <dt>上传文件</dt>
+            <dd>
+              {uploadConfirm.request.originalName}（{uploadConfirm.request.pageCount} 页）
+            </dd>
+            <dt>解析服务</dt>
+            <dd>
+              百度 AI Studio（{uploadConfirm.request.provider}） · {uploadConfirm.request.model}
+            </dd>
             <dt>服务地址</dt>
             <dd>{uploadConfirm.request.endpoint}</dd>
             <dt>PDF SHA-256</dt>
@@ -1315,46 +1347,71 @@ function PdfRecoveryBar({
   onSettings: () => void;
   onStop: (operationId: string) => void;
 }) {
-  const [jobId, setJobId] = useState("");
-  const { task, operationId } = pending;
-  const failed = task?.phase === "failed" || task?.phase === "remote-failed";
-  const unknown = task && !failed && !task.jobId;
-  const message = operationId
-    ? "正文导入中。停止本机处理不会取消云端任务。"
-    : unknown
-      ? "提交结果不明。请从百度控制台查找原任务号，不会重复上传。"
-      : failed
-        ? "导入失败。重试需要重新确认上传。"
-        : task
-          ? "导入中断。恢复时将继续原任务，不会重复上传。"
-          : "工程已创建，尚未发布正文。原始 PDF 已保存，可离线阅读。";
+  const { task, operationId, taskError } = pending;
+  const [configIssue, setConfigIssue] = useState("");
+  useEffect(() => {
+    if (busy || task || taskError || operationId) return;
+    let disposed = false;
+    void desktop
+      .parsing<ParsingSettings>({ type: "settings" })
+      .then((settings) => {
+        if (disposed) return;
+        setConfigIssue(
+          settings.keyError
+            ? "无法读取百度 Token，请重新保存。"
+            : settings.hasKey
+              ? ""
+              : "请先在解析设置中保存百度 Token。",
+        );
+      })
+      .catch(() => {
+        if (!disposed) setConfigIssue("无法读取解析配置，请重新保存。");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [busy, task, taskError, operationId]);
+
   return (
-    <div className="pdf-recovery">
-      <span role="status">{message}</span>
+    <section className="pdf-recovery" aria-label="本地 PDF 导入">
       {operationId ? (
-        <Button onClick={() => onStop(operationId)}>停止导入</Button>
+        <>
+          <div className="pdf-recovery-status" role="status">
+            <strong>本地 PDF · {task && pdfRecoveryAction(task) !== "retry" ? "正在恢复原任务" : "正文导入中"}</strong>
+            <span>停止本机处理不会取消云端任务。</span>
+          </div>
+          <Button onClick={() => onStop(operationId)}>停止导入</Button>
+        </>
+      ) : taskError ? (
+        <>
+          <InlineMessage variant="error" className="pdf-recovery-status">
+            无法核对 PDF 任务，已暂停上传。原页仍可离线阅读。{taskError}
+          </InlineMessage>
+          <Button disabled={busy} onClick={() => onResume()}>
+            重新读取任务
+          </Button>
+        </>
       ) : (
         <>
-          {unknown && (
-            <input
-              aria-label="原任务号"
-              placeholder="原任务号"
-              value={jobId}
-              onChange={(event) => setJobId(event.target.value)}
-            />
+          {task ? (
+            <PdfTaskStatus key={task.parseBatchId} task={task} busy={busy} onResume={onResume} />
+          ) : (
+            <>
+              <div className="pdf-recovery-status" role="status">
+                <strong>本地 PDF · 工程已创建，尚未发布正文</strong>
+                <span>原始 PDF 已保存，可离线阅读。{configIssue || "上传前会再次确认。"}</span>
+              </div>
+              <Button variant="primary" disabled={busy || !!configIssue} onClick={() => onResume()}>
+                继续导入
+              </Button>
+            </>
           )}
           <Button disabled={busy} onClick={onSettings}>
             解析设置
           </Button>
-          <Button
-            disabled={busy || (unknown && !jobId.trim())}
-            onClick={() => onResume(unknown ? jobId.trim() : undefined)}
-          >
-            {failed ? "重试导入" : task ? "恢复导入" : "继续导入"}
-          </Button>
         </>
       )}
-    </div>
+    </section>
   );
 }
 

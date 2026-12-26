@@ -156,6 +156,19 @@ async function atomicJson(file: string, value: unknown, signal?: AbortSignal) {
   }
 }
 
+async function isLegacyLibrary(root: string) {
+  try {
+    return (
+      (await fs.lstat(path.join(root, "database"))).isDirectory() &&
+      (await fs.lstat(path.join(root, "database", "library.sqlite"))).isFile() &&
+      (await fs.lstat(path.join(root, "attachments"))).isDirectory()
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 function parseManifest(value: unknown): Manifest {
   if (value && typeof value === "object" && "formatVersion" in value && value.formatVersion === 2) {
     const { id, name, paperId } = parseProjectIdentity(value);
@@ -292,7 +305,12 @@ export class ProjectService {
     this.sessions.set(root, "opening");
     let opened: OpenedProject;
     try {
-      const { manifest } = await this.manifest(root);
+      const { manifest } = await this.manifest(root).catch(async (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        if (await isLegacyLibrary(root))
+          throw new Error("旧书库不支持直接打开或批量导入。可用“从 PDF 新建工程”单独选择原始 PDF。");
+        throw new Error("未找到工程清单，请选择包含 paper30min.json 的工程文件夹。");
+      });
       const project = await this.snapshot(root, manifest);
       const core = manifest.paper.path === "" ? await openProject(root).catch(() => null) : null;
       if (core && core.manifest.id !== manifest.id) throw new Error("工程身份已改变，请重新打开。");

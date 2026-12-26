@@ -3,7 +3,7 @@ import { Check, ChevronDown, KeyRound, Pencil, Plus, Save, SlidersHorizontal, Tr
 import { Button, IconButton } from "./ui/Button";
 import { ChoiceOption } from "./ui/Choice";
 import { InlineMessage } from "./ui/Feedback";
-import "./agent.css";
+import "./settings.css";
 import {
   defaultAgentSettings,
   thinkingLevels,
@@ -12,42 +12,47 @@ import {
   type ThinkingLevel,
 } from "../shared/contracts";
 
-// Keep numeric input drafts as text so clearing/replacing a value does not insert zero.
-type SettingsDraft = {
-  api: AgentApi;
-  baseUrl: string;
-  model: string;
-  name: string;
-  serviceName: string;
-  availableThinking: ThinkingLevel[];
-  thinking: ThinkingLevel;
-  vision: boolean;
-  hasKey: boolean;
-  keyError?: boolean;
-  proxy: AgentSettings["proxy"];
-  proxyUrl: string;
-  contextWindow: number | string;
-  maxTokens: number | string;
+type Service = AgentSettings["services"][number];
+type ModelDraft = Omit<AgentSettings["models"][number], "contextWindow" | "maxTokens"> & {
+  contextWindow: string;
+  maxTokens: string;
 };
+type SettingsDraft = Omit<AgentSettings, "models"> & { models: ModelDraft[] };
 
-function draftOf(catalog: AgentSettings, serviceId: string, modelId: string): SettingsDraft {
-  const service = catalog.services.find((item) => item.id === serviceId)!;
-  const model = catalog.models.find((item) => item.id === modelId)!;
+function newModel(serviceId: string): ModelDraft {
   return {
-    api: service.api,
-    baseUrl: service.baseUrl,
-    serviceName: service.name,
-    hasKey: service.hasKey,
-    keyError: service.keyError,
-    model: model.model,
-    name: model.name,
-    contextWindow: model.contextWindow,
-    maxTokens: model.maxTokens,
-    availableThinking: model.availableThinking,
-    thinking: model.thinking,
-    vision: model.vision === true,
-    proxy: catalog.proxy,
-    proxyUrl: catalog.proxyUrl,
+    id: crypto.randomUUID(),
+    serviceId,
+    name: "",
+    model: "",
+    contextWindow: "128000",
+    maxTokens: "4096",
+    availableThinking: ["off"],
+    thinking: "off",
+    vision: false,
+  };
+}
+
+function validAddress(value: string) {
+  const url = URL.parse(value);
+  return (
+    !!url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash
+  );
+}
+
+function invalidBudget(model: ModelDraft) {
+  const context = Number(model.contextWindow);
+  const output = Number(model.maxTokens);
+  if (!Number.isInteger(context) || context < 1024 || context > 2000000) return "contextWindow";
+  if (!Number.isInteger(output) || output < 1 || output > context) return "maxTokens";
+}
+
+function withLevels(model: ModelDraft, levels: ThinkingLevel[]): ModelDraft {
+  const availableThinking: ThinkingLevel[] = levels.length ? levels : ["off"];
+  return {
+    ...model,
+    availableThinking,
+    thinking: availableThinking.includes(model.thinking) ? model.thinking : availableThinking[0],
   };
 }
 
@@ -58,23 +63,17 @@ export function AgentSettingsForm({
   section: "agent" | "proxy" | "search";
   onDirty: (dirty: boolean) => void;
 }) {
-  const [settings, setSettings] = useState<SettingsDraft>();
-  const [catalog, setCatalog] = useState<AgentSettings>();
+  const [catalog, setCatalog] = useState<SettingsDraft>();
+  const [baseline, setBaseline] = useState<string>();
   const [serviceId, setServiceId] = useState("default");
-  const [modelId, setModelId] = useState("default");
-  const [key, setKey] = useState("");
-  const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
-  const [clearKeyIds, setClearKeyIds] = useState<string[]>([]);
-  const [exaKey, setExaKey] = useState("");
-  const [clearExaKey, setClearExaKey] = useState(false);
+  const [apiKeys, setApiKeys] = useState<Record<string, string | null>>({});
+  const [exaKey, setExaKey] = useState<string | null>("");
   const [editingServiceName, setEditingServiceName] = useState(false);
   const [expandedModelId, setExpandedModelId] = useState<string>();
-  const [modelInputDrafts, setModelInputDrafts] = useState<
-    Record<string, Pick<SettingsDraft, "contextWindow" | "maxTokens">>
-  >({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [dirty, setDirty] = useState(false);
+  const dirty =
+    JSON.stringify(catalog) !== baseline || Object.values(apiKeys).some((value) => value !== "") || exaKey !== "";
   useEffect(() => {
     onDirty(dirty);
     return () => onDirty(false);
@@ -97,122 +96,99 @@ export function AgentSettingsForm({
     };
   }, []);
   function load(value: AgentSettings) {
-    setDirty(false);
     const first = value.models.find((item) => item.id === value.selectedModelId) ?? value.models[0];
-    const service = value.services.find((item) => item.id === first?.serviceId) ?? value.services[0];
-    setCatalog(value);
-    setServiceId(service.id);
-    setModelId(first.id);
-    setSettings(draftOf(value, service.id, first.id));
+    const draft = {
+      ...value,
+      models: value.models.map((model) => ({
+        ...model,
+        contextWindow: String(model.contextWindow),
+        maxTokens: String(model.maxTokens),
+        vision: model.vision ?? false,
+      })),
+    };
+    setCatalog(draft);
+    setBaseline(JSON.stringify(draft));
+    setServiceId(first.serviceId);
     setApiKeys({});
-    setClearKeyIds([]);
-    setKey("");
     setExaKey("");
-    setClearExaKey(false);
-    setModelInputDrafts({});
     setExpandedModelId(undefined);
     setEditingServiceName(false);
   }
-  function merged(): AgentSettings {
-    const base = catalog!;
-    const services = base.services.map((service) =>
-      service.id === serviceId
-        ? {
-            ...service,
-            name: settings!.serviceName,
-            api: settings!.api,
-            baseUrl: settings!.baseUrl,
-          }
-        : service,
-    );
-    const models = base.models.map((model) =>
-      model.id === modelId
-        ? {
-            ...model,
-            name: settings!.name,
-            model: settings!.model,
-            contextWindow: Number(settings!.contextWindow) || model.contextWindow,
-            maxTokens: Number(settings!.maxTokens) || model.maxTokens,
-            availableThinking: settings!.availableThinking,
-            thinking: settings!.thinking,
-            vision: settings!.vision,
-          }
-        : model,
-    );
-    return {
-      ...base,
-      services,
-      models,
-      proxy: settings!.proxy,
-      proxyUrl: settings!.proxyUrl,
-    };
-  }
-  function switchTo(next: AgentSettings, service: string, model: string) {
-    const entered = { ...apiKeys, ...(key ? { [serviceId]: key } : {}) };
-    const nextKeys = Object.fromEntries(
-      Object.entries(entered).filter(([id]) => next.services.some((item) => item.id === id)),
-    );
-    setApiKeys(nextKeys);
-    setCatalog(next);
-    const numericDrafts = Object.fromEntries(
-      Object.entries({
-        ...modelInputDrafts,
-        [modelId]: {
-          contextWindow: settings!.contextWindow,
-          maxTokens: settings!.maxTokens,
-        },
-      }).filter(([id]) => next.models.some((item) => item.id === id)),
-    );
-    setModelInputDrafts(numericDrafts);
-    setServiceId(service);
-    setModelId(model);
-    setSettings({
-      ...draftOf(next, service, model),
-      ...numericDrafts[model],
-    });
-    setKey(nextKeys[service] ?? "");
-    setEditingServiceName(false);
+
+  if (!catalog) return <InlineMessage>{message || "正在读取配置…"}</InlineMessage>;
+
+  const service = catalog.services.find((item) => item.id === serviceId)!;
+  const serviceModels = catalog.models.filter((model) => model.serviceId === serviceId);
+  const key = apiKeys[serviceId];
+  const keyError = service.keyError && key !== null && !key;
+  const exaError = catalog.search?.keyError && exaKey === "";
+  const invalidEndpoint = !!service.baseUrl && !validAddress(service.baseUrl);
+  const invalidProxy = catalog.proxy === "custom" && !validAddress(catalog.proxyUrl);
+
+  const update = (changes: Partial<SettingsDraft>) => {
+    setCatalog({ ...catalog, ...changes });
     setMessage("");
-  }
-  async function save(clearKey = false) {
-    if (!settings) return;
+  };
+  const updateService = (changes: Partial<Service>) => {
+    const services = catalog.services.map((item) => (item.id === serviceId ? { ...item, ...changes } : item));
+    if (changes.api && changes.api !== "openai-completions") {
+      update({
+        services,
+        models: catalog.models.map((model) =>
+          model.serviceId === serviceId
+            ? withLevels(
+                model,
+                model.availableThinking.filter((level) => level !== "ultra"),
+              )
+            : model,
+        ),
+      });
+    } else update({ services });
+  };
+  const addModel = (services: Service[], id: string) => {
+    const model = newModel(id);
+    update({ services, models: [...catalog.models, model] });
+    setServiceId(id);
+    setExpandedModelId(model.id);
+  };
+
+  const save = async () => {
+    if (invalidProxy) return setMessage("请检查代理地址。");
+    for (const item of catalog.services) {
+      if (!item.name.trim()) return setMessage("请填写服务名称。");
+      if (item.baseUrl && !validAddress(item.baseUrl)) return setMessage(`服务「${item.name}」的模型端点无效。`);
+    }
+    for (const model of catalog.models) {
+      const invalid = invalidBudget(model);
+      if (invalid)
+        return setMessage(
+          `模型 ${model.name || model.model || "新模型"} 的预算无效，请检查${invalid === "contextWindow" ? "上下文预算" : "输出上限"}。`,
+        );
+    }
     setBusy(true);
     setMessage("");
     try {
-      const next = merged();
-      const numericDrafts = {
-        ...modelInputDrafts,
-        [modelId]: {
-          contextWindow: settings.contextWindow,
-          maxTokens: settings.maxTokens,
-        },
+      const settings: AgentSettings = {
+        ...catalog,
+        models: catalog.models.map((model) => ({
+          ...model,
+          contextWindow: Number(model.contextWindow),
+          maxTokens: Number(model.maxTokens),
+        })),
       };
-      next.models = next.models.map((model) => {
-        const draft = numericDrafts[model.id];
-        if (!draft) return model;
-        const contextWindow = Number(draft.contextWindow);
-        const maxTokens = Number(draft.maxTokens);
-        if (
-          draft.contextWindow === "" ||
-          draft.maxTokens === "" ||
-          !Number.isInteger(contextWindow) ||
-          !Number.isInteger(maxTokens) ||
-          contextWindow < 1024 ||
-          contextWindow > 2000000 ||
-          maxTokens < 1 ||
-          maxTokens > contextWindow
-        ) {
-          throw new Error(`模型 ${model.name || model.model || "新模型"} 的预算无效`);
-        }
-        return { ...model, contextWindow, maxTokens };
-      });
+      const replacements: Record<string, string> = {};
+      const clearKeyIds: string[] = [];
+      for (const [id, value] of Object.entries(apiKeys)) {
+        if (value === null) clearKeyIds.push(id);
+        else if (value) replacements[id] = value;
+      }
       const saved = await window.desktop.agent<AgentSettings>({
         type: "saveSettings",
-        settings: next,
-        apiKeys: { ...apiKeys, ...(key ? { [serviceId]: key } : {}) },
-        clearKeyIds: clearKey ? [...clearKeyIds, serviceId] : clearKeyIds,
-        exaApiKey: exaKey,
-        clearExaKey,
+        settings,
+        apiKeys: replacements,
+        clearKeyIds,
+        exaApiKey: exaKey ?? "",
+        clearExaKey: exaKey === null,
       });
       load(saved);
       setMessage("已保存");
@@ -221,17 +197,12 @@ export function AgentSettingsForm({
     } finally {
       setBusy(false);
     }
-  }
-  if (!settings) return <InlineMessage>{message || "正在读取配置…"}</InlineMessage>;
-  const update = (value: Partial<SettingsDraft>) => {
-    setSettings({ ...settings, ...value });
-    if (section === "agent") setDirty(true);
-    setMessage("");
   };
-  const serviceModels = catalog!.models.filter((model) => model.serviceId === serviceId);
   return (
     <form
       className="agent-settings"
+      noValidate
+      onChange={() => setMessage("")}
       onSubmit={(e) => {
         e.preventDefault();
         void save();
@@ -250,24 +221,23 @@ export function AgentSettingsForm({
             <aside className="agent-service-list" aria-label="服务列表">
               <h2>服务</h2>
               <div className="agent-service-options">
-                {catalog!.services.map((service) => (
+                {catalog.services.map((service) => (
                   <button
                     key={service.id}
                     type="button"
                     className="agent-service-choice"
                     aria-current={service.id === serviceId}
-                    aria-label={`选择服务 ${service.name}`}
+                    aria-label={`选择服务 ${service.name || "新服务"}`}
                     onClick={() => {
                       if (service.id === serviceId) return;
-                      const next = merged();
-                      const target = next.models.find((model) => model.serviceId === service.id)!;
-                      switchTo(next, service.id, target.id);
+                      setServiceId(service.id);
+                      setEditingServiceName(false);
                       setExpandedModelId(undefined);
                     }}
                   >
                     <SlidersHorizontal aria-hidden="true" />
-                    <span>{service.id === serviceId ? settings.serviceName : service.name}</span>
-                    {service.hasKey && <i className="key-dot" title="已配置密钥" />}
+                    <span>{service.name || "新服务"}</span>
+                    {service.hasKey && apiKeys[service.id] !== null && <KeyRound aria-label="已配置密钥" />}
                   </button>
                 ))}
               </div>
@@ -275,30 +245,15 @@ export function AgentSettingsForm({
                 type="button"
                 className="agent-add-item"
                 onClick={() => {
-                  const next = merged();
                   const id = crypto.randomUUID();
-                  const model = crypto.randomUUID();
-                  next.services.push({
+                  addModel(
+                    [
+                      ...catalog.services,
+                      { id, name: "新服务", api: "openai-completions", baseUrl: "", hasKey: false },
+                    ],
                     id,
-                    name: "新服务",
-                    api: "openai-completions",
-                    baseUrl: "",
-                    hasKey: false,
-                  });
-                  next.models.push({
-                    id: model,
-                    serviceId: id,
-                    name: "",
-                    model: "",
-                    contextWindow: 128000,
-                    maxTokens: 4096,
-                    availableThinking: ["off"],
-                    thinking: "off",
-                  });
-                  setDirty(true);
-                  switchTo(next, id, model);
+                  );
                   setEditingServiceName(true);
-                  setExpandedModelId(model);
                 }}
               >
                 <Plus /> 添加服务
@@ -307,12 +262,17 @@ export function AgentSettingsForm({
             <div className="agent-service-detail">
               <section className="agent-service-fields">
                 <div className="agent-detail-heading">
-                  {editingServiceName ? (
+                  {editingServiceName || !service.name.trim() ? (
                     <input
+                      className="ui-input"
                       autoFocus
+                      onFocus={() => setEditingServiceName(true)}
                       aria-label="服务名称"
-                      value={settings.serviceName}
-                      onChange={(e) => update({ serviceName: e.target.value })}
+                      aria-invalid={!service.name.trim()}
+                      aria-describedby={!service.name.trim() ? "service-name-error" : undefined}
+                      maxLength={100}
+                      value={service.name}
+                      onChange={(e) => updateService({ name: e.target.value })}
                       onBlur={() => setEditingServiceName(false)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
@@ -322,7 +282,7 @@ export function AgentSettingsForm({
                       }}
                     />
                   ) : (
-                    <h2>{settings.serviceName || "新服务"}</h2>
+                    <h2>{service.name || "新服务"}</h2>
                   )}
                   <IconButton
                     label="编辑服务名称"
@@ -331,67 +291,38 @@ export function AgentSettingsForm({
                   >
                     <Pencil />
                   </IconButton>
-                  <span className={settings.hasKey ? "key-state configured" : "key-state"}>
-                    {settings.hasKey ? "密钥已配置" : "密钥未配置"}
-                  </span>
                   <IconButton
                     label="删除服务"
                     className="settings-icon"
-                    disabled={catalog!.services.length < 2}
+                    disabled={catalog.services.length < 2}
                     onClick={() => {
-                      const next = merged();
-                      next.services = next.services.filter((item) => item.id !== serviceId);
-                      next.models = next.models.filter((item) => item.serviceId !== serviceId);
-                      const selected = next.models.find((model) => model.id === next.selectedModelId);
-                      next.selectedModelId = selected?.id ?? "";
-                      const target = selected ?? next.models[0];
-                      setDirty(true);
-                      switchTo(next, target.serviceId, target.id);
+                      const services = catalog.services.filter((item) => item.id !== serviceId);
+                      const models = catalog.models.filter((item) => item.serviceId !== serviceId);
+                      const selected = models.find((model) => model.id === catalog.selectedModelId);
+                      update({ services, models, selectedModelId: selected?.id ?? "" });
+                      setServiceId((selected ?? models[0]).serviceId);
+                      const keys = { ...apiKeys };
+                      delete keys[serviceId];
+                      setApiKeys(keys);
+                      setEditingServiceName(false);
                       setExpandedModelId(undefined);
                     }}
                   >
                     <Trash2 />
                   </IconButton>
                 </div>
+                {!service.name.trim() && (
+                  <p id="service-name-error" className="ui-field-error">
+                    请填写服务名称。
+                  </p>
+                )}
                 <label>
                   接口协议
                   <select
+                    className="ui-input"
                     aria-label="接口协议"
-                    value={settings.api}
-                    onChange={(e) => {
-                      const api = e.target.value as AgentApi;
-                      if (api !== "openai-completions") {
-                        const withoutUltra = (levels: ThinkingLevel[]) => {
-                          const allowed = levels.filter((level) => level !== "ultra");
-                          return allowed.length ? allowed : ["off" as ThinkingLevel];
-                        };
-                        setCatalog(
-                          (current) =>
-                            current && {
-                              ...current,
-                              models: current.models.map((model) => {
-                                if (model.serviceId !== serviceId) return model;
-                                const availableThinking = withoutUltra(model.availableThinking);
-                                return {
-                                  ...model,
-                                  availableThinking,
-                                  thinking: availableThinking.includes(model.thinking)
-                                    ? model.thinking
-                                    : availableThinking[0],
-                                };
-                              }),
-                            },
-                        );
-                        const availableThinking = withoutUltra(settings.availableThinking);
-                        update({
-                          api,
-                          availableThinking,
-                          thinking: availableThinking.includes(settings.thinking)
-                            ? settings.thinking
-                            : availableThinking[0],
-                        });
-                      } else update({ api });
-                    }}
+                    value={service.api}
+                    onChange={(event) => updateService({ api: event.target.value as AgentApi })}
                   >
                     <ChoiceOption icon={Globe} value="openai-completions">
                       OpenAI 兼容 Chat Completions
@@ -407,43 +338,71 @@ export function AgentSettingsForm({
                 <label>
                   模型端点
                   <input
+                    className="ui-input"
                     aria-label="模型端点"
+                    aria-invalid={invalidEndpoint}
+                    aria-describedby={invalidEndpoint ? "endpoint-error" : undefined}
                     type="url"
-                    value={settings.baseUrl}
-                    onChange={(e) => update({ baseUrl: e.target.value })}
+                    value={service.baseUrl}
+                    onChange={(e) => updateService({ baseUrl: e.target.value })}
                     placeholder={
-                      settings.api === "anthropic-messages" ? "https://api.anthropic.com" : "https://api.example.com/v1"
+                      service.api === "anthropic-messages" ? "https://api.anthropic.com" : "https://api.example.com/v1"
                     }
                   />
                 </label>
+                {invalidEndpoint && (
+                  <p id="endpoint-error" className="ui-field-error">
+                    请填写 HTTP 或 HTTPS 地址，不含凭据、查询参数或片段。
+                  </p>
+                )}
                 <div className="settings-key-heading">
                   <span>
                     <KeyRound /> API 密钥
                   </span>
-                  <span className={settings.hasKey ? "key-state configured" : "key-state"}>
-                    {settings.hasKey ? "已配置" : "未配置"}
+                  <span className={service.hasKey && key !== null && !keyError ? "key-state configured" : "key-state"}>
+                    {key === null
+                      ? "待清除"
+                      : key
+                        ? "待保存"
+                        : keyError
+                          ? "需要更新"
+                          : service.hasKey
+                            ? "已配置"
+                            : "未配置"}
                   </span>
                 </div>
                 <label>
                   密钥
                   <input
+                    className="ui-input"
                     aria-label="API 密钥"
                     type="password"
                     autoComplete="off"
-                    value={key}
-                    onChange={(e) => {
-                      setKey(e.target.value);
-                      setDirty(true);
-                      setMessage("");
-                    }}
-                    placeholder={settings.hasKey ? "已保存在本机，留空保留" : "尚未配置"}
+                    value={key ?? ""}
+                    maxLength={8192}
+                    aria-describedby="api-key-help"
+                    aria-invalid={keyError}
+                    onChange={(e) => setApiKeys({ ...apiKeys, [serviceId]: e.target.value })}
+                    placeholder={key === null ? "保存后清除" : service.hasKey ? "已保存在本机，留空保留" : "尚未配置"}
                   />
                 </label>
                 <div className="key-help">
-                  <p>
-                    {settings.keyError ? "此密钥无法读取，请替换或移除。" : "此服务的模型共用密钥；留空保留现有密钥。"}
+                  <p id="api-key-help" className={keyError ? "ui-field-error" : undefined}>
+                    {key === null
+                      ? "保存后移除此服务的密钥。"
+                      : keyError
+                        ? "此密钥无法读取，请替换或移除。"
+                        : "此服务的模型共用密钥。留空保留现有密钥。"}
                   </p>
-                  <Button variant="danger" className="remove-key" onClick={() => void save(true)}>
+                  <Button
+                    variant="danger"
+                    className="remove-key"
+                    disabled={key === null || (!service.hasKey && !key && !keyError)}
+                    onClick={() => {
+                      setApiKeys({ ...apiKeys, [serviceId]: null });
+                      setMessage("");
+                    }}
+                  >
                     <Trash2 /> 移除密钥
                   </Button>
                 </div>
@@ -452,11 +411,13 @@ export function AgentSettingsForm({
                 <h3>模型列表</h3>
                 <div className="agent-model-rows">
                   {serviceModels.map((model) => {
-                    const title =
-                      model.id === modelId
-                        ? settings.name || settings.model || "新模型"
-                        : model.name || model.model || "新模型";
-                    const modelCode = model.id === modelId ? settings.model : model.model;
+                    const title = model.name || model.model || "新模型";
+                    const modelCode = model.model;
+                    const invalid = invalidBudget(model);
+                    const updateModel = (changes: Partial<ModelDraft>) =>
+                      update({
+                        models: catalog.models.map((item) => (item.id === model.id ? { ...item, ...changes } : item)),
+                      });
                     return (
                       <div className="agent-model-item" key={model.id}>
                         <div className="agent-model-row">
@@ -474,7 +435,6 @@ export function AgentSettingsForm({
                             title={expandedModelId === model.id ? "收起模型" : "编辑模型"}
                             aria-expanded={expandedModelId === model.id}
                             onClick={() => {
-                              if (model.id !== modelId) switchTo(merged(), serviceId, model.id);
                               setExpandedModelId(expandedModelId === model.id ? undefined : model.id);
                             }}
                           >
@@ -485,44 +445,47 @@ export function AgentSettingsForm({
                             className="settings-icon"
                             disabled={serviceModels.length < 2}
                             onClick={() => {
-                              const next = merged();
-                              next.models = next.models.filter((item) => item.id !== model.id);
-                              if (next.selectedModelId === model.id) next.selectedModelId = "";
-                              setDirty(true);
-                              const target = next.models.find((item) => item.serviceId === serviceId)!;
-                              switchTo(next, serviceId, target.id);
+                              const models = catalog.models.filter((item) => item.id !== model.id);
+                              update({
+                                models,
+                                selectedModelId: catalog.selectedModelId === model.id ? "" : catalog.selectedModelId,
+                              });
                               setExpandedModelId(undefined);
                             }}
                           >
                             <Trash2 />
                           </IconButton>
                         </div>
-                        {expandedModelId === model.id && modelId === model.id && (
+                        {expandedModelId === model.id && (
                           <div className="agent-model-editor">
                             <label>
                               显示名称
                               <input
+                                className="ui-input"
                                 aria-label="模型显示名称"
-                                value={settings.name}
-                                onChange={(e) => update({ name: e.target.value })}
+                                maxLength={100}
+                                value={model.name}
+                                onChange={(e) => updateModel({ name: e.target.value })}
                                 placeholder="可选，默认使用模型 ID"
                               />
                             </label>
                             <label>
                               模型 ID
                               <input
+                                className="ui-input"
                                 aria-label="模型名称"
+                                maxLength={256}
                                 placeholder="填写服务商提供的模型 ID"
-                                value={settings.model}
-                                onChange={(e) => update({ model: e.target.value })}
+                                value={model.model}
+                                onChange={(e) => updateModel({ model: e.target.value })}
                               />
                             </label>
                             <label className="settings-checkbox">
                               <input
                                 type="checkbox"
                                 aria-label="支持视觉输入"
-                                checked={settings.vision}
-                                onChange={(e) => update({ vision: e.target.checked })}
+                                checked={model.vision}
+                                onChange={(e) => updateModel({ vision: e.target.checked })}
                               />
                               支持视觉输入
                             </label>
@@ -530,50 +493,57 @@ export function AgentSettingsForm({
                               <label>
                                 上下文预算
                                 <input
+                                  className="ui-input"
                                   aria-label="上下文预算"
+                                  aria-invalid={invalid === "contextWindow"}
+                                  aria-describedby="budget-help"
                                   type="number"
                                   required
                                   min="1024"
                                   max="2000000"
-                                  value={settings.contextWindow}
-                                  onChange={(e) => update({ contextWindow: e.target.value })}
+                                  value={model.contextWindow}
+                                  onChange={(e) => updateModel({ contextWindow: e.target.value })}
                                 />
                               </label>
                               <label>
                                 输出上限
                                 <input
+                                  className="ui-input"
                                   aria-label="输出上限"
+                                  aria-invalid={invalid === "maxTokens"}
+                                  aria-describedby="budget-help"
                                   type="number"
                                   required
                                   min="1"
-                                  max={settings.contextWindow}
-                                  value={settings.maxTokens}
-                                  onChange={(e) => update({ maxTokens: e.target.value })}
+                                  max={model.contextWindow}
+                                  value={model.maxTokens}
+                                  onChange={(e) => updateModel({ maxTokens: e.target.value })}
                                 />
                               </label>
                             </div>
-                            <p className="field-help">单位为 token；输出上限不能超过上下文预算。</p>
+                            <p id="budget-help" className={invalid ? "ui-field-error" : "field-help"}>
+                              {invalid === "contextWindow"
+                                ? "上下文预算须为 1024 到 2000000 之间的整数。"
+                                : invalid === "maxTokens"
+                                  ? "输出上限须为正整数，且不能超过上下文预算。"
+                                  : "单位为 token。输出上限不能超过上下文预算。"}
+                            </p>
                             <div className="settings-thinking">
                               <span>可用思考等级</span>
                               <div className="thinking-levels">
                                 {thinkingLevels
-                                  .filter((level) => level !== "ultra" || settings.api === "openai-completions")
+                                  .filter((level) => level !== "ultra" || service.api === "openai-completions")
                                   .map((level) => (
                                     <label key={level}>
                                       <input
                                         type="checkbox"
-                                        checked={settings.availableThinking.includes(level)}
+                                        checked={model.availableThinking.includes(level)}
                                         onChange={(e) => {
                                           const availableThinking = e.target.checked
-                                            ? [...settings.availableThinking, level]
-                                            : settings.availableThinking.filter((item) => item !== level);
+                                            ? [...model.availableThinking, level]
+                                            : model.availableThinking.filter((item) => item !== level);
                                           if (!availableThinking.length) return;
-                                          update({
-                                            availableThinking,
-                                            thinking: availableThinking.includes(settings.thinking)
-                                              ? settings.thinking
-                                              : availableThinking[0],
-                                          });
+                                          updateModel(withLevels(model, availableThinking));
                                         }}
                                       />
                                       {level === "off" ? "无" : level}
@@ -581,7 +551,7 @@ export function AgentSettingsForm({
                                   ))}
                               </div>
                               <p className="field-help">
-                                仅勾选该模型与端点实际支持的等级；ultra 仅适用于明确支持它的 Chat Completions 端点。
+                                仅勾选该模型与端点实际支持的等级。ultra 仅适用于明确支持它的 Chat Completions 端点。
                               </p>
                             </div>
                           </div>
@@ -590,27 +560,7 @@ export function AgentSettingsForm({
                     );
                   })}
                 </div>
-                <button
-                  type="button"
-                  className="agent-add-item"
-                  onClick={() => {
-                    const next = merged();
-                    const id = crypto.randomUUID();
-                    next.models.push({
-                      id,
-                      serviceId,
-                      name: "",
-                      model: "",
-                      contextWindow: 128000,
-                      maxTokens: 4096,
-                      availableThinking: ["off"],
-                      thinking: "off",
-                    });
-                    setDirty(true);
-                    switchTo(next, serviceId, id);
-                    setExpandedModelId(id);
-                  }}
-                >
+                <button type="button" className="agent-add-item" onClick={() => addModel(catalog.services, serviceId)}>
                   <Plus /> 添加模型
                 </button>
               </section>
@@ -624,8 +574,9 @@ export function AgentSettingsForm({
             <label>
               连接方式
               <select
+                className="ui-input"
                 aria-label="连接方式"
-                value={settings.proxy}
+                value={catalog.proxy}
                 onChange={(e) => update({ proxy: e.target.value as AgentSettings["proxy"] })}
               >
                 <ChoiceOption icon={Globe} value="direct">
@@ -639,25 +590,30 @@ export function AgentSettingsForm({
                 </ChoiceOption>
               </select>
             </label>
-            {settings.proxy === "custom" && (
+            {catalog.proxy === "custom" && (
               <label>
                 代理地址
                 <input
+                  className="ui-input"
                   aria-label="代理地址"
+                  aria-invalid={invalidProxy}
+                  aria-describedby="proxy-help"
                   type="url"
                   placeholder="http://127.0.0.1:7897"
-                  value={settings.proxyUrl}
+                  value={catalog.proxyUrl}
                   onChange={(e) => update({ proxyUrl: e.target.value })}
                   required
                 />
               </label>
             )}
-            <p className="field-help">
-              {settings.proxy === "direct"
-                ? "直接连接模型服务，不经过代理。"
-                : settings.proxy === "environment"
-                  ? "使用应用启动时的环境代理配置。"
-                  : "通过指定的 HTTP 或 HTTPS 代理连接模型服务。"}
+            <p id="proxy-help" className={invalidProxy ? "ui-field-error" : "field-help"}>
+              {invalidProxy
+                ? "请填写 HTTP 或 HTTPS 代理地址，不含凭据、查询参数或片段。"
+                : catalog.proxy === "direct"
+                  ? "直接连接模型服务，不经过代理。"
+                  : catalog.proxy === "environment"
+                    ? "使用应用启动时的环境代理配置。"
+                    : "通过指定的 HTTP 或 HTTPS 代理连接模型服务。"}
             </p>
           </section>
         ) : null}
@@ -667,34 +623,42 @@ export function AgentSettingsForm({
           <div className="settings-group-heading">
             <h2>Exa 网页搜索</h2>
           </div>
-          <p className="field-help">默认使用免费搜索服务。也可以填写自己的 Exa 密钥，使用对应账户的额度。</p>
+          <p id="exa-help" className="field-help">
+            默认使用免费搜索服务。也可以填写自己的 Exa 密钥，使用对应账户的额度。
+          </p>
           <label>
             Exa API key
             <input
+              className="ui-input"
               aria-label="Exa API key"
               type="password"
               autoComplete="off"
               disabled={busy}
-              value={exaKey}
-              placeholder={catalog?.search?.hasKey && !clearExaKey ? "已保存，留空保留" : "未配置，使用免费服务"}
+              value={exaKey ?? ""}
+              maxLength={8192}
+              aria-invalid={exaError}
+              aria-describedby={exaError ? "exa-error" : "exa-help"}
+              placeholder={
+                exaKey === null ? "保存后清除" : catalog.search?.hasKey ? "已保存，留空保留" : "未配置，使用免费服务"
+              }
               onChange={(e) => {
                 setExaKey(e.target.value);
-                setClearExaKey(false);
               }}
             />
           </label>
-          {catalog?.search?.keyError && !clearExaKey && (
-            <InlineMessage variant="error">Exa 密钥无法读取，请替换或移除。</InlineMessage>
+          {exaError && (
+            <InlineMessage id="exa-error" className="settings-feedback" variant="error">
+              Exa 密钥无法读取，请替换或移除。
+            </InlineMessage>
           )}
-          {catalog?.search?.hasKey && (
+          {catalog.search?.hasKey && (
             <label className="settings-checkbox">
               <input
                 type="checkbox"
                 disabled={busy}
-                checked={clearExaKey}
+                checked={exaKey === null}
                 onChange={(e) => {
-                  setClearExaKey(e.target.checked);
-                  if (e.target.checked) setExaKey("");
+                  setExaKey(e.target.checked ? null : "");
                 }}
               />
               移除 Exa 密钥
@@ -710,7 +674,7 @@ export function AgentSettingsForm({
         {message && (
           <InlineMessage
             variant={message === "已保存" ? "success" : "error"}
-            className={message === "已保存" ? "settings-feedback success" : "settings-feedback"}
+            className="settings-feedback"
             role="status"
           >
             {message === "已保存" && <Check />}

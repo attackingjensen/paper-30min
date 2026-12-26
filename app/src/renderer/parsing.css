@@ -1,19 +1,17 @@
-.parsing-settings {
-  max-width: 640px;
-}
-.parsing-settings .settings-group-heading h2 {
-  margin: 0;
-}
+@reference "./ui/tokens.css";
+
 .pdf-recovery {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
+  @apply tw:flex tw:max-h-[42dvh] tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:overflow-auto;
+  @apply tw:bg-surface-subtle tw:px-4 tw:py-3 tw:text-control;
   border-bottom: 1px solid var(--border);
 }
-.pdf-recovery span {
-  flex: 1 1 180px;
-  font-size: 13px;
+.pdf-recovery-status {
+  @apply tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:text-text-secondary;
+  overflow-wrap: anywhere;
+}
+.pdf-recovery-status strong {
+  @apply tw:font-semibold tw:text-text;
+}
+.pdf-recovery .pdf-recovery-status {
+  @apply tw:grow tw:basis-56;
 }

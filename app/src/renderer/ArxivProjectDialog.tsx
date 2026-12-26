@@ -1,8 +1,11 @@
 import { useRef, useState, type RefObject } from "react";
+import { diagnosticMessage } from "./arxivDiagnostic";
+import { PdfTaskStatus, runPdfImport } from "./PdfTaskStatus";
 import { ProjectLocation } from "./ProjectLocation";
 import type { ArxivReference, ImportDiagnostic } from "../shared/arxiv";
 import type { PdfParseTaskRecord } from "../shared/parsing";
 import type {
+  ArxivImportProgress,
   ArxivImportCommandResult,
   ArxivPdfFallbackCommandResult,
   ArxivPdfFallbackImportCommandResult,
@@ -21,6 +24,7 @@ export interface ArxivRecovery {
   name: string;
   parent: string;
   reference: ArxivReference;
+  stage: ArxivImportProgress["stage"];
   diagnostic: ImportDiagnostic | null;
   pdfTask: PdfParseTaskRecord | null;
 }
@@ -45,28 +49,14 @@ function errorMessage(error: unknown): string {
   return (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
 }
 
-function diagnosticMessage(diagnostic: ImportDiagnostic): string {
-  const key = diagnostic.messageKey.split(":", 1)[0];
-  if (key.startsWith("arxiv.reference."))
-    return "arXiv URL 或 ID 无效；请使用裸 ID、arXiv: 前缀或官方 abs/html/pdf URL。";
-  if (key.endsWith(".notFound"))
-    return key.startsWith("arxiv.html")
-      ? "未找到该固定版本的 arXiv HTML（404）。可恢复重试，或显式改用此版本 PDF。"
-      : "未找到该 arXiv ID 或指定版本（404）。";
-  if (key.endsWith(".forbidden")) return "arXiv 拒绝访问（403）；这不表示论文没有 HTML。";
-  if (key.endsWith(".rateLimited")) return "arXiv 请求受到限流（429）；请稍后恢复导入。";
-  if (key.endsWith(".stalled")) return "arXiv 下载长时间没有进度；工程与恢复记录已保留。";
-  if (key.endsWith(".tls")) return "arXiv 连接的 TLS 证书校验失败，未放宽安全检查。";
-  if (key.endsWith(".network")) return "无法连接或读取 arXiv 来源；请检查网络后恢复导入。";
-  if (key.endsWith(".http")) return "arXiv 返回了非预期 HTTP 响应；请稍后恢复导入。";
-  if (key === "arxiv.fetch.cancelled") return "已取消 arXiv 导入；工程与恢复记录已保留。";
-  if (key === "arxiv.fetch.budget") return "arXiv 响应超过安全预算，已中止导入。";
-  if (key === "arxiv.version.withdrawn") return "目标 arXiv 版本已撤稿，未自动改用其他版本。";
-  if (key === "arxiv.version.missing" || key === "arxiv.version.unresolved")
-    return "无法确定目标 arXiv 版本，未改用其他版本。";
-  if (key.startsWith("arxiv.convert.")) return "arXiv HTML 核心正文不可读，未发布可读工程。";
-  return "arXiv 导入未完成。";
-}
+const stages: Record<ImportDiagnostic["stage"], string> = {
+  resolve: "确定论文版本",
+  fetch: "获取 HTML 与资源",
+  snapshot: "保存来源快照",
+  convert: "转换正文",
+  validate: "检查正文",
+  publish: "发布正文",
+};
 
 export function ArxivProjectDialog({
   recovery,
@@ -93,6 +83,7 @@ export function ArxivProjectDialog({
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
   const [fallbackActive, setFallbackActive] = useState(false);
+  const stage = diagnostic?.stage ?? recovery?.stage;
   const fallbackEligible =
     Boolean(root) &&
     diagnostic !== null &&
@@ -170,35 +161,33 @@ export function ArxivProjectDialog({
       return;
     }
     if (result.outcome === "cancelled") {
-      setNotice("已取消 PDF 回退；工程、HTML 诊断和已下载快照均保留，可重试或恢复 HTML。");
+      setNotice("已取消 PDF 回退。工程和已有快照已保留，可重试或恢复 HTML 导入。");
     } else if (
       result.outcome === "stopped" ||
       (result.outcome === "incomplete" && result.diagnostic.code === "baidu-task-stopped")
     ) {
-      setNotice(
-        "已停止本机 PDF 回退等待；已受理的远端任务可能继续运行并产生费用。工程与恢复现场保留，current 尚未发布。",
-      );
-    } else if (result.outcome === "incomplete" || result.outcome === "snapshot-failed") {
-      setNotice(`PDF 回退未完成（${result.diagnostic.code}）：${result.diagnostic.messageKey}`);
-    } else {
+      setNotice("已停止本机 PDF 回退等待。已受理的远端任务可能继续运行并产生费用。");
+    } else if (result.outcome === "snapshot-failed") {
+      setNotice(`未能保存 PDF。${diagnosticMessage(result.diagnostic)}（${result.diagnostic.code}）`);
+    } else if (result.outcome === "candidate") {
       setPdfTask(null);
-      setNotice("PDF 回退已生成候选但尚未发布 current；工程已保留，请打开工程检查候选。");
+      setNotice("已生成 PDF 候选，尚未发布。请打开工程检查候选。");
     }
   }
 
-  async function resumePdfTask() {
+  async function resumePdfTask(jobId?: string) {
     if (!pdfTask || busy) return;
     const operationId = crypto.randomUUID();
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const pending = desktop.invoke<PdfImportCommandResult>({
-        type: "corePdfResume",
+      const pending = runPdfImport({
         root,
-        parseBatchId: pdfTask.parseBatchId,
         operationId,
-        ...(pdfTask.jobId === undefined ? {} : { jobId: pdfTask.jobId }),
+        sourceSnapshotId: pdfTask.parentSourceSnapshotId,
+        task: pdfTask,
+        jobId,
       });
       setCreating(operationId);
       setFallbackActive(true);
@@ -217,7 +206,7 @@ export function ArxivProjectDialog({
     if (!root || !diagnostic || busy || !fallbackEligible || reference?.version == null) return;
     const confirmed = await confirmAction({
       title: "确认 arXiv PDF 回退",
-      description: `HTML 导入尚未产生可读正文。确认后将下载 ${reference.canonicalId} 的 PDF；云端上传和可能产生的费用仍会再次单独确认。`,
+      description: `确认后将下载 ${reference.canonicalId} 的 PDF，已有快照时直接复用。上传解析和可能产生的费用会另行确认。`,
       confirmLabel: "下载 PDF 并继续",
       cancelLabel: "取消",
     });
@@ -233,7 +222,7 @@ export function ArxivProjectDialog({
         baseRevision: null,
       });
       if (!handoff.ok) {
-        setNotice(`无法准备 PDF 回退（${handoff.diagnostic.code}）：${handoff.diagnostic.messageKey}`);
+        setNotice(`无法准备 PDF 回退。${diagnosticMessage(handoff.diagnostic)}（${handoff.diagnostic.code}）`);
         return;
       }
       const operationId = crypto.randomUUID();
@@ -272,7 +261,11 @@ export function ArxivProjectDialog({
     <Modal
       open
       title="从 arXiv 新建工程"
-      description="优先导入指定版本的 HTML。下载 PDF 和上传解析前会分别确认。"
+      description={
+        root
+          ? "恢复导入会继续处理 HTML。PDF 解析需单独确认。"
+          : "优先导入指定版本的 HTML。下载 PDF 和上传解析前会分别确认。"
+      }
       allowDismiss={!busy}
       initialFocus={dialogInput}
       error={error}
@@ -293,61 +286,80 @@ export function ArxivProjectDialog({
         </>
       }
     >
-      <Field.Root validationMode="onBlur">
-        <Field.Label>arXiv URL 或 ID</Field.Label>
-        <Field.Control
-          ref={dialogInput}
-          value={input}
-          disabled={busy || Boolean(root)}
-          onChange={(event) => setInput(event.target.value)}
-          placeholder="2401.01234v2 或 https://arxiv.org/abs/2401.01234"
-          required
-        />
-        <Field.Description>支持新旧式 ID、arXiv: 前缀和官方 abs/html/pdf URL。</Field.Description>
-        <Field.Error match="valueMissing">请输入 arXiv URL 或 ID。</Field.Error>
-      </Field.Root>
-      <Field.Root validationMode="onBlur">
-        <Field.Label>工程名称</Field.Label>
-        <Field.Control
-          value={name}
-          disabled={busy || Boolean(root)}
-          onChange={(event) => {
-            setName(event.target.value);
-            setError("");
-          }}
-          required
-        />
-        <Field.Error match="valueMissing">请输入工程名称。</Field.Error>
-      </Field.Root>
-      <ProjectLocation
-        name={name}
-        parent={parent}
-        makeDefault={makeDefault}
-        busy={busy}
-        previewId="arxiv-project-preview"
-        onParentChange={root ? undefined : setParent}
-        onDefaultChange={setMakeDefault}
-        onError={setError}
-      />
-      {root && (
+      {root ? (
+        <div className="arxiv-recovery">
+          <strong>arXiv · {reference?.canonicalId ?? input}</strong>
+          <span className="path source-path">{root}</span>
+          <span role="status">
+            {published
+              ? "正文已发布"
+              : busy
+                ? fallbackActive
+                  ? "正在处理 PDF"
+                  : "正在导入 HTML"
+                : stage
+                  ? `HTML 导入中断 · ${stages[stage]}`
+                  : "HTML 导入中断"}
+          </span>
+        </div>
+      ) : (
         <>
-          <label>恢复工程</label>
-          <div className="path source-path">{root}</div>
+          <Field.Root validationMode="onBlur">
+            <Field.Label>arXiv URL 或 ID</Field.Label>
+            <Field.Control
+              ref={dialogInput}
+              value={input}
+              disabled={busy}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="2401.01234v2 或 https://arxiv.org/abs/2401.01234"
+              required
+            />
+            <Field.Description>支持新旧式 ID、arXiv: 前缀和官方 abs/html/pdf URL。</Field.Description>
+            <Field.Error match="valueMissing">请输入 arXiv URL 或 ID。</Field.Error>
+          </Field.Root>
+          <Field.Root validationMode="onBlur">
+            <Field.Label>工程名称</Field.Label>
+            <Field.Control
+              value={name}
+              disabled={busy}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError("");
+              }}
+              required
+            />
+            <Field.Error match="valueMissing">请输入工程名称。</Field.Error>
+          </Field.Root>
+          <ProjectLocation
+            name={name}
+            parent={parent}
+            makeDefault={makeDefault}
+            busy={busy}
+            previewId="arxiv-project-preview"
+            onParentChange={setParent}
+            onDefaultChange={setMakeDefault}
+            onError={setError}
+          />
         </>
       )}
-      {diagnostic && (
+      {!published && diagnostic && (
         <InlineMessage variant="error" className="arxiv-diagnostic">
           <strong>{diagnosticMessage(diagnostic)}</strong>
           <code>{diagnostic.code}</code>
-          <small>{diagnostic.messageKey}</small>
           {diagnostic.errorDetail && <small>{diagnostic.errorDetail}</small>}
         </InlineMessage>
       )}
       {notice && <InlineMessage variant="warning">{notice}</InlineMessage>}
       {!published && pdfTask && (
-        <Button className="arxiv-fallback-action" disabled={busy} onClick={() => void resumePdfTask()}>
-          恢复 PDF 任务
-        </Button>
+        <div className="arxiv-recovery">
+          <PdfTaskStatus
+            key={pdfTask.parseBatchId}
+            task={pdfTask}
+            busy={busy}
+            onResume={(jobId) => void resumePdfTask(jobId)}
+            arxiv
+          />
+        </div>
       )}
       {!published && !pdfTask && fallbackEligible && diagnostic && (
         <Button className="arxiv-fallback-action" disabled={busy} onClick={() => void fallbackToPdf()}>

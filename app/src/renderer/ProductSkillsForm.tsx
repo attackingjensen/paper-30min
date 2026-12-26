@@ -6,6 +6,7 @@ import { Button, IconButton } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { ChoiceOption } from "./ui/Choice";
 import { InlineMessage } from "./ui/Feedback";
+import "./settings.css";
 
 export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => void }) {
   const [skills, setSkills] = useState<ProductSkill[]>([]);
@@ -39,13 +40,7 @@ export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => vo
     onDirty(!!dirty);
     return () => onDirty(false);
   }, [dirty, onDirty]);
-  useEffect(() => {
-    const prevent = (event: BeforeUnloadEvent) => {
-      if (dirty) event.preventDefault();
-    };
-    window.addEventListener("beforeunload", prevent);
-    return () => window.removeEventListener("beforeunload", prevent);
-  }, [dirty]);
+
   async function save() {
     if (!current) return;
     setBusy(true);
@@ -84,39 +79,53 @@ export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => vo
   }
   return (
     <div className="product-skills-form">
-      <label htmlFor="product-skill">产品 Skill</label>
-      <select
-        id="product-skill"
-        value={active}
-        disabled={busy || !!dirty}
-        onChange={(event) => {
-          const skill = skills.find((item) => item.id === event.target.value)!;
-          setActive(skill.id);
-          setContent(skill.content);
-          setError("");
-          setStatus("");
-        }}
-      >
-        {skills.map((skill) => (
-          <ChoiceOption icon={Sparkles} key={skill.id} value={skill.id}>
-            {skill.name}
-          </ChoiceOption>
-        ))}
-      </select>
-      <label htmlFor="skill-content">提示词</label>
-      <textarea
-        id="skill-content"
-        value={content}
-        disabled={busy || !current}
-        spellCheck={false}
-        onChange={(event) => {
-          setContent(event.target.value);
-          setStatus("");
-        }}
-      />
-      <div className="row">
+      <p className="settings-intro">修改提示词只影响之后的调用，已保存的对话保留原版本。</p>
+      <section className="settings-group">
+        <label htmlFor="product-skill">产品 Skill</label>
+        <select
+          className="ui-input"
+          id="product-skill"
+          aria-describedby={dirty ? "skill-dirty" : undefined}
+          value={active}
+          disabled={busy || !!dirty}
+          onChange={(event) => {
+            const skill = skills.find((item) => item.id === event.target.value)!;
+            setActive(skill.id);
+            setContent(skill.content);
+            setError("");
+            setStatus("");
+          }}
+        >
+          {skills.map((skill) => (
+            <ChoiceOption icon={Sparkles} key={skill.id} value={skill.id}>
+              {skill.name}
+            </ChoiceOption>
+          ))}
+        </select>
+        {dirty && (
+          <p id="skill-dirty" className="field-help">
+            保存或重新载入提示词后可切换 Skill。
+          </p>
+        )}
+        <label htmlFor="skill-content">提示词</label>
+        <textarea
+          className="ui-input"
+          id="skill-content"
+          aria-invalid={!!error}
+          aria-describedby={error ? "skill-error" : undefined}
+          value={content}
+          disabled={busy || !current}
+          spellCheck={false}
+          onChange={(event) => {
+            setContent(event.target.value);
+            setError("");
+            setStatus("");
+          }}
+        />
+      </section>
+      <div className="settings-save-row">
         <Button variant="primary" disabled={busy || !dirty} onClick={() => void save()}>
-          <Save /> 保存提示词
+          <Save /> {busy ? "处理中…" : "保存提示词"}
         </Button>
         <IconButton
           label="重新载入提示词"
@@ -131,7 +140,11 @@ export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => vo
         </IconButton>
         {status && <InlineMessage variant="success">{status}</InlineMessage>}
       </div>
-      {error && <InlineMessage variant="error">{error}</InlineMessage>}
+      {error && (
+        <InlineMessage className="settings-feedback" id="skill-error" variant="error">
+          {error}
+        </InlineMessage>
+      )}
       {confirmReload && (
         <ConfirmDialog
           title="未保存的提示词"
