@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:42Z'
-updated_date: '2026-12-26T14:44:56Z'
+updated_date: '2026-12-26T14:54:10Z'
 field_updated_at:
   status: '2026-12-26T14:43:27.202Z'
   assignee: '2026-12-26T14:43:27.202Z'
-  content: '2026-12-26T14:44:56.751Z'
+  content: '2026-12-26T14:54:10.378Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -58,3 +58,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 1. 前置核对 TASK-5、7 和现行样式入口，在 f14fa11 生产构建按 doc-17 校准自然波动。2. 隔离工作树并行核查工作台及公共控件、阅读与冲突处理、Agent 与设置，清除旧规则，保留特殊样式边界。3. 共享控件、界面状态与验证输出集中集成，审计与性能采样分开。4. 分区复核改动，再以跨页 Electron 回归、窄窗与键盘实测、生产性能对照和 CI 验收，按项记录证据与限制。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+对照 TASK-5 覆盖表与 TASK-7 校准记录，以 PR #219 合并后的 f14fa11 为改动前样本。当前脚本比 2e94c95 新增翻译通知数和查询数，已在原生产构建固定 1440×960、缩放 1、受控服务下运行 calibrate:runtime，普通与长文各 10 次通过，校准数据存 ui-tailwind-17/evidence/before。390×740、保留左栏的笔记列表实测长文件名引起内容区额外横向滚动 607px，改动后同输入为 0，既有页签条独立滚动。基线与新图见 evidence/old、new 的 notes-mobile.png。
+<!-- SECTION:NOTES:END -->
