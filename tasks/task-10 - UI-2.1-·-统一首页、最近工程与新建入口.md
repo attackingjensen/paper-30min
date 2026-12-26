@@ -5,10 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:10Z'
-updated_date: '2026-12-26T09:16:34Z'
+updated_date: '2026-12-26T09:17:19Z'
 field_updated_at:
   status: '2026-12-26T09:16:34.156Z'
   assignee: '2026-12-26T09:16:34.156Z'
+  content: '2026-12-26T09:17:19.769Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -44,3 +45,9 @@ workflow_history:
 - [ ] #2 创建时可检查来源、名称和位置。重名、不可写或最近工程失效时能看懂原因并重新选择，不覆盖已有目录。
 - [ ] #3 首页与创建表单使用统一 Tailwind 控件。在 Electron 验证新建、取消、重开和窄窗键盘操作，取消后焦点回到入口。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+保留现有创建流程与工程归属。复用 Tailwind 控件整理首页和两种创建表单，移除替代的首页样式。在 Electron 检查窄窗键盘、取消还焦、重名及无法访问时的恢复、新建与重开。
+<!-- SECTION:PLAN:END -->
