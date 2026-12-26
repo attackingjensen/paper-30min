@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:17Z'
-updated_date: '2026-12-26T07:28:07Z'
+updated_date: '2026-12-26T15:33:13Z'
 field_updated_at:
   status: '2026-12-26T07:17:31.670Z'
   assignee: '2026-12-26T07:02:11.607Z'
-  content: '2026-12-26T07:28:07.353Z'
+  content: '2026-12-26T15:33:13.076Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -75,7 +75,7 @@ D2 本地独立评审稿 Paper30Min-D2.html。按 App.tsx 的当前页签和单�
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-确认工作台、Agent 和阅读修正往返方案，保留中右两张独立圆角卡片，已同步 doc-14。验证对象为独立 D2，真实客户端由后续任务实施和验证。
+确认工作台、Agent 和阅读修正往返方案，保留中右两张独立圆角卡片，已同步 doc-14。本任务验证了独立 D2 原型。真实客户端已完成迁移，跨页面验收见 TASK-17。
 <!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
