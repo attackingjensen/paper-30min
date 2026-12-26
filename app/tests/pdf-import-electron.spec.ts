@@ -519,17 +519,18 @@ test("pdf-import 已打开的受管原页被同尺寸文件替换后不可用，
   await fs.writeFile(file, replacement);
   const refresh = page.getByRole("button", { name: "刷新工程", exact: true });
   await refresh.click();
-  await expect(page.locator(".pdf-error")).toContainText("摘要不符");
+  const error = page.getByRole("region", { name: "PDF 查看器" }).getByRole("alert");
+  await expect(error).toContainText("摘要不符");
   await expect(page.locator(".pdf-reader")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "返回正文" })).toBeVisible();
   await page.getByRole("tab", { name: "原始论文", exact: true }).click();
   await expect(page.locator(".full-reader")).toContainText("Second page text");
   await page.getByRole("tab", { name: "paper.pdf", exact: true }).click();
-  await expect(page.locator(".pdf-error")).toContainText("原页不可用");
+  await expect(error).toContainText("原页不可用");
   await fs.writeFile(file, bytes);
   await refresh.click();
   await expectOriginalPage();
-  await expect(page.locator(".pdf-error")).toHaveCount(0);
+  await expect(error).toHaveCount(0);
   expect(counts.posts).toBe(1);
 });
 

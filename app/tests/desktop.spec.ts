@@ -38,13 +38,23 @@ test("解析设置加密保存 Token，损坏配置可清除恢复", async () =>
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "解析模型", exact: true }).click();
   await page.getByLabel("百度任务地址", { exact: true }).fill(endpoint);
-  await page.getByLabel("百度 Token", { exact: true }).fill("desktop-parsing-secret");
+  const token = page.getByLabel("百度 Token", { exact: true });
+  await token.fill("desktop-parsing-secret");
   await page.getByRole("button", { name: "保存解析配置" }).click();
   await expect(page.getByRole("status")).toContainText("解析配置已保存");
   await page.screenshot({ path: "test-results/parsing-settings.png" });
   await page.setViewportSize({ width: 650, height: 850 });
   await page.screenshot({ path: "test-results/parsing-settings-narrow.png", animations: "disabled" });
   await page.setViewportSize({ width: 1440, height: 960 });
+  const configured = page.getByText("已配置", { exact: true });
+  await expect(configured).toBeVisible();
+  const savedColor = await configured.evaluate((el) => getComputedStyle(el).color);
+  await token.fill("replacement");
+  const pending = page.getByText("待保存", { exact: true });
+  await expect(pending).toBeVisible();
+  await expect(pending).not.toHaveCSS("color", savedColor);
+  await token.clear();
+  await expect(configured).toHaveCSS("color", savedColor);
   expect(await fs.readFile(path.join(sandbox, "profile/parsing-settings.json"), "utf8")).not.toContain(
     "desktop-parsing-secret",
   );
@@ -2328,6 +2338,7 @@ test("UI 页签切换、窄窗菜单和文件弹窗保留焦点、附件及草�
   await selected.press("ArrowLeft");
   await expect(selected).toHaveText(names[1]);
   await button("所有页签").click();
+  await expect(page.getByRole("menuitem", { name: names[1] })).toHaveAttribute("aria-current", "page");
   await page.getByRole("menuitem", { name: names[2] }).click();
   await expect(selected).toHaveText(names[2]);
 
@@ -2373,6 +2384,8 @@ test("UI 面板独立滚动，收放和键盘调宽保留文档位置及会话�
   await page.getByRole("button", { name: "所有工程" }).click();
   const root = path.join(sandbox, "projects/研究工程");
   await fs.writeFile(path.join(root, "notes/阅读记录.txt"), "实验步骤\n".repeat(160));
+  const longName = "Appendix".repeat(14) + ".txt";
+  await fs.writeFile(path.join(root, "notes", longName), "附录内容");
   const session = SessionManager.create(root, path.join(root, ".pi/sessions"));
   session.appendMessage({ role: "user", content: "历史问题\n".repeat(120), timestamp: Date.now() });
   await page.getByRole("button", { name: /^研究工程/ }).click();
@@ -2413,13 +2426,19 @@ test("UI 面板独立滚动，收放和键盘调宽保留文档位置及会话�
   await expect(reader).toHaveJSProperty("scrollTop", 300);
   await page.screenshot({ path: "test-results/ui2-panels-desktop.png" });
 
-  await page.setViewportSize({ width: 390, height: 700 });
+  await page.setViewportSize({ width: 390, height: 740 });
   await expect(page.getByRole("button", { name: "展开 Agent" })).toBeVisible();
   await page.getByRole("button", { name: "展开左侧栏" }).press("Enter");
   await expect(file).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "阅读导航" }).press("Enter");
   await page.getByRole("button", { name: "笔记", exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "笔记" })).toBeVisible();
+  const note = reader.getByRole("button", { name: longName, exact: true });
+  await expect(note).toBeVisible();
+  expect(await reader.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await note.press("Enter");
+  await expect(reader).toContainText("附录内容");
+  expect(await reader.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.getByRole("button", { name: "展开 Agent" }).press("Enter");
   await expect(page.getByLabel("Agent 消息")).toBeInViewport({ ratio: 1 });
   await expect(page.getByLabel("Agent 消息")).toHaveValue("待补充");
@@ -3075,10 +3094,10 @@ test("UI 工作台选中态与装饰图标消费统一语义色", async () => {
   const avatar = page.locator(".avatar");
   await expect(avatar).toHaveCSS("background-color", tokens.accentSoft);
   await expect(avatar).toHaveCSS("color", tokens.accentInk);
-  const selectedNav = page.locator(".nav.selected").first();
+  const selectedNav = page.getByRole("navigation", { name: "阅读导航" }).locator('[aria-current="page"]');
   await expect(selectedNav).toHaveCSS("color", tokens.text);
   await expect(selectedNav).toHaveCSS("background-color", tokens.surfaceSelected);
-  await expect(page.locator('.file-tab.active > button[role="tab"] svg')).toHaveCSS("color", tokens.accentInk);
+  await expect(page.getByRole("tab", { selected: true }).locator("svg")).toHaveCSS("color", tokens.accentInk);
 });
 
 test("UI reduced-motion 与三种窗口宽度保持焦点和布局", async () => {

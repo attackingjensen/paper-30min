@@ -255,7 +255,7 @@ export function MarkdownDocument({
     <section className="markdown-document">
       <div className="markdown-actions">
         {readOnly ? (
-          <span className="muted">只读出处字典</span>
+          <span className="tw:text-muted">只读出处字典</span>
         ) : (
           <div className="switch" role="group" aria-label="Markdown 视图">
             {(
@@ -272,7 +272,7 @@ export function MarkdownDocument({
           </div>
         )}
         {!readOnly && (
-          <span className="muted" role="status">
+          <span className="tw:text-muted" role="status">
             {draft.saving ? "正在保存…" : conflict ? "已暂停自动保存" : dirty ? "未保存" : "已保存"}
           </span>
         )}
