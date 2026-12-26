@@ -1,12 +1,11 @@
+@reference "./ui/tokens.css";
+
 :root {
   font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-size-control);
   font-synthesis: none;
   --sidebar: 232px;
-  --aside: 336px;
-  --radius: var(--radius-panel);
-  --panel-motion: 350ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 * {
   box-sizing: border-box;
@@ -27,10 +26,10 @@ button {
   background: none;
   border: 0;
   padding: 7px 9px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   text-align: left;
 }
-button:hover {
+button:where(:enabled:not(.button)):hover {
   background: var(--surface-hover);
 }
 button:disabled {
@@ -39,8 +38,9 @@ button:disabled {
 }
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-width) solid var(--focus);
   outline-offset: 2px;
 }
 button svg {
@@ -71,17 +71,6 @@ h2 {
 h3 {
   font-size: 14px;
 }
-button.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 1px solid var(--accent);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-button.primary:hover {
-  background: var(--accent-hover);
-}
 .muted {
   color: var(--muted);
 }
@@ -100,16 +89,6 @@ button.primary:hover {
   justify-content: space-between;
   gap: 8px;
 }
-.icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 5px;
-  color: var(--muted);
-  flex-shrink: 0;
-}
 .pill {
   font-size: 11px;
   padding: 3px 7px;
@@ -120,361 +99,232 @@ button.primary:hover {
   white-space: nowrap;
 }
 .top {
-  height: 42px;
-  display: flex;
-  align-items: center;
-  padding: 0 18px;
-  gap: 13px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  @apply tw:flex tw:h-[42px] tw:shrink-0 tw:items-center tw:gap-3 tw:px-4 tw:text-control tw:text-text-secondary;
 }
 .brand {
-  font-weight: 650;
-  color: var(--text);
+  @apply tw:font-semibold tw:text-text;
 }
 .brand-mark {
-  color: var(--text-secondary);
+  @apply tw:text-accent-ink;
 }
 .spacer {
-  flex: 1;
+  @apply tw:flex-1;
 }
 .slash {
-  color: var(--muted);
+  @apply tw:text-muted;
+}
+#root:has(> .shell) {
+  @apply tw:flex tw:h-dvh tw:flex-col;
 }
 .shell {
-  position: relative;
-  display: flex;
-  height: calc(100dvh - 42px);
-  padding: 0 9px 9px 0;
+  @apply tw:relative tw:flex tw:min-h-0 tw:flex-1 tw:pr-2 tw:pb-2;
 }
 .panel-resizer {
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 2;
-  flex-shrink: 0;
-  position: relative;
-  outline: none;
+  @apply tw:relative tw:z-2 tw:w-2 tw:shrink-0 tw:cursor-col-resize tw:touch-none tw:outline-none;
 }
 .panel-resizer::after {
   content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  left: calc(50% - 1px);
-  background: transparent;
-  clip-path: polygon(50% 0, 75% 15%, 100% 40%, 100% 60%, 75% 85%, 50% 100%, 25% 85%, 0 60%, 0 40%, 25% 15%);
+  @apply tw:absolute tw:inset-y-2 tw:left-[3px] tw:w-0.5 tw:rounded-full;
 }
-.panel-resizer:hover::after,
+.panel-resizer:hover::after {
+  @apply tw:bg-muted;
+}
 .panel-resizer:focus-visible::after,
 .resizing .panel-resizer:focus::after {
-  background: var(--muted);
-}
-.resizing .panel-resizer:focus::after {
-  background: var(--text-secondary);
+  @apply tw:bg-focus;
 }
 .left-resizer {
-  width: 8px;
-  margin-left: -8px;
-  margin-top: 38px;
+  @apply tw:-ml-2;
 }
 .right-resizer {
-  width: 8px;
-  margin-right: -8px;
+  @apply tw:-mr-2;
 }
 .resizing,
 .resizing * {
   cursor: col-resize !important;
   user-select: none;
 }
-.resizing .sidebar-slot,
-.resizing .right-slot,
-.resizing .frame {
-  transition: none;
-}
 .sidebar-slot {
-  width: var(--sidebar);
-  flex-shrink: 0;
-  overflow: hidden;
+  @apply tw:w-(--sidebar) tw:shrink-0 tw:overflow-hidden;
   transition: width var(--panel-motion);
 }
 .left-collapsed .sidebar-slot {
-  width: 0;
+  @apply tw:w-0;
 }
 .sidebar {
-  width: var(--sidebar);
-  height: 100%;
-  flex-shrink: 0;
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-height: 0;
+  @apply tw:flex tw:h-full tw:w-(--sidebar) tw:flex-col tw:overflow-y-auto tw:overscroll-contain tw:pl-3 tw:pr-4;
+  scrollbar-width: thin;
+  container-type: inline-size;
 }
 .workspace {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  padding: 4px 2px 19px;
-}
-.workspace > svg {
-  margin-left: auto;
-  color: var(--muted);
+  @apply tw:flex tw:h-[38px] tw:shrink-0 tw:items-center tw:gap-2 tw:px-2 tw:pb-2 tw:font-semibold;
 }
 .avatar {
-  width: 23px;
-  height: 23px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  display: grid;
-  place-items: center;
-  color: var(--accent-ink);
+  @apply tw:grid tw:size-6 tw:place-items-center tw:rounded-control tw:bg-accent-soft tw:text-accent-ink;
 }
 .nav {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  margin: 2px 0;
-  color: var(--text-secondary);
-  min-height: 32px;
+  @apply tw:my-0.5 tw:flex tw:min-h-8 tw:w-full tw:shrink-0 tw:items-center tw:gap-2 tw:px-2 tw:py-1 tw:text-control tw:text-text-secondary;
 }
-.nav span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.nav span,
+.project-name span,
+.filetree span {
+  @apply tw:min-w-0 tw:truncate;
 }
-.nav.selected {
-  color: var(--text);
-  background: var(--surface-selected);
-  font-weight: 550;
+.nav.selected,
+.filetree button[aria-current="page"] {
+  @apply tw:bg-surface-selected tw:font-medium tw:text-text;
+}
+.nav.selected svg,
+.filetree button[aria-current="page"] svg,
+.project-name svg {
+  @apply tw:text-accent-ink;
 }
 .section-label {
-  color: var(--muted);
-  font-size: 11px;
-  margin: 25px 8px 10px;
+  @apply tw:mx-2 tw:mt-6 tw:mb-2 tw:text-[11px] tw:text-muted;
 }
 .project-name {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 12px;
-  margin: 0 8px 7px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 20px;
-}
-.project-dot {
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 10px;
-  flex-shrink: 0;
+  @apply tw:mx-2 tw:flex tw:min-h-6 tw:items-center tw:gap-2 tw:font-semibold;
 }
 .switch {
-  display: flex;
-  padding: 3px;
-  background: var(--surface-selected);
-  border-radius: var(--radius-control);
-  margin: 18px 6px 8px;
-  flex-shrink: 0;
+  @apply tw:mt-3 tw:mb-2 tw:flex tw:shrink-0 tw:rounded-control tw:bg-surface-selected tw:p-0.5;
 }
 .switch button {
-  flex: 1;
-  text-align: center;
-  font-size: 11px;
-  padding: 5px;
+  @apply tw:min-h-7 tw:flex-1 tw:p-1 tw:text-center tw:text-control tw:text-text-secondary;
 }
-.switch .active {
-  background: var(--surface);
+.switch button[aria-pressed="true"] {
+  @apply tw:bg-surface tw:text-text;
   box-shadow: var(--control-shadow);
 }
 .left-nav {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  @apply tw:min-h-16 tw:flex-1 tw:overflow-x-hidden tw:overflow-y-auto tw:overscroll-contain;
   scrollbar-width: thin;
-  overscroll-behavior: contain;
 }
 .sidebar-footer {
-  display: flex;
-  align-items: center;
-  height: 40px;
-  margin: 14px -14px -10px;
-  padding: 0 14px;
+  @apply tw:mt-2 tw:flex tw:h-10 tw:shrink-0 tw:items-center;
   border-top: 1px solid var(--border);
-  flex-shrink: 0;
 }
-.filetree details {
-  margin: 5px 0;
+.sidebar :is(button, summary):focus-visible {
+  outline-offset: -2px;
 }
-.filetree summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  color: var(--text-secondary);
-  padding: 6px 3px;
-  overflow-wrap: anywhere;
+.filetree summary,
+.filetree button {
+  @apply tw:flex tw:min-h-8 tw:w-full tw:cursor-pointer tw:items-center tw:gap-1 tw:rounded-control tw:p-1 tw:text-control tw:text-text-secondary;
+}
+.filetree summary:hover {
+  @apply tw:bg-surface-hover;
+}
+.filetree summary > svg:first-child {
+  @apply tw:size-3 tw:text-muted;
+}
+.filetree details[open] > summary > svg:first-child {
+  rotate: 90deg;
 }
 .filetree details > .filetree {
-  padding-left: 12px;
+  @apply tw:pl-4;
 }
 .filetree button {
-  display: flex;
-  gap: 5px;
-  font-size: 11px;
-  width: 100%;
-  padding: 7px 3px;
+  @apply tw:pl-5;
 }
-.filetree button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@container (width < 160px) {
+  .workspace,
+  .nav {
+    @apply tw:gap-1 tw:px-1;
+  }
+  .switch button {
+    @apply tw:px-0;
+  }
+  .filetree details > .filetree {
+    @apply tw:pl-2;
+  }
+  .filetree button {
+    @apply tw:pl-2;
+  }
 }
 .frame {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  margin-left: 0;
+  @apply tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:overflow-hidden;
   transition: margin-left var(--panel-motion);
 }
+.left-collapsed .frame {
+  @apply tw:ml-2;
+}
 .tabs {
-  height: 38px;
-  padding: 0 8px 7px 4px;
-  background: var(--canvas);
-  overflow: hidden;
-  flex-shrink: 0;
+  @apply tw:flex tw:h-[38px] tw:shrink-0 tw:items-center tw:gap-1 tw:bg-canvas tw:pb-2;
 }
 .file-tabs {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  overflow-x: auto;
+  @apply tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-1 tw:overflow-x-auto;
   scrollbar-width: none;
-  height: 100%;
 }
 .file-tab {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  border-radius: 10px;
-  color: var(--text-secondary);
-  width: 180px;
-  min-width: 180px;
-  max-width: 180px;
-  flex: 0 0 180px;
-}
-.file-tab.active {
-  background: var(--surface);
-  box-shadow: var(--control-shadow);
-  color: var(--text);
+  @apply tw:flex tw:h-[30px] tw:w-[180px] tw:max-w-full tw:shrink-0 tw:items-center tw:rounded-control tw:pr-1 tw:text-text-secondary;
 }
 .file-tab:hover {
-  background: var(--surface-hover);
+  @apply tw:bg-surface-hover;
 }
-.file-tab.active:hover {
-  background: var(--surface);
+.file-tab.active {
+  @apply tw:bg-surface tw:text-text;
+  box-shadow: var(--control-shadow);
 }
 .file-tab > button[role="tab"] {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  padding: 4px 5px 4px 10px;
-  gap: 7px;
-  font-size: 12px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  background: transparent;
+  @apply tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2 tw:overflow-hidden tw:bg-transparent tw:py-1 tw:pr-1 tw:pl-2 tw:text-control;
+}
+.file-tab button:focus-visible {
+  outline-offset: -2px;
 }
 .file-tab > button[role="tab"] span {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @apply tw:truncate;
 }
 .file-tab > button[role="tab"] svg {
-  color: var(--muted);
-  width: 13px;
-  height: 13px;
+  @apply tw:size-3.5 tw:text-muted;
 }
 .file-tab.active > button[role="tab"] svg {
-  color: var(--accent-ink);
+  @apply tw:text-accent-ink;
 }
 .file-tab .icon {
-  opacity: 0;
-  width: 22px;
-  height: 22px;
-  margin-right: 3px;
+  @apply tw:size-6;
 }
-.file-tab:hover .icon,
-.file-tab:focus-within .icon {
-  opacity: 1;
+.file-tab:not(:hover, :focus-within, .active) .icon {
+  @apply tw:opacity-0;
 }
 .file-tab .icon svg {
-  width: 12px;
-  height: 12px;
+  @apply tw:size-3;
 }
 .body {
-  display: flex;
-  min-height: 0;
-  flex: 1;
+  @apply tw:flex tw:min-h-0 tw:flex-1;
+}
+.main,
+.right {
+  @apply tw:rounded-panel tw:bg-surface;
+  border: 1px solid var(--border);
 }
 .main {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-  position: relative;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  @apply tw:relative tw:min-w-0 tw:flex-1 tw:overflow-auto tw:overscroll-contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 .toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0 24px;
-  background: var(--surface-subtle);
+  @apply tw:sticky tw:top-0 tw:z-1 tw:flex tw:h-11 tw:items-center tw:gap-2 tw:bg-surface tw:px-3 tw:text-control tw:text-text-secondary;
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
-  color: var(--muted);
 }
 .toolbar-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
+  @apply tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2 tw:overflow-hidden;
 }
 .toolbar-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @apply tw:truncate;
 }
 .toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  @apply tw:flex tw:shrink-0 tw:items-center tw:gap-1;
 }
-.toolbar-actions button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.choice-menu.document-menu {
+  @apply tw:m-0 tw:min-w-44;
+  max-width: min(300px, var(--available-width));
+  max-height: min(320px, var(--available-height));
+  animation: dialog-in var(--popup-transition);
+}
+.document-menu:focus:not(:focus-visible) {
+  outline: none;
+}
+.document-menu:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
 }
 .article {
   max-width: 830px;
@@ -510,20 +360,6 @@ button.primary:hover {
   color: var(--text-secondary);
   margin-top: 30px;
 }
-.borderbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  font-size: 12px;
-  box-shadow: var(--control-shadow);
-}
-.empty {
-  padding: 35px 10px;
-  text-align: center;
-  color: var(--muted);
-}
 .document-row {
   display: flex;
   align-items: center;
@@ -533,28 +369,16 @@ button.primary:hover {
   border-bottom: 1px solid var(--border);
 }
 .right-slot {
-  width: var(--aside);
-  margin-left: 8px;
-  flex-shrink: 0;
-  overflow: hidden;
+  @apply tw:ml-2 tw:w-(--aside) tw:shrink-0 tw:overflow-hidden;
   transition:
     width var(--panel-motion),
     margin-left var(--panel-motion);
 }
 .right-collapsed .right-slot {
-  width: 0;
-  margin-left: 0;
+  @apply tw:ml-0 tw:w-0;
 }
 .right {
-  width: var(--aside);
-  height: 100%;
-  flex-shrink: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-subtle);
+  @apply tw:flex tw:h-full tw:w-(--aside) tw:flex-col tw:overflow-hidden;
 }
 .settings-workspace {
   display: flex;
@@ -599,50 +423,6 @@ button.primary:hover {
   padding: 14px 0;
   border-bottom: 1px solid var(--border);
 }
-.start {
-  max-width: 760px;
-  margin: 60px auto;
-  padding: 0 30px;
-}
-.start-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 30px;
-}
-.start-heading > svg {
-  width: 28px;
-  height: 28px;
-}
-.start-heading h1 {
-  margin: 0;
-  flex: 1;
-}
-.start-actions {
-  margin-bottom: 50px;
-}
-.start h2 {
-  margin-bottom: 16px;
-}
-.recent {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 18px 4px;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-}
-.recent span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.recent small {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 6px;
-}
 .notice {
   display: flex;
   align-items: center;
@@ -661,20 +441,12 @@ button.primary:hover {
   color: var(--danger);
   border-bottom: 1px solid var(--danger-border);
 }
-body:has(.notice) .shell,
 body:has(.notice) .settings-workspace {
   height: calc(100dvh - 86px);
-}
-.form-error {
-  color: var(--danger);
-}
-.left-collapsed .frame {
-  margin-left: 10px;
 }
 @media (max-width: 1150px) {
   :root {
     --sidebar: 205px;
-    --aside: 295px;
   }
   .article {
     padding: 35px 32px;
@@ -682,31 +454,26 @@ body:has(.notice) .settings-workspace {
 }
 @media (max-width: 900px) {
   .right-resizer {
-    display: none;
+    @apply tw:hidden;
   }
   .right-slot {
-    position: absolute;
-    right: 9px;
-    top: 38px;
-    bottom: 10px;
-    width: 300px;
-    margin-left: 0;
+    @apply tw:absolute tw:top-[38px] tw:right-2 tw:bottom-2 tw:z-3 tw:ml-0 tw:rounded-panel;
     box-shadow: var(--drawer-shadow);
-    z-index: 3;
-    border-radius: 10px;
     transition:
       transform var(--panel-motion),
       opacity var(--panel-motion),
-      visibility 350ms;
+      visibility var(--panel-motion);
+  }
+  .right-slot,
+  .right-collapsed .right-slot {
+    @apply tw:w-[min(336px,calc(100%_-_16px))];
   }
   .right {
-    width: 300px;
+    @apply tw:w-full;
   }
   .right-collapsed .right-slot {
-    width: 300px;
+    @apply tw:invisible tw:opacity-0;
     transform: translateX(8px);
-    opacity: 0;
-    visibility: hidden;
   }
   .article {
     padding: 30px 25px;
@@ -717,37 +484,19 @@ body:has(.notice) .settings-workspace {
     --sidebar: 155px;
   }
   .top {
-    padding: 0 10px;
-    gap: 8px;
+    @apply tw:gap-2 tw:px-2;
   }
   .top > .tiny {
-    display: none;
+    @apply tw:hidden;
   }
   .sidebar {
-    padding: 10px 8px;
-  }
-  .workspace {
-    font-size: 11px;
-  }
-  .avatar,
-  .workspace > svg {
-    display: none;
-  }
-  .switch {
-    margin: 12px 0 8px;
-  }
-  .switch button {
-    font-size: 10px;
+    @apply tw:px-2;
   }
   .article {
     padding: 25px 18px;
   }
   .article h1 {
     font-size: 21px;
-  }
-  .toolbar {
-    padding: 0 12px;
-    gap: 8px;
   }
   .settings-nav {
     width: 155px;
@@ -759,27 +508,9 @@ body:has(.notice) .settings-workspace {
   .settings-content h1 {
     font-size: 21px;
   }
-  .modal {
-    padding: 20px;
-  }
-  .sidebar-footer {
-    margin-left: -8px;
-    margin-right: -8px;
-  }
-  .start {
-    margin: 35px auto;
-  }
-  .right-slot,
-  .right-collapsed .right-slot,
-  .right {
-    width: 260px;
-  }
-  .start-actions {
-    align-items: stretch;
-  }
-  .start-actions button {
-    justify-content: center;
-  }
+}
+.resizing :is(.sidebar-slot, .right-slot, .frame) {
+  transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar-slot,

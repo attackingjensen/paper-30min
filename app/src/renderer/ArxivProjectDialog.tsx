@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
-import { FolderOpen } from "lucide-react";
+import { ProjectLocation } from "./ProjectLocation";
 import type { ArxivReference, ImportDiagnostic } from "../shared/arxiv";
 import type { PdfParseTaskRecord } from "../shared/parsing";
 import type {
@@ -65,7 +65,6 @@ function diagnosticMessage(diagnostic: ImportDiagnostic): string {
   if (key === "arxiv.version.missing" || key === "arxiv.version.unresolved")
     return "无法确定目标 arXiv 版本，未改用其他版本。";
   if (key.startsWith("arxiv.convert.")) return "arXiv HTML 核心正文不可读，未发布可读工程。";
-  if (key.startsWith("arxiv.import.createFailed")) return "无法创建本地工程，请检查名称和保存位置。";
   return "arXiv 导入未完成。";
 }
 
@@ -94,25 +93,11 @@ export function ArxivProjectDialog({
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
   const [fallbackActive, setFallbackActive] = useState(false);
-  const separator = parent.includes("\\") ? "\\" : "/";
   const fallbackEligible =
     Boolean(root) &&
     diagnostic !== null &&
     reference?.version != null &&
     (diagnostic.stage !== "resolve" || diagnostic.code === "arxiv-abs-fetch-failed");
-
-  async function chooseParent() {
-    setBusy(true);
-    setError("");
-    try {
-      const folder = await desktop.choose("folder");
-      if (folder) setParent(folder);
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function openPublished() {
     if (busy || !published) return;
@@ -149,6 +134,13 @@ export function ArxivProjectDialog({
       if (result.ok) {
         setPublished(true);
         await onCreated(result.root, parent, makeDefault);
+        return;
+      }
+      if (result.diagnostic.code === "arxiv-import-create-failed") {
+        setDiagnostic(null);
+        setError(
+          result.diagnostic.messageKey.replace(/^arxiv\.import\.createFailed:/, "") || "请检查工程名称和保存位置。",
+        );
         return;
       }
       setDiagnostic(result.diagnostic);
@@ -280,9 +272,10 @@ export function ArxivProjectDialog({
     <Modal
       open
       title="从 arXiv 新建工程"
-      description="输入 arXiv URL 或 ID，优先导入固定版本 HTML；不会在未经确认时下载 PDF 或调用云端解析。"
+      description="优先导入指定版本的 HTML。下载 PDF 和上传解析前会分别确认。"
       allowDismiss={!busy}
       initialFocus={dialogInput}
+      error={error}
       finalFocus={returnFocus}
       onClose={onClose}
       onSubmit={(event) => {
@@ -318,31 +311,24 @@ export function ArxivProjectDialog({
         <Field.Control
           value={name}
           disabled={busy || Boolean(root)}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError("");
+          }}
           required
         />
         <Field.Error match="valueMissing">请输入工程名称。</Field.Error>
       </Field.Root>
-      <label>保存位置</label>
-      <div className="location">
-        <span className="path">{parent || "请选择工程文件夹"}</span>
-        <Button disabled={busy || Boolean(root)} onClick={() => void chooseParent()}>
-          <FolderOpen /> 选择位置
-        </Button>
-      </div>
-      <label>完整工程路径</label>
-      <output className="path preview" data-testid="arxiv-project-preview">
-        {parent ? parent.replace(/[\\/]$/, "") + separator + name : "尚未选择保存位置"}
-      </output>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={makeDefault}
-          disabled={busy}
-          onChange={(event) => setMakeDefault(event.target.checked)}
-        />
-        将此位置设为默认工程文件夹
-      </label>
+      <ProjectLocation
+        name={name}
+        parent={parent}
+        makeDefault={makeDefault}
+        busy={busy}
+        previewId="arxiv-project-preview"
+        onParentChange={root ? undefined : setParent}
+        onDefaultChange={setMakeDefault}
+        onError={setError}
+      />
       {root && (
         <>
           <label>恢复工程</label>
@@ -350,7 +336,7 @@ export function ArxivProjectDialog({
         </>
       )}
       {diagnostic && (
-        <InlineMessage variant="error" className="form-error arxiv-diagnostic">
+        <InlineMessage variant="error" className="arxiv-diagnostic">
           <strong>{diagnosticMessage(diagnostic)}</strong>
           <code>{diagnostic.code}</code>
           <small>{diagnostic.messageKey}</small>
@@ -358,11 +344,6 @@ export function ArxivProjectDialog({
         </InlineMessage>
       )}
       {notice && <InlineMessage variant="warning">{notice}</InlineMessage>}
-      {error && (
-        <InlineMessage variant="error" className="form-error">
-          {error}
-        </InlineMessage>
-      )}
       {!published && pdfTask && (
         <Button className="arxiv-fallback-action" disabled={busy} onClick={() => void resumePdfTask()}>
           恢复 PDF 任务

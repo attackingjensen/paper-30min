@@ -266,9 +266,7 @@ export function MarkdownDocument({
       {draft.external !== undefined && (
         <InlineMessage variant="warning" className="markdown-conflict" role="alert">
           <span>文档已在外部修改。你的编辑已保留，尚未覆盖磁盘文件。</span>
-          <Button className="borderbtn" onClick={() => setShowConflict(!showConflict)}>
-            查看双方内容
-          </Button>
+          <Button onClick={() => setShowConflict(!showConflict)}>查看双方内容</Button>
           <small>Agent 整合将在后续接入。</small>
         </InlineMessage>
       )}

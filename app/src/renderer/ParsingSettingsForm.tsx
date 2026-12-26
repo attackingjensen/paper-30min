@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FileSearch, KeyRound, Save, Trash2 } from "lucide-react";
 import { defaultParsingSettings, type ParsingSettings } from "../shared/parsing";
 import { Button } from "./ui/Button";
+import { ChoiceOption } from "./ui/Choice";
 import { InlineMessage } from "./ui/Feedback";
 import "./parsing.css";
 
@@ -65,7 +66,9 @@ export function ParsingSettingsForm() {
               value={settings.model}
               onChange={(event) => setSettings({ ...settings, model: event.target.value })}
             >
-              <option>PaddleOCR-VL-1.6</option>
+              <ChoiceOption icon={FileSearch} value="PaddleOCR-VL-1.6">
+                PaddleOCR-VL-1.6
+              </ChoiceOption>
             </select>
           </label>
           <label htmlFor="parsing-endpoint">

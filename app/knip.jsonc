@@ -9,7 +9,7 @@
     "tests/*.audit.ts",
     "tests/*.perf.ts",
   ],
-  "project": ["src/**/*.{ts,tsx,cts}", "tests/**/*.ts", "scripts/**/*.mjs", "*.ts"],
+  "project": ["src/**/*.{ts,tsx,cts,css}", "tests/**/*.ts", "scripts/**/*.mjs", "*.ts"],
   "includeEntryExports": true,
   // 外部安全工具由开发机或 CI 安装，不是 npm 依赖。
   "ignoreBinaries": ["gitleaks"],

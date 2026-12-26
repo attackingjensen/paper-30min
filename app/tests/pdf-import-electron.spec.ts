@@ -584,6 +584,9 @@ test("pdf-import 真实 Electron 拒绝上传确认：零 POST、零任务记录
   const snapshot = await snapshotPdf(root);
   const { run } = startImport(root, snapshot.sourceSnapshotId);
   await expect(confirmDialog()).toBeVisible();
+  await page.mouse.click(4, 4);
+  await expect(confirmDialog()).toBeVisible();
+  expect(counts.posts).toBe(0);
   await page.getByRole("button", { name: "取消", exact: true }).click();
   const result = await run;
   expect(result.outcome).toBe("cancelled");

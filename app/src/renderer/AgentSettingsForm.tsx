@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, KeyRound, Pencil, Plus, Save, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Check, ChevronDown, KeyRound, Pencil, Plus, Save, SlidersHorizontal, Trash2, Globe } from "lucide-react";
 import { Button, IconButton } from "./ui/Button";
+import { ChoiceOption } from "./ui/Choice";
 import { InlineMessage } from "./ui/Feedback";
 import "./agent.css";
 import {
@@ -376,9 +377,15 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
                       } else update({ api });
                     }}
                   >
-                    <option value="openai-completions">OpenAI 兼容 Chat Completions</option>
-                    <option value="openai-responses">OpenAI Responses</option>
-                    <option value="anthropic-messages">Anthropic Messages</option>
+                    <ChoiceOption icon={Globe} value="openai-completions">
+                      OpenAI 兼容 Chat Completions
+                    </ChoiceOption>
+                    <ChoiceOption icon={Globe} value="openai-responses">
+                      OpenAI Responses
+                    </ChoiceOption>
+                    <ChoiceOption icon={Globe} value="anthropic-messages">
+                      Anthropic Messages
+                    </ChoiceOption>
                   </select>
                 </label>
                 <label>
@@ -600,9 +607,15 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
                 value={settings.proxy}
                 onChange={(e) => update({ proxy: e.target.value as AgentSettings["proxy"] })}
               >
-                <option value="direct">直连</option>
-                <option value="environment">环境代理</option>
-                <option value="custom">指定 HTTP/HTTPS 代理</option>
+                <ChoiceOption icon={Globe} value="direct">
+                  直连
+                </ChoiceOption>
+                <ChoiceOption icon={Globe} value="environment">
+                  环境代理
+                </ChoiceOption>
+                <ChoiceOption icon={Globe} value="custom">
+                  指定 HTTP/HTTPS 代理
+                </ChoiceOption>
               </select>
             </label>
             {settings.proxy === "custom" && (

@@ -1,314 +1,216 @@
+@reference "./tokens.css";
+
 #root {
-  isolation: isolate;
+  @apply tw:isolate;
 }
+
 .button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 5px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 11px;
+  @apply tw:inline-flex tw:min-h-8 tw:items-center tw:justify-center tw:gap-2 tw:rounded-control tw:px-3 tw:py-1;
+  @apply tw:bg-surface tw:text-control tw:text-text-secondary;
   font-weight: 500;
+  border: 1px solid var(--border-strong);
   line-height: 1.2;
   box-shadow: var(--control-shadow);
   transition:
     background-color var(--control-transition),
     border-color var(--control-transition),
-    box-shadow var(--control-transition),
-    color var(--control-transition);
+    box-shadow var(--control-transition);
 }
-.button:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-hover);
-  color: var(--text);
+.button:where(:enabled:hover) {
+  @apply tw:bg-surface-hover;
 }
-.button:active {
-  background: var(--surface-selected);
+.button:where(:enabled:active) {
+  @apply tw:bg-surface-selected;
   box-shadow: var(--control-inset);
 }
 .button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
+  @apply tw:border-accent tw:bg-accent tw:text-on-accent;
 }
-.button.primary:hover {
-  border-color: var(--accent-hover);
-  background: var(--accent-hover);
-  color: var(--on-accent);
+.button.primary:enabled:is(:hover, :active) {
+  @apply tw:border-accent-hover tw:bg-accent-hover;
 }
-.button.primary:active {
-  background: var(--accent-hover);
+.button.primary:enabled:active {
   box-shadow: var(--primary-inset);
 }
-.button.ghost {
-  border-color: transparent;
-  background: transparent;
-  color: var(--accent-ink);
+.button:where(.ghost, .danger) {
+  @apply tw:border-transparent tw:bg-transparent tw:text-accent-ink;
   box-shadow: none;
 }
-.button.ghost:hover {
-  background: var(--accent-soft);
+.button:where(.ghost:enabled:hover) {
+  @apply tw:bg-accent-soft;
 }
 .button.danger {
-  border-color: transparent;
-  background: transparent;
-  color: var(--danger);
-  box-shadow: none;
+  @apply tw:text-danger;
 }
-.button.danger:hover {
-  background: var(--danger-soft);
+.button.danger:enabled:hover {
+  @apply tw:bg-danger-soft;
 }
-.button:disabled {
-  cursor: default;
-  opacity: 0.48;
+.button:where(.icon) {
+  @apply tw:size-7 tw:min-h-6 tw:min-w-6 tw:shrink-0 tw:p-1 tw:text-muted;
 }
-.button.icon {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 5px;
-  color: var(--muted);
-}
-.button:focus-visible,
-.ui-input:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
+
 .ui-field {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
+  @apply tw:flex tw:min-w-0 tw:flex-col tw:gap-2;
 }
-.ui-field-label {
-  color: var(--text-secondary);
-  font-size: 11px;
+.ui-field-label,
+.modal-form > label {
+  @apply tw:text-control tw:text-text-secondary;
   font-weight: 500;
 }
 .ui-input {
-  width: 100%;
-  min-height: 35px;
-  padding: 7px 10px;
+  @apply tw:min-h-9 tw:w-full tw:rounded-control tw:bg-surface tw:px-3 tw:py-2 tw:text-control tw:text-text;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 11px;
-  transition:
-    background-color var(--control-transition),
-    border-color var(--control-transition),
-    box-shadow var(--control-transition);
+  transition: border-color var(--control-transition);
 }
-.ui-input:hover {
-  border-color: var(--muted);
+.ui-input:where(:enabled:hover) {
+  @apply tw:border-muted;
+}
+.ui-input:disabled {
+  @apply tw:bg-surface-subtle tw:text-muted;
 }
 .ui-input[data-invalid] {
-  border-color: var(--danger);
+  @apply tw:border-danger;
 }
 .ui-field-description,
 .ui-field-error {
-  margin: 0;
-  font-size: 10px;
+  @apply tw:m-0 tw:text-control;
   line-height: 1.55;
 }
-.ui-field-description {
-  color: var(--muted);
-}
-.ui-field-error {
-  color: var(--danger);
-}
-.inline-message {
-  color: var(--text-secondary);
-}
-.inline-message.error {
-  color: var(--danger);
-}
-.inline-message.success {
-  color: var(--success);
-}
-.inline-message.warning {
-  color: var(--warning);
+.ui-field-description,
+.empty,
+.source-path {
+  @apply tw:text-muted;
 }
 .empty {
-  color: var(--muted);
+  @apply tw:px-3 tw:py-8 tw:text-center;
 }
+.inline-message {
+  @apply tw:text-control tw:text-text-secondary;
+  overflow-wrap: anywhere;
+}
+.ui-field-error,
+.inline-message.error {
+  @apply tw:text-danger;
+}
+.inline-message.success {
+  @apply tw:text-success;
+}
+.inline-message.warning {
+  @apply tw:text-warning;
+}
+
 .modal::backdrop {
   background: var(--backdrop);
-  animation: backdrop-in var(--popup-transition);
-}
-.modal:not([open]) {
-  display: none;
-}
-.modal[open] {
   animation: dialog-in var(--popup-transition);
-}
-@keyframes backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
   }
 }
 .modal {
-  position: fixed;
-  z-index: 101;
-  inset: 0;
-  margin: auto;
-  display: flex;
-  flex-direction: column;
+  @apply tw:fixed tw:inset-0 tw:m-auto tw:h-fit tw:flex-col tw:overflow-auto tw:rounded-panel tw:p-0;
+  @apply tw:bg-surface tw:text-text;
   width: 510px;
-  height: fit-content;
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 48px);
-  padding: 0;
-  overflow: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  color: var(--text);
   box-shadow: var(--overlay-shadow);
+  overflow-wrap: anywhere;
+}
+.modal[open] {
+  @apply tw:flex;
+  animation: dialog-in var(--popup-transition);
 }
 .ui-dialog-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 14px 12px 20px;
+  @apply tw:flex tw:shrink-0 tw:items-start tw:justify-between tw:gap-4 tw:bg-surface tw:py-3 tw:pr-4 tw:pl-5;
   border-bottom: 1px solid var(--border);
 }
 .ui-dialog-title {
-  margin: 0;
-  padding-top: 5px;
+  @apply tw:m-0 tw:pt-1;
   font-size: 17px;
   line-height: 1.4;
 }
-.ui-dialog-close {
-  flex: 0 0 auto;
+.modal > p {
+  @apply tw:m-0 tw:px-5 tw:pt-4 tw:text-control;
+  line-height: 1.75;
 }
 .ui-dialog-description {
-  margin: 0;
-  padding: 12px 20px 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.55;
+  @apply tw:text-muted;
 }
 .modal-form {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  padding: 18px 20px 0;
-}
-.modal-form > .ui-field {
-  margin-bottom: 1px;
-}
-.modal-form > label {
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 500;
-}
-.source-path {
-  color: var(--muted);
+  @apply tw:flex tw:shrink-0 tw:flex-col tw:gap-3 tw:px-5 tw:pt-4;
 }
 .location {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  @apply tw:flex tw:items-center tw:gap-3;
 }
 .location span {
-  flex: 1;
-  min-width: 0;
+  @apply tw:min-w-0 tw:flex-1;
 }
 .location button {
-  flex-shrink: 0;
+  @apply tw:shrink-0;
 }
 .preview {
-  display: block;
-  padding: 12px;
-  border-radius: var(--radius-control);
-  background: var(--surface-hover);
+  @apply tw:block tw:rounded-control tw:bg-surface-hover tw:p-3;
 }
 .modal .checkbox {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-secondary);
-  font-size: 11px;
+  @apply tw:flex tw:items-center tw:gap-2 tw:text-control tw:text-text-secondary;
 }
 .modal input[type="checkbox"] {
   accent-color: var(--accent);
 }
-.modal > p {
-  margin: 0;
-  padding: 16px 20px 0;
-  font-size: 12px;
-  line-height: 1.9;
-}
 .modal > dl {
-  margin: 14px 20px 0;
+  @apply tw:mx-5 tw:mt-4 tw:mb-0;
 }
 .modal > .modal-footer {
-  margin: 14px 0 0;
+  @apply tw:mt-4;
 }
 .modal-form > .modal-footer {
-  margin: 14px -20px 0;
+  @apply tw:-mx-5 tw:mt-1;
 }
 .modal-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 14px 20px;
+  @apply tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:justify-end tw:gap-2 tw:bg-surface-subtle tw:px-5 tw:py-4;
   border-top: 1px solid var(--border);
-  background: var(--surface-subtle);
 }
-.modal .form-error {
-  margin: 0;
+.modal-footer .error {
+  @apply tw:max-h-[20dvh] tw:basis-full tw:overflow-auto tw:border-0 tw:rounded-control tw:p-2;
+}
+@media (min-height: 400px) {
+  .modal {
+    scroll-padding-block: 64px 80px;
+  }
+  .modal:has(.modal-footer .error) {
+    scroll-padding-bottom: calc(88px + 20dvh);
+  }
+  .ui-dialog-heading {
+    @apply tw:sticky tw:top-0 tw:z-1;
+  }
+  .modal-footer {
+    @apply tw:sticky tw:bottom-0;
+  }
 }
 .modal .arxiv-diagnostic {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  overflow-wrap: anywhere;
+  @apply tw:flex tw:flex-col tw:gap-1;
 }
 .modal .arxiv-diagnostic small {
-  color: var(--text-secondary);
+  @apply tw:text-text-secondary;
 }
 .modal .arxiv-fallback-action {
-  align-self: flex-start;
+  @apply tw:self-start;
 }
 .pdf-upload-confirm dl {
-  font-size: 12px;
+  @apply tw:text-control;
   line-height: 1.8;
-  margin: 12px 0;
 }
 .pdf-upload-confirm dt {
-  color: var(--muted);
-  margin-top: 8px;
+  @apply tw:mt-2 tw:text-muted;
 }
 .pdf-upload-confirm dd {
-  margin: 2px 0 0;
+  @apply tw:mx-0 tw:mt-0.5 tw:mb-0;
 }
 .pdf-upload-hash {
+  @apply tw:break-all;
   font-family: monospace;
-  word-break: break-all;
 }
 @media (prefers-reduced-motion: reduce) {
   .button,

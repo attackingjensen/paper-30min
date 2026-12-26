@@ -229,7 +229,9 @@ test("project-core 另一进程占用时提示并保留笔记名称，释放后�
     await page.getByLabel("笔记名称").fill("草稿.md");
     const submit = page.getByRole("button", { name: "创建笔记", exact: true });
     await submit.click();
-    await expect(page.getByRole("dialog").getByRole("note")).toContainText("占用");
+    const conflict = page.getByRole("dialog", { name: "新建笔记" }).getByRole("alert");
+    await expect(conflict).toBeVisible();
+    await expect(conflict).toContainText("占用");
     await expect(page.getByLabel("笔记名称")).toHaveValue("草稿.md");
     await expect(fs.stat(note)).rejects.toMatchObject({ code: "ENOENT" });
     await other.dispatch({ type: "closeProject", root });

@@ -146,37 +146,13 @@
   color: var(--accent);
 }
 .session-switch {
-  position: relative;
   flex: 1;
   min-width: 0;
   margin-left: 5px;
 }
 .session-switch select {
-  appearance: none;
   width: 100%;
-  padding: 6px 22px 6px 8px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
   font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: pointer;
-}
-.session-switch select:hover {
-  background: var(--surface-hover);
-}
-.session-switch > svg {
-  position: absolute;
-  right: 4px;
-  top: 8px;
-  width: 12px;
-  height: 12px;
-  color: var(--muted);
-  pointer-events: none;
 }
 .agent-head .icon {
   width: 26px;
@@ -231,7 +207,7 @@
 }
 .chat-message {
   margin-bottom: 18px;
-  font-size: 13px;
+  font-size: var(--font-size-message);
   line-height: 1.85;
   min-width: 0;
 }
@@ -442,128 +418,56 @@
   outline: none;
   background: transparent;
   padding: 0 3px;
-  font-size: 13px;
+  font-size: var(--font-size-control);
   line-height: 1.8;
 }
 .composer textarea::placeholder {
   color: var(--muted);
 }
-.composer-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 10px;
-  gap: 6px;
-}
+.composer-foot,
 .composer-config {
-  font-size: 11px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.model-picker {
-  position: relative;
-  min-width: 0;
-}
-.model-picker-trigger {
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 150px;
-  padding: 4px 5px;
-  color: var(--text-secondary);
-  font-size: 11px;
 }
-.model-picker-trigger span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.model-picker-trigger svg {
-  width: 12px;
-  height: 12px;
-  flex: none;
-}
-.model-picker-menu {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: -4px;
-  z-index: 20;
-  width: min(240px, calc(100vw - 44px));
-  padding: 7px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  box-shadow: var(--overlay-shadow);
-}
-.model-picker-menu input {
-  width: 100%;
-  height: 30px;
-  padding: 5px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  background: var(--surface);
-  font-size: 12px;
-}
-.model-picker-options {
-  max-height: 210px;
-  overflow: auto;
-  padding-top: 5px;
-}
-.model-picker-options button {
-  display: flex;
+.composer-foot {
   justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  padding: 7px 8px;
-  border-radius: 5px;
-  font-size: 12px;
-  text-align: left;
-  color: var(--text-secondary);
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
-.model-picker-options button:hover {
-  background: var(--surface-hover);
+.composer-config {
+  anchor-name: --composer-config;
+  flex: 1 1 194px;
+  min-width: 0;
 }
-.model-picker-options button.active {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+.composer-foot > .row {
+  margin-left: auto;
+  flex-wrap: nowrap;
 }
-.model-picker-options small {
+.model-picker-trigger {
+  flex: 1;
+}
+.composer-config .model-settings-link {
   color: var(--muted);
-  font-size: 10px;
-}
-.composer-config select {
-  max-width: 92px;
-  border: 0;
-  background: transparent;
-  padding: 4px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-.model-settings-link {
-  color: var(--muted);
-  padding: 5px;
-  font-size: 11px;
 }
 .model-settings-link svg {
   width: 13px;
   height: 13px;
 }
-.composer-foot .icon {
+.composer-foot > :where(.row) .icon {
   background: var(--accent);
   color: var(--on-accent);
   width: 29px;
   height: 29px;
   min-width: 29px;
   min-height: 29px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
 }
-.composer-foot .icon:hover {
+.composer-foot > :where(.row) .icon:hover {
   background: var(--accent-hover);
   color: var(--on-accent);
 }
-.composer-foot .icon:disabled {
+.composer-foot > :where(.row) .icon:disabled {
   background: var(--surface-selected);
   color: var(--muted);
   opacity: 1;
@@ -618,11 +522,6 @@
 .latest-message svg {
   width: 12px;
   height: 12px;
-}
-.session-switch select:focus-visible,
-.agent-settings select:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 .settings-content:has(.agent-model-layout) {
   padding-top: 36px;
@@ -836,7 +735,7 @@
 }
 .agent-settings label {
   display: block;
-  font-size: 12px;
+  font-size: var(--font-size-control);
   margin: 12px 0 0;
   color: var(--text-secondary);
 }
@@ -853,7 +752,7 @@
   background: var(--surface-subtle);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-control);
 }
 .agent-settings input::placeholder {
   color: var(--muted);
@@ -979,7 +878,6 @@
 }
 .settings-save-row .primary {
   padding: 9px 16px;
-  font-size: 12px;
 }
 .settings-save-row svg {
   width: 14px;
@@ -1084,18 +982,4 @@
 .mention-menu strong {
   display: block;
   font-size: 12px;
-}
-.mention-menu button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px;
-}
-.mention-menu button[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.mention-menu small {
-  display: block;
-  opacity: 0.65;
 }

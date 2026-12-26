@@ -14,8 +14,13 @@ import {
   FileOutput,
   Globe,
   Brain,
+  Check,
+  FileText,
+  MessagesSquare,
+  Cpu,
 } from "lucide-react";
 import { AgentMessage } from "./AgentMessage";
+import { ChoiceMenu, ChoiceOption } from "./ui/Choice";
 import { IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
 import type { ChatAttachment } from "../shared/chat-input";
@@ -49,18 +54,21 @@ export function AgentPanel({
   const view = useSyncExternalStore(drafts.subscribe, drafts.snapshot);
   const { active, text, attachments } = view;
   const [materials, setMaterials] = useState<ChatAttachment[]>([]);
+  const [attachmentOpen, setAttachmentOpen] = useState(false);
   const [mention, setMention] = useState<{ from: number; to: number; query: string }>();
   const [choice, setChoice] = useState(0);
   const [preview, setPreview] = useState<{ title: string; text: string }>();
   const choices = materials.filter((item) =>
     `${item.label} ${item.value}`.toLowerCase().includes(mention?.query.toLowerCase() ?? ""),
   );
+  function attached(item: ChatAttachment) {
+    return attachments.find((value) => value.kind === item.kind && value.value === item.value);
+  }
   function choose(item: ChatAttachment) {
     if (!mention) return;
-    const exists = attachments.some((value) => value.kind === item.kind && value.value === item.value);
     drafts.edit({
       text: text.slice(0, mention.from) + text.slice(mention.to),
-      attachments: exists ? attachments : [...attachments, item],
+      attachments: attached(item) ? attachments : [...attachments, item],
     });
     setMention(undefined);
     inputRef.current?.focus();
@@ -71,9 +79,16 @@ export function AgentPanel({
     setMention(match ? { from: end - match[1].length - 1, to: end, query: match[1] } : undefined);
     setChoice(0);
   }
-  const mentionOpen = !!mention;
+  const materialsOpen = !!mention || attachmentOpen;
+  const mentionList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    mentionList.current?.querySelector("[data-highlighted]")?.scrollIntoView({ block: "nearest" });
+  }, [choice, materials, mention]);
   useEffect(() => {
-    if (!mentionOpen) return;
+    if (!materialsOpen) {
+      setMaterials([]);
+      return;
+    }
     let disposed = false;
     void window.desktop
       .agent<ChatAttachment[]>({ type: "materials", root })
@@ -86,12 +101,10 @@ export function AgentPanel({
     return () => {
       disposed = true;
     };
-  }, [root, mentionOpen]);
+  }, [root, materialsOpen]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [catalog, setCatalog] = useState<AgentSettings>();
-  const [modelOpen, setModelOpen] = useState(false);
-  const [modelQuery, setModelQuery] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
@@ -182,7 +195,6 @@ export function AgentPanel({
           thinking,
         }),
       );
-      setModelOpen(false);
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -243,34 +255,35 @@ export function AgentPanel({
         <span>Agent</span>
         <div className="session-switch">
           {(sessions.length > 0 || detached.length > 0) && (
-            <>
-              <select
-                aria-label="会话"
-                value={active}
-                onChange={(e) => {
-                  follow.current = true;
-                  setAwayFromBottom(false);
-                  drafts.select(e.target.value);
-                  setPreview(undefined);
-                  setMention(undefined);
-                  setError("");
-                }}
-              >
-                {!active && !detached.includes("") && <option value="">选择会话</option>}
-                {detached.map((id) => (
-                  <option key={id} value={id}>
-                    未发送的草稿 {id.slice(0, 8)}
-                  </option>
-                ))}
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                    {s.busy ? " · 运行中" : ""}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown />
-            </>
+            <select
+              aria-label="会话"
+              value={active}
+              onChange={(e) => {
+                follow.current = true;
+                setAwayFromBottom(false);
+                drafts.select(e.target.value);
+                setPreview(undefined);
+                setMention(undefined);
+                setError("");
+              }}
+            >
+              {!active && !detached.includes("") && (
+                <ChoiceOption icon={MessagesSquare} value="">
+                  选择会话
+                </ChoiceOption>
+              )}
+              {detached.map((id) => (
+                <ChoiceOption icon={MessagesSquare} key={id} value={id}>
+                  未发送的草稿 {id.slice(0, 8)}
+                </ChoiceOption>
+              ))}
+              {sessions.map((s) => (
+                <ChoiceOption icon={MessagesSquare} key={s.id} value={s.id}>
+                  {s.title}
+                  {s.busy ? " · 运行中" : ""}
+                </ChoiceOption>
+              ))}
+            </select>
           )}
         </div>
         <IconButton
@@ -416,7 +429,13 @@ export function AgentPanel({
             </section>
           )}
           {mention && (
-            <div className="mention-menu" role="listbox" aria-label="选择文档或 Skill">
+            <div
+              ref={mentionList}
+              className="mention-menu"
+              role="listbox"
+              aria-multiselectable="true"
+              aria-label="选择文档或 Skill"
+            >
               {(["document", "skill"] as const).map((kind) => (
                 <section key={kind}>
                   <strong>{kind === "document" ? "工程文档" : "产品 Skills"}</strong>
@@ -425,13 +444,17 @@ export function AgentPanel({
                     .map((item) => (
                       <button
                         role="option"
-                        aria-selected={choices.indexOf(item) === choice}
+                        className="choice-row"
+                        data-highlighted={choices[choice] === item || undefined}
+                        aria-selected={!!attached(item)}
                         key={item.value}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => choose(item)}
                       >
-                        {item.label}
-                        <small>{item.value}</small>
+                        {kind === "document" ? <FileText aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+                        <span>{item.label}</span>
+                        {item.value !== item.label && <small>{item.value}</small>}
+                        {attached(item) && <Check aria-hidden="true" />}
                       </button>
                     ))}
                 </section>
@@ -450,6 +473,7 @@ export function AgentPanel({
               drafts.edit({ text: e.target.value });
               updateMention(e.target);
             }}
+            onBlur={() => setMention(undefined)}
             onSelect={(event) => updateMention(event.currentTarget)}
             onKeyDown={(event) => {
               if (mention && !event.nativeEvent.isComposing) {
@@ -486,64 +510,54 @@ export function AgentPanel({
           />
           <div className="composer-foot">
             <div className="composer-config">
-              <div
-                className="model-picker"
-                onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) setModelOpen(false);
+              <ChoiceMenu
+                label="附件"
+                text="附件"
+                search="搜索附件"
+                multiple
+                onOpenChange={(open) => {
+                  setAttachmentOpen(open);
+                  if (open) setMention(undefined);
                 }}
-              >
-                <button
-                  className="model-picker-trigger"
-                  type="button"
-                  title="选择模型"
-                  aria-label="选择模型"
-                  aria-expanded={modelOpen}
-                  onClick={() => {
-                    setModelOpen(!modelOpen);
-                    setModelQuery("");
-                  }}
-                >
-                  <span>{selectedModel?.name || selectedModel?.model || "选择模型"}</span>
-                  <ChevronDown />
-                </button>
-                {modelOpen && (
-                  <div className="model-picker-menu">
-                    <input
-                      autoFocus
-                      aria-label="搜索模型"
-                      placeholder="搜索模型或服务"
-                      value={modelQuery}
-                      onChange={(e) => setModelQuery(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") setModelOpen(false);
-                      }}
-                    />
-                    <div className="model-picker-options">
-                      {catalog?.models
-                        .filter((model) => {
-                          const service = catalog.services.find((item) => item.id === model.serviceId);
-                          return `${model.name} ${model.model} ${service?.name}`
-                            .toLowerCase()
-                            .includes(modelQuery.toLowerCase());
-                        })
-                        .map((model) => {
-                          const service = catalog.services.find((item) => item.id === model.serviceId);
-                          return (
-                            <button
-                              type="button"
-                              key={model.id}
-                              className={model.id === catalog.selectedModelId ? "active" : ""}
-                              onClick={() => void selectModel(model.id)}
-                            >
-                              <span>{model.name || model.model || "未命名模型"}</span>
-                              <small>{service?.name}</small>
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
-              </div>
+                items={
+                  attachmentOpen
+                    ? materials.map((item) => ({
+                        id: `${item.kind}:${item.value}`,
+                        value: item,
+                        icon: item.kind === "document" ? FileText : Sparkles,
+                        label: item.kind === "document" ? item.label.split("/").at(-1)! : item.label,
+                        detail: item.kind === "document" ? "文档" : "Skill",
+                        keywords: item.value,
+                        selected: !!attached(item),
+                      }))
+                    : []
+                }
+                onChoose={(item) => {
+                  const existing = attached(item);
+                  drafts.edit({
+                    attachments: existing ? attachments.filter((value) => value !== existing) : [...attachments, item],
+                  });
+                  setPreview(undefined);
+                }}
+              />
+              <ChoiceMenu
+                className="model-picker-trigger"
+                label="选择模型"
+                text={selectedModel?.name || selectedModel?.model || "选择模型"}
+                search="搜索模型"
+                items={
+                  catalog?.models.map((model) => ({
+                    id: model.id,
+                    value: model.id,
+                    icon: Cpu,
+                    label: model.name || model.model || "未命名模型",
+                    detail: catalog.services.find((item) => item.id === model.serviceId)?.name,
+                    keywords: model.model,
+                    selected: model.id === catalog.selectedModelId,
+                  })) ?? []
+                }
+                onChoose={(id) => void selectModel(id)}
+              />
               {selectedModel && (
                 <select
                   aria-label="思考等级"
@@ -551,9 +565,9 @@ export function AgentPanel({
                   onChange={(e) => void selectModel(selectedModel.id, e.target.value as ThinkingLevel)}
                 >
                   {selectedModel.availableThinking.map((level) => (
-                    <option key={level} value={level}>
+                    <ChoiceOption icon={Brain} key={level} value={level}>
                       {level === "off" ? "不思考" : level}
-                    </option>
+                    </ChoiceOption>
                   ))}
                 </select>
               )}

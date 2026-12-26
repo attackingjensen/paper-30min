@@ -2055,6 +2055,8 @@ test("普通文件与工程论文改名移动保留内容并更新清单", async
   await page.getByRole("button", { name: "草稿.md", exact: true }).click();
   await page.getByRole("button", { name: "改名或移动", exact: true }).click();
   await page.getByLabel("工程内相对路径").fill("notes/归档/草稿.md");
+  await page.mouse.click(4, 4);
+  await expect(page.getByLabel("工程内相对路径")).toHaveValue("notes/归档/草稿.md");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("tab", { name: "草稿.md", exact: true })).toBeVisible();
   expect(await fs.readFile(path.join(root, "notes/归档/草稿.md"), "utf8")).toBe("移动前内容");
@@ -2071,6 +2073,140 @@ test("普通文件与工程论文改名移动保留内容并更新清单", async
   await page.getByRole("button", { name: /研究工程/ }).click();
   await expect(page.getByRole("tab", { name: "工程论文.pdf", exact: true })).toBeVisible();
   await expectPdfRendered();
+});
+
+test("UI 页签切换、窄窗菜单和文件弹窗保留焦点、附件及草稿", async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const parent = path.join(sandbox, "projects");
+  await openLegacyProject(fixture, parent);
+  const root = path.join(parent, "研究工程");
+  const names = ["摘录.md", "复现步骤.md", "这是一份标题很长的阅读笔记用于验证窄窗切换.md"];
+  for (const name of names) await fs.writeFile(path.join(root, "notes", name), "# " + name);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const selected = page.getByRole("tab", { selected: true });
+  await button("刷新工程").click();
+  await button("工程文件").click();
+  for (const name of names) await button(name).click();
+  const input = page.getByLabel("Agent 消息");
+  await input.fill("解释这里 @摘录");
+  await expect(page.getByRole("listbox", { name: "选择文档或 Skill" }).getByRole("option")).toHaveCount(1);
+  await input.press("Enter");
+  await input.fill("继续阅读");
+  await expect(page.locator(".chat-attachments > span")).toContainText("摘录.md");
+  await page.setViewportSize({ width: 560, height: 680 });
+  await expect(selected).toBeInViewport({ ratio: 1 });
+  await expect(button("关闭 " + names[2])).toBeInViewport({ ratio: 1 });
+  await selected.press("Home");
+  await expect(selected).toHaveText("paper.pdf");
+  await expectPdfRendered();
+  await expect(page.locator(".markdown-document")).toHaveCount(0);
+  await selected.press("ArrowRight");
+  await expect(selected).toHaveText(names[0]);
+  await expect(selected).toBeFocused();
+  await expect(page.locator(".pdf-reader")).toHaveCount(0);
+  await expect(page.locator(".markdown-document")).toHaveCount(1);
+  await selected.press("End");
+  await expect(selected).toHaveText(names[2]);
+  await selected.press("ArrowLeft");
+  await expect(selected).toHaveText(names[1]);
+  await button("所有页签").click();
+  await page.getByRole("menuitem", { name: names[2] }).click();
+  await expect(selected).toHaveText(names[2]);
+
+  const rename = button("改名或移动");
+  await rename.press("Enter");
+  const destination = page.getByLabel("工程内相对路径");
+  await destination.fill("notes/" + names[0]);
+  await button("保存").click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await expect(destination).toHaveValue("notes/" + names[0]);
+  await page.keyboard.press("Escape");
+  await expect(rename).toBeFocused();
+  expect(await fs.readFile(path.join(root, "notes", names[0]), "utf8")).toBe("# " + names[0]);
+
+  const more = button("更多操作");
+  await more.press("Enter");
+  const menu = page.getByRole("menu", { name: "更多操作" });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  const trigger = (await more.boundingBox())!;
+  const popup = (await menu.boundingBox())!;
+  expect(Math.abs(popup.y - trigger.y - trigger.height)).toBeLessThanOrEqual(8);
+  await page.screenshot({ path: "test-results/ui2-document-menu.png" });
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await more.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "在外部应用中打开" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "关闭当前页签" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(selected).toHaveText(names[1]);
+  await expect(selected).toBeFocused();
+  await selected.press("Delete");
+  await expect(selected).toHaveText(names[0]);
+  await expect(selected).toBeFocused();
+  await button("展开 Agent").click();
+  await expect(input).toHaveValue("继续阅读");
+  await expect(page.locator(".chat-attachments > span")).toContainText("摘录.md");
+});
+
+test("UI 面板独立滚动，收放和键盘调宽保留文档位置及会话草稿", async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await create(fixture, path.join(sandbox, "projects"));
+  await page.getByRole("button", { name: "所有工程" }).click();
+  const root = path.join(sandbox, "projects/研究工程");
+  await fs.writeFile(path.join(root, "notes/阅读记录.txt"), "实验步骤\n".repeat(160));
+  const session = SessionManager.create(root, path.join(root, ".pi/sessions"));
+  session.appendMessage({ role: "user", content: "历史问题\n".repeat(120), timestamp: Date.now() });
+  await page.getByRole("button", { name: /^研究工程/ }).click();
+  await expectPdfRendered();
+  await page.getByRole("button", { name: "工程文件" }).press("Enter");
+  const file = page.getByRole("button", { name: "阅读记录.txt", exact: true });
+  await file.press("Enter");
+  await expect(file).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("main")).toContainText("实验步骤");
+  await expect(page.locator(".chat")).toContainText("历史问题");
+  const reader = page.getByRole("main");
+  const agent = page.locator(".right");
+  for (const panel of [reader, agent]) {
+    await expect(panel).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(panel).toHaveCSS("border-radius", "10px");
+    await expect(panel).toHaveCSS("border-width", "1px");
+  }
+  const paper = (await reader.boundingBox())!;
+  const chat = (await agent.boundingBox())!;
+  expect(chat.y).toBe(paper.y);
+  expect(chat.height).toBe(paper.height);
+  expect(chat.x - paper.x - paper.width).toBe(8);
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(chat.x + chat.width).toBeLessThan(viewport.width);
+  expect(chat.y + chat.height).toBeLessThan(viewport.height);
+  await page.getByLabel("Agent 消息").fill("待补充");
+  await reader.evaluate((el) => (el.scrollTop = 300));
+  const history = page.locator(".chat");
+  await history.evaluate((el) => (el.scrollTop = 120));
+  await expect(reader).toHaveJSProperty("scrollTop", 300);
+  await page.getByRole("separator", { name: "调整 Agent 宽度" }).press("ArrowLeft");
+  expect((await agent.boundingBox())!.width).toBe(chat.width + 10);
+  await page.getByRole("button", { name: "收起 Agent" }).press("Enter");
+  expect((await reader.boundingBox())!.width).toBe(paper.width + chat.width + 8);
+  await page.getByRole("button", { name: "展开 Agent" }).press("Enter");
+  await expect(page.getByLabel("Agent 消息")).toHaveValue("待补充");
+  await expect(history).toHaveJSProperty("scrollTop", 120);
+  await expect(reader).toHaveJSProperty("scrollTop", 300);
+  await page.screenshot({ path: "test-results/ui2-panels-desktop.png" });
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(page.getByRole("button", { name: "展开 Agent" })).toBeVisible();
+  await page.getByRole("button", { name: "展开左侧栏" }).press("Enter");
+  await expect(file).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "阅读导航" }).press("Enter");
+  await page.getByRole("button", { name: "笔记", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "笔记" })).toBeVisible();
+  await page.getByRole("button", { name: "展开 Agent" }).press("Enter");
+  await expect(page.getByLabel("Agent 消息")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel("Agent 消息")).toHaveValue("待补充");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/ui2-panels-narrow.png" });
 });
 
 test("侧栏拖拽跟手、限制中栏宽度并在收放和重启后恢复", async () => {
@@ -2474,6 +2610,12 @@ test("UI 创建工程弹窗圈定焦点并在 Escape 后恢复触发按钮", asy
   expect(Math.abs(box!.x + box!.width / 2 - viewport.width / 2)).toBeLessThan(2);
   expect(Math.abs(box!.y + box!.height / 2 - viewport.height / 2)).toBeLessThan(2);
   await page.screenshot({ path: "test-results/ou7-create-dialog.png" });
+  const name = dialog.getByLabel("工程名称", { exact: true });
+  await expect(name).toHaveCSS("font-size", "13px");
+  await expect(name).toHaveCSS("border-radius", "6px");
+  await name.fill("保留输入");
+  await page.mouse.click(4, 4);
+  await expect(name).toHaveValue("保留输入");
   for (let index = 0; index < 12; index++) {
     await page.keyboard.press("Tab");
     expect(
@@ -2510,6 +2652,8 @@ test("UI 未保存 Markdown 关闭标签经 renderer 确认", async () => {
   await close.click();
   await expect(dialog).toBeVisible();
   await page.screenshot({ path: "test-results/ou7-unsaved-confirm.png" });
+  await page.mouse.click(4, 4);
+  await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(editor).toContainText("未保存草稿");
   await close.click();
@@ -2573,6 +2717,10 @@ test("UI Select 键盘选择与统一浮层语义色", async () => {
   const api = page.getByLabel("接口协议", { exact: true });
   await expect(api).toHaveValue("openai-completions");
   await api.click();
+  const option = api.getByRole("option").first();
+  await expect(option).toHaveCSS("font-size", "13px");
+  await expect(option).toHaveCSS("min-height", "36px");
+  await expect(option).toHaveCSS("border-radius", "6px");
   const pickerColors = await api.evaluate((element) => {
     const style = getComputedStyle(element, "::picker(select)");
     return { background: style.backgroundColor, color: style.color, border: style.borderTopColor };
@@ -2688,4 +2836,71 @@ test("UI reduced-motion 与三种窗口宽度保持焦点和布局", async () =>
     await expect(page.locator(".main")).toBeVisible();
     await page.screenshot({ path: `test-results/ou7-workbench-${width}.png`, animations: "disabled" });
   }
+});
+
+test("UI 首页窄窗键盘核对 PDF 与 arXiv 保存位置，同名时保留输入，取消后还焦", async () => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  const parent = path.join(sandbox, "projects");
+  const name = "已存在的工程";
+  await fs.mkdir(path.join(parent, name));
+  await expect(page.getByText("尚无最近工程", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/ui-home-empty.png" });
+  for (const source of ["PDF", "arXiv"]) {
+    const trigger = page.getByRole("button", { name: "从 " + source + " 新建工程", exact: true });
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    if (source === "PDF") await choose(fixture);
+    await trigger.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const projectName = dialog.getByLabel("工程名称", { exact: true });
+    if (source === "arXiv") {
+      await expect(dialog.getByLabel("arXiv URL 或 ID", { exact: true })).toBeFocused();
+      await page.keyboard.type("2401.01234v2");
+      await page.keyboard.press("Tab");
+    }
+    await expect(projectName).toBeFocused();
+    await projectName.fill(name);
+    await choose(parent);
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "选择位置" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByText(path.join(parent, name), { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "选择位置" })).toBeFocused();
+    await dialog.getByRole("button", { name: "创建工程" }).press("Enter");
+    await expect(dialog.getByRole("alert")).toContainText("同名工程文件夹已存在");
+    await expect(dialog.getByRole("heading")).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "创建工程" })).toBeInViewport({ ratio: 1 });
+    await expect(projectName).toHaveValue(name);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await choose(sandbox);
+    await dialog.getByRole("button", { name: "选择位置" }).press("Enter");
+    await expect(dialog.getByText(path.join(sandbox, name), { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    expect(await fs.readdir(path.join(parent, name))).toEqual([]);
+  }
+});
+
+test("UI 首页窄窗长名称与路径不遮挡入口，最近工程搬迁后可重新选择", async () => {
+  const parent = path.join(sandbox, "projects");
+  const name = "Project".repeat(7);
+  await page.setViewportSize({ width: 390, height: 720 });
+  await create(fixture, parent, name);
+  await desktop.close();
+  const moved = path.join(sandbox, "新位置");
+  await fs.rename(path.join(parent, name), moved);
+  await launch();
+  await page.setViewportSize({ width: 390, height: 720 });
+  const recent = page.getByRole("button", { name: new RegExp(name) });
+  await expect(recent).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/ui-home-recent.png" });
+  await recent.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("找不到工程目录");
+  const open = page.getByRole("button", { name: "打开工程文件夹", exact: true });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  await choose(moved);
+  await open.press("Enter");
+  await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
 });

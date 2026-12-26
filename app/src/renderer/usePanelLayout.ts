@@ -20,9 +20,16 @@ function readWidths(): Widths {
   }
 }
 
-export function usePanelLayout(leftOpen: boolean, rightOpen: boolean) {
+const compactWidth = minimum.left + 360 + 8;
+const overlayWidth = 900;
+
+export function usePanelLayout() {
   const [preferred, setPreferred] = useState<Widths>(readWidths);
   const [viewport, setViewport] = useState(window.innerWidth);
+  const [leftOpen, setLeftOpen] = useState(viewport >= compactWidth);
+  const [rightOpen, setRightOpen] = useState(viewport > overlayWidth);
+  const compact = viewport < compactWidth;
+  const overlay = viewport <= overlayWidth;
   const [resizing, setResizing] = useState(false);
   const drag = useRef<{
     side: Side;
@@ -32,10 +39,14 @@ export function usePanelLayout(leftOpen: boolean, rightOpen: boolean) {
   } | null>(null);
 
   useEffect(() => {
-    const resize = () => setViewport(window.innerWidth);
+    const resize = () => {
+      if (!overlay && window.innerWidth <= overlayWidth) setRightOpen(false);
+      if (!compact && window.innerWidth < compactWidth) setLeftOpen(false);
+      setViewport(window.innerWidth);
+    };
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
-  }, []);
+  }, [compact, overlay]);
   useEffect(() => {
     if (!resizing) {
       try {
@@ -46,20 +57,17 @@ export function usePanelLayout(leftOpen: boolean, rightOpen: boolean) {
     }
   }, [preferred, resizing]);
 
-  const overlay = viewport <= 900;
   const defaultLeft = viewport <= 640 ? 155 : viewport <= 1150 ? 205 : 232;
   const defaultRight = viewport <= 1150 ? 295 : 336;
-  // Reserve a readable center; a narrow window keeps the Agent as an overlay.
-  const centerMinimum = Math.min(360, Math.max(0, viewport - minimum.left - 9));
-  const budget = viewport - 9 - centerMinimum - (rightOpen && !overlay ? 8 : 0);
+  const budget = viewport - 8 - 360 - (rightOpen && !overlay ? 8 : 0);
   const rightWidth = clamp(
     preferred.right ?? defaultRight,
     minimum.right,
-    Math.min(maximum.right, Math.max(minimum.right, budget - (leftOpen ? minimum.left : 10))),
+    Math.min(maximum.right, Math.max(minimum.right, budget - (leftOpen ? minimum.left : 8))),
   );
   const leftMax = Math.min(maximum.left, Math.max(minimum.left, budget - (rightOpen && !overlay ? rightWidth : 0)));
   const leftWidth = clamp(preferred.left ?? defaultLeft, minimum.left, leftMax);
-  const rightMax = Math.min(maximum.right, Math.max(minimum.right, budget - (leftOpen ? leftWidth : 10)));
+  const rightMax = Math.min(maximum.right, Math.max(minimum.right, budget - (leftOpen ? leftWidth : 8)));
   const widths = { left: leftWidth, right: rightWidth };
   const limits = { left: leftMax, right: rightMax };
 
@@ -116,6 +124,17 @@ export function usePanelLayout(leftOpen: boolean, rightOpen: boolean) {
   }
 
   return {
+    left: leftOpen,
+    right: rightOpen,
+    setLeft: (open: boolean) => {
+      if (open && compact) setRightOpen(false);
+      setLeftOpen(open);
+    },
+    setRight: (open: boolean) => {
+      if (open && compact) setLeftOpen(false);
+      setRightOpen(open);
+    },
+    overlay,
     resizing,
     separator,
     style: {
