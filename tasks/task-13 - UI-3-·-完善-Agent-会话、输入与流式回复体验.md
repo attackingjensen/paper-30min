@@ -5,11 +5,11 @@ status: Done
 assignee:
   - codex
 created_date: '2026-12-26T09:12:22Z'
-updated_date: '2026-12-26T11:09:04Z'
+updated_date: '2026-12-26T11:33:58Z'
 field_updated_at:
   status: '2026-12-26T11:09:04.117Z'
   assignee: '2026-12-26T10:43:47.498Z'
-  content: '2026-12-26T11:09:04.117Z'
+  content: '2026-12-26T11:33:58.127Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -79,6 +79,8 @@ workflow_history:
 Windows Node 24。在 app/ 运行 npm run check:fast、check:architecture、check:lint:type-aware、check:dependencies、build 和 test:fast。718 项非桌面测试通过，授权、取消和写入保护回归通过。审计 5 项既有低中危，0 高危或严重项。oxfmt 检查 11 个改动文件通过。本地全仓命令报告 100 个无差异 CRLF 文件，按 Git 暂存内容 LF 检出后检查 258 个文件通过。
 Electron 复跑 npx playwright test -c playwright.electron.config.ts -g "UI Agent|多服务模型|Pi 并发会话|Pi 工具真实|Agent 回复排版|模型含凭据的流|read_pdf 经真实|STE-95|Pi 原生对话|UI 页签切换|UI 面板独立滚动|R0 audit 选区提问|选区提问跟随会话|reader 跨句跨单元|reader 默认只读|reader 基线被外部推进|Pi 长任务停止"。修复减少动效和会话标题后 b1239d0 通过 25/26，隐藏标签导致面板收起时正文变窄。afc94b0 修复后在生产渲染构建复跑 -g "UI 面板独立滚动|UI 页签切换|Agent 回复排版|UI Agent|侧栏拖拽跟手"，7/7 通过。另实测 240px 面板、560px 窗口及 Ctrl+Enter、Enter、未配置模型、长对话、队列取消后重开和继续、PDF 来源、受保护修正发布。受控请求逐轮验证取消的补充未进入下一轮历史。截图在本地 task13/evidence。
 仅用隔离工程与受控服务，无付费请求，未验安装包。本机只跑相关桌面专项，完整 Electron CI https://github.com/attackingjensen/paper-30min/actions/runs/51938990636 尚在运行。按用户要求保留开放 PR，未合并、未发布。
+
+PR #214 用户验收补充：Agent 消息框点击后有内外两层焦点框。Electron 已复现，输入区外层高亮的同时 textarea 出现 2px 矩形轮廓。本次只修这一点并复验鼠标和键盘焦点。模型设置与思考内容分别另见 TASK-18、TASK-19。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
