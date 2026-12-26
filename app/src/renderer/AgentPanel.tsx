@@ -18,8 +18,12 @@ import {
   FileText,
   MessagesSquare,
   Cpu,
+  CircleAlert,
+  CircleStop,
+  Clock3,
 } from "lucide-react";
 import { AgentMessage } from "./AgentMessage";
+import { AgentReferences } from "./AgentReferences";
 import { ChoiceMenu, ChoiceOption } from "./ui/Choice";
 import { IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
@@ -57,7 +61,6 @@ export function AgentPanel({
   const [attachmentOpen, setAttachmentOpen] = useState(false);
   const [mention, setMention] = useState<{ from: number; to: number; query: string }>();
   const [choice, setChoice] = useState(0);
-  const [preview, setPreview] = useState<{ title: string; text: string }>();
   const choices = materials.filter((item) =>
     `${item.label} ${item.value}`.toLowerCase().includes(mention?.query.toLowerCase() ?? ""),
   );
@@ -65,13 +68,18 @@ export function AgentPanel({
     return attachments.find((value) => value.kind === item.kind && value.value === item.value);
   }
   function choose(item: ChatAttachment) {
-    if (!mention) return;
-    drafts.edit({
-      text: text.slice(0, mention.from) + text.slice(mention.to),
-      attachments: attached(item) ? attachments : [...attachments, item],
-    });
+    const input = inputRef.current;
+    if (!mention || !input) return;
+    input.setRangeText("", mention.from, mention.to, "start");
+    drafts.edit(
+      {
+        text: input.value,
+        attachments: attached(item) ? attachments : [...attachments, item],
+      },
+      mention,
+    );
     setMention(undefined);
-    inputRef.current?.focus();
+    input.focus();
   }
   function updateMention(input: HTMLTextAreaElement) {
     const end = input.selectionStart;
@@ -106,7 +114,6 @@ export function AgentPanel({
   const [pending, setPending] = useState(false);
   const [catalog, setCatalog] = useState<AgentSettings>();
   const scroll = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const update = useCallback(
     (event: ChatUpdate) => {
@@ -184,6 +191,14 @@ export function AgentPanel({
   }, []);
   const current = sessions.find((s) => s.id === active);
   const detached = listed ? drafts.detached(sessions) : [];
+  const sessionOptions = [
+    ...detached.map((id) => ({ id, label: id ? `未发送的草稿 ${id.slice(0, 8)}` : "未发送的草稿" })),
+    ...sessions.map(({ id, title, busy }) => ({ id, label: busy ? `${title} · 运行中` : title })),
+  ];
+  if (sessionOptions.length && !active && !detached.includes("")) {
+    sessionOptions.unshift({ id: "", label: "选择会话" });
+  }
+  const sessionLabel = sessionOptions.find(({ id }) => id === active)?.label;
   const restoring = !listed && !!active && !current;
   const selectedModel = catalog?.models.find((model) => model.id === catalog.selectedModelId);
   async function selectModel(modelId: string, thinking?: ThinkingLevel) {
@@ -202,19 +217,21 @@ export function AgentPanel({
   }
   useLayoutEffect(() => {
     const el = scroll.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [active, current?.revision]);
+    if (el && !awayFromBottom) el.scrollTop = el.scrollHeight;
+  }, [active, current?.revision, awayFromBottom, error]);
+  function switchSession(id: string) {
+    setAwayFromBottom(false);
+    setMention(undefined);
+    setError("");
+    drafts.select(id);
+  }
   async function command(command: AgentCommand, select = false) {
     setPending(true);
     setError("");
     try {
       const state = await window.desktop.agent<ChatSession>(command);
       update(state);
-      if (select) {
-        follow.current = true;
-        setAwayFromBottom(false);
-        drafts.select(state.id);
-      }
+      if (select) switchSession(state.id);
       return state;
     } catch (e) {
       setError((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
@@ -223,11 +240,8 @@ export function AgentPanel({
     }
   }
   async function send() {
-    if ((!text.trim() && !attachments.length) || pending) return;
-    follow.current = true;
-    setAwayFromBottom(false);
+    if ((!text.trim() && !attachments.length) || pending || restoring || current?.stopping) return;
     let submitted = view;
-    if (restoring) return;
     if (!current) {
       const created = await command({ type: "create", root });
       if (!created) return;
@@ -245,7 +259,6 @@ export function AgentPanel({
       })
     ) {
       drafts.sent(submitted);
-      setPreview(undefined);
     }
   }
   return (
@@ -254,58 +267,33 @@ export function AgentPanel({
         <Sparkles />
         <span>Agent</span>
         <div className="session-switch">
-          {(sessions.length > 0 || detached.length > 0) && (
+          {sessionOptions.length > 0 && (
             <select
               aria-label="会话"
+              title={sessionLabel}
               value={active}
-              onChange={(e) => {
-                follow.current = true;
-                setAwayFromBottom(false);
-                drafts.select(e.target.value);
-                setPreview(undefined);
-                setMention(undefined);
-                setError("");
-              }}
+              onChange={(e) => switchSession(e.target.value)}
             >
-              {!active && !detached.includes("") && (
-                <ChoiceOption icon={MessagesSquare} value="">
-                  选择会话
-                </ChoiceOption>
-              )}
-              {detached.map((id) => (
+              <button type="button" aria-hidden="true">
+                {sessionLabel}
+              </button>
+              {sessionOptions.map(({ id, label }) => (
                 <ChoiceOption icon={MessagesSquare} key={id} value={id}>
-                  未发送的草稿 {id.slice(0, 8)}
-                </ChoiceOption>
-              ))}
-              {sessions.map((s) => (
-                <ChoiceOption icon={MessagesSquare} key={s.id} value={s.id}>
-                  {s.title}
-                  {s.busy ? " · 运行中" : ""}
+                  {label}
                 </ChoiceOption>
               ))}
             </select>
           )}
         </div>
-        <IconButton
-          label="新会话"
-          disabled={pending}
-          onClick={async () => {
-            if (!(await command({ type: "create", root }, true))) return;
-            setPreview(undefined);
-            setMention(undefined);
-          }}
-        >
+        <IconButton label="新会话" disabled={pending} onClick={() => void command({ type: "create", root }, true)}>
           <Plus />
         </IconButton>
       </div>
       <div
         className="chat"
         ref={scroll}
-        onScroll={() => {
-          const el = scroll.current;
-          if (!el) return;
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
-          setAwayFromBottom(!follow.current);
+        onScroll={({ currentTarget: el }) => {
+          setAwayFromBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
         }}
       >
         {!current?.messages.length && (
@@ -314,13 +302,16 @@ export function AgentPanel({
               <Sparkles />
             </div>
             <h3>从一个问题开始</h3>
-            <p>聊聊你的想法，或继续探索阅读中遇到的问题。</p>
+            <p>选中论文中的一段文字提问，或输入 @ 引用工程文档和 Skill。</p>
+            {catalog && !selectedModel?.model && (
+              <button onClick={onSettings}>
+                配置模型 <Settings2 />
+              </button>
+            )}
           </div>
         )}
-        {/* A conversation is append-only. Keep each row mounted when its provisional
-            message ID is replaced by Pi's persisted ID (including open details). */}
         {current?.messages.map((m, index) => (
-          <div className={`chat-message ${m.role}`} key={`${current.id}:${index}`}>
+          <div className={`chat-message ${m.role}`} data-status={m.status} key={`${current.id}:${index}`}>
             <div className="message-head">
               <span>
                 {m.role === "user" ? (
@@ -331,7 +322,7 @@ export function AgentPanel({
                   </>
                 )}
               </span>
-              {m.id !== "streaming" && m.id !== "pending-user" && !current.busy && (
+              {m.status !== "unsent" && m.id !== "streaming" && m.id !== "pending-user" && !current.busy && (
                 <IconButton
                   label="从此消息分支"
                   disabled={pending}
@@ -365,12 +356,28 @@ export function AgentPanel({
             {m.tools?.map((tool) => (
               <ToolProcess key={tool.id} tool={tool} onOpenFile={onOpenFile} />
             ))}
-            {m.status && <small>{m.status === "aborted" ? "已停止" : "请求失败"}</small>}
+            {m.status === "error" && (
+              <small>
+                <CircleAlert /> 请求失败
+              </small>
+            )}
+            {m.status === "aborted" && (
+              <small>
+                <CircleStop /> 已停止
+              </small>
+            )}
+            {m.status === "unsent" && (
+              <small>
+                <CircleStop /> 未执行 · 未发送给模型
+              </small>
+            )}
           </div>
         ))}
         {current?.queued.map((message, i) => (
           <div className="queued-message" key={i}>
-            待补充：
+            <span>
+              <Clock3 /> 待补充
+            </span>
             <AgentMessage text={message} role="user" onError={setError} />
           </div>
         ))}
@@ -382,14 +389,7 @@ export function AgentPanel({
       </div>
       <div className="composer-wrap">
         {awayFromBottom && (
-          <button
-            className="latest-message"
-            onClick={() => {
-              follow.current = true;
-              setAwayFromBottom(false);
-              if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-            }}
-          >
+          <button className="latest-message" onClick={() => setAwayFromBottom(false)}>
             <ArrowDown /> 回到最新消息
           </button>
         )}
@@ -397,37 +397,15 @@ export function AgentPanel({
           {current?.busy ? (
             <>
               <span />
-              {current.stopping ? "正在停止…" : current.compacting ? "正在压缩上下文…" : "正在处理…"}
+              {current.stopping ? "正在停止…" : current.compacting ? "正在压缩上下文…" : "正在回复…"}
+              {!!current.queued.length && !current.stopping && ` · ${current.queued.length} 条待补充`}
             </>
           ) : (
             "Enter 发送 · Ctrl+Enter 换行"
           )}
         </div>
         <div className="composer">
-          <div className="chat-attachments">
-            {attachments.map((item) => (
-              <span key={`${item.kind}:${item.value}`}>
-                <button title={item.value} onClick={() => setPreview({ title: item.label, text: item.value })}>
-                  {item.kind === "skill" ? "Skill" : "文档"} · {item.label}
-                </button>
-                <button
-                  aria-label={`移除 ${item.label}`}
-                  onClick={() => {
-                    drafts.edit({ attachments: attachments.filter((value) => value !== item) });
-                    setPreview(undefined);
-                  }}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-          {preview && (
-            <section className="chat-source-preview" aria-label="附件预览">
-              <button onClick={() => setPreview(undefined)}>关闭预览</button>
-              <pre>{preview.text}</pre>
-            </section>
-          )}
+          <AgentReferences key={active} root={root} drafts={drafts} view={view} onOpenFile={onOpenFile} />
           {mention && (
             <div
               ref={mentionList}
@@ -465,7 +443,7 @@ export function AgentPanel({
           <textarea
             ref={inputRef}
             aria-label="Agent 消息"
-            placeholder="有什么想聊的？"
+            placeholder="输入问题，@ 引用材料"
             title="Enter 发送，Ctrl+Enter 换行"
             value={text}
             maxLength={100000}
@@ -476,7 +454,8 @@ export function AgentPanel({
             onBlur={() => setMention(undefined)}
             onSelect={(event) => updateMention(event.currentTarget)}
             onKeyDown={(event) => {
-              if (mention && !event.nativeEvent.isComposing) {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              if (mention && !event.ctrlKey) {
                 if (event.key === "Escape") {
                   event.preventDefault();
                   setMention(undefined);
@@ -490,18 +469,19 @@ export function AgentPanel({
                   );
                   return;
                 }
-                if ((event.key === "Enter" || event.key === "Tab") && choices[choice]) {
+                if (event.key === "Enter" || (event.key === "Tab" && choices[choice])) {
                   event.preventDefault();
-                  choose(choices[choice]);
+                  if (choices[choice]) choose(choices[choice]);
                   return;
                 }
               }
-              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              if (event.key !== "Enter") return;
               event.preventDefault();
               if (event.ctrlKey) {
                 const input = event.currentTarget;
                 input.setRangeText("\n", input.selectionStart, input.selectionEnd, "end");
                 drafts.edit({ text: input.value });
+                setMention(undefined);
               } else if (!event.repeat) {
                 void send();
               }
@@ -537,7 +517,6 @@ export function AgentPanel({
                   drafts.edit({
                     attachments: existing ? attachments.filter((value) => value !== existing) : [...attachments, item],
                   });
-                  setPreview(undefined);
                 }}
               />
               <ChoiceMenu
@@ -605,6 +584,7 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
   const details = tool.details as
     | {
         artifacts?: string[];
+        pdf?: { path: string; page: number; pageCount: number };
         change?: { path: string; patch: string };
         conflict?: {
           base: string | null;
@@ -665,6 +645,11 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
         <ChevronDown className="process-chevron" />
       </summary>
       <div className="process-body">
+        {tool.status === "done" && details?.pdf && (
+          <div className="tool-source">
+            <FileText /> 来源 · {details.pdf.path} · 第 {details.pdf.page} 页，共 {details.pdf.pageCount} 页
+          </div>
+        )}
         <div className="process-label">参数 · {tool.name}</div>
         <pre className="tool-arguments">{args?.command ?? JSON.stringify(tool.arguments, null, 2)}</pre>
         {tool.output && (

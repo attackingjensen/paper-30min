@@ -851,7 +851,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   thinking?: string;
-  status?: "error" | "aborted";
+  status?: "error" | "aborted" | "unsent";
   tools?: ChatTool[];
 }
 export interface ChatTool {

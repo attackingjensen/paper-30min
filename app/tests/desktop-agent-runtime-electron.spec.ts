@@ -346,6 +346,7 @@ test("Pi 长任务停止清理子进程并在重开后保留状态", async () =>
 
 test.describe("Pi 并发会话", () => {
   const secret = "controlled-private-key";
+  let submitted: string[][] | undefined;
   let tunneled: number;
   let failNext: boolean;
   let timers: Set<NodeJS.Timeout>;
@@ -355,7 +356,17 @@ test.describe("Pi 并发会话", () => {
   let lateResponse: PromiseWithResolvers<void>;
   let lateResponseClosed: PromiseWithResolvers<void>;
 
+  function userText({ content }: { content: string | { type: string; text: string }[] }) {
+    return typeof content === "string"
+      ? content
+      : content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("");
+  }
+
   test.beforeEach(async () => {
+    submitted = undefined;
     tunneled = 0;
     failNext = true;
     timers = new Set();
@@ -366,14 +377,9 @@ test.describe("Pi 并发会话", () => {
       let body = "";
       for await (const chunk of request) body += chunk;
       const payload = JSON.parse(body);
-      const content = payload.messages.filter((m: { role: string }) => m.role === "user").at(-1).content;
-      const last =
-        typeof content === "string"
-          ? content
-          : content
-              .filter((c: { type: string }) => c.type === "text")
-              .map((c: { text: string }) => c.text)
-              .join("");
+      const users = payload.messages.filter((m: { role: string }) => m.role === "user");
+      const last = userText(users.at(-1));
+      submitted?.push(users.map(userText));
       if (last === "触发失败" && failNext) {
         failNext = false;
         response.writeHead(401, { "Content-Type": "application/json" });
@@ -491,6 +497,44 @@ test.describe("Pi 并发会话", () => {
     await page.getByLabel("Agent 消息").fill("失败后继续");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.locator(".message-text").last()).toHaveText("独立回复已完成");
+  });
+
+  test("UI Agent 停止后保留已收片段，取消待补充消息并允许继续提问", async () => {
+    submitted = [];
+    const input = page.getByLabel("Agent 消息");
+    const reply = page.locator(".chat-message.assistant");
+    const stop = page.getByRole("button", { name: "停止回复" });
+    const session = page.getByLabel("会话", { exact: true });
+    const unsent = page.locator(".chat-message.user").last();
+    await input.fill("停滞");
+    await input.press("Enter");
+    await expect(reply).toContainText("等待中的片段");
+    await expect(reply.locator(".message-text")).toHaveCSS("font-size", "14px");
+    await input.fill("不要执行这条补充");
+    await page.getByRole("button", { name: "补充消息" }).click();
+    await expect(page.locator(".queued-message")).toContainText("不要执行这条补充");
+    await stop.click();
+    await expect(stop).toBeHidden();
+    await expect(session.locator("button")).toBeVisible();
+    await expect(session.locator("button")).toHaveText("停滞");
+    await expect(reply).toContainText("等待中的片段");
+    await expect(reply).toContainText("已停止");
+    await expect(page.locator(".queued-message")).toHaveCount(0);
+    await expect(unsent).toContainText("未执行");
+    const id = await session.inputValue();
+    await page.getByRole("button", { name: "所有工程", exact: true }).click();
+    await page.getByRole("button", { name: /并发会话工程/ }).click();
+    await expect(session).toHaveValue(id);
+    await expect(reply).toContainText("等待中的片段");
+    await expect(reply).toContainText("已停止");
+    await expect(unsent).toContainText("不要执行这条补充");
+    await expect(unsent).toContainText("未执行");
+    await expect(page.locator(".queued-message")).toHaveCount(0);
+    await input.fill("继续提问");
+    await input.press("Enter");
+    await expect(reply.last()).toContainText("独立回复已完成");
+    await expect(stop).toBeHidden();
+    expect(submitted).toEqual([["停滞"], ["停滞", "继续提问"]]);
   });
 
   test("停止会话后迟到响应不得落盘", async () => {
