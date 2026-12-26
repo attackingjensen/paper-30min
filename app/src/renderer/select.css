@@ -1,30 +1,24 @@
 @reference "./ui/tokens.css";
 
-select:not([multiple]):not([size]),
-select:not([multiple]):not([size])::picker(select) {
+select:where(:not([multiple], [size])),
+select:where(:not([multiple], [size]))::picker(select) {
   appearance: base-select;
 }
-select:not([multiple]):not([size]),
+select:where(:not([multiple], [size])),
 .choice-trigger {
-  @apply tw:flex tw:min-w-0 tw:items-center tw:justify-between tw:gap-1 tw:rounded-control tw:text-control tw:cursor-pointer;
-  min-height: 28px;
+  @apply tw:flex tw:min-h-7 tw:min-w-0 tw:items-center tw:justify-between tw:gap-1 tw:rounded-control tw:text-control tw:leading-[1.4] tw:cursor-pointer;
   font-family: inherit;
-  line-height: 1.4;
 }
 .composer-config select,
 .session-switch select,
 .choice-trigger {
-  @apply tw:border-0 tw:bg-transparent tw:p-1 tw:text-text-secondary;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  @apply tw:truncate tw:border-0 tw:bg-transparent tw:p-1 tw:text-text-secondary;
 }
 .choice-trigger > span {
   @apply tw:truncate;
 }
 .choice-trigger > svg {
-  width: 12px;
-  height: 12px;
+  @apply tw:size-3;
 }
 select::picker-icon {
   content: "";
@@ -38,10 +32,9 @@ select::picker-icon {
 }
 select:enabled:hover,
 .choice-trigger:hover {
-  background: var(--surface-hover);
+  @apply tw:bg-surface-hover;
 }
-select:focus-visible,
-.choice-trigger:focus-visible {
+select:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: 2px;
 }
@@ -73,9 +66,6 @@ select::picker(select),
 .choice-search {
   @apply tw:flex tw:items-center tw:gap-1 tw:p-1;
 }
-.choice-search input {
-  min-width: 0;
-}
 .choice-options {
   @apply tw:min-h-0 tw:overflow-auto;
   scrollbar-width: thin;
@@ -85,28 +75,23 @@ select::picker(select),
 }
 select option,
 .choice-row {
-  @apply tw:flex tw:w-full tw:items-center tw:gap-2 tw:rounded-control tw:px-2 tw:py-1 tw:text-control tw:text-text-secondary tw:bg-transparent tw:cursor-pointer;
-  min-height: 36px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  @apply tw:flex tw:min-h-9 tw:w-full tw:items-center tw:gap-2 tw:rounded-control tw:px-2 tw:py-1 tw:text-control tw:text-text-secondary tw:bg-transparent tw:cursor-pointer;
+  @apply tw:leading-normal tw:wrap-anywhere tw:whitespace-normal;
 }
 .choice-row > span,
 .choice-row small {
   @apply tw:truncate;
 }
 .choice-row small {
-  @apply tw:text-muted;
-  max-width: 40%;
-  margin-left: auto;
+  @apply tw:ml-auto tw:max-w-[40%] tw:text-muted;
+}
+select option:where(:enabled):hover,
+.choice-row:where(:not([data-disabled])):hover {
+  @apply tw:bg-surface-hover;
 }
 select option:checked,
-.choice-row:is([aria-pressed="true"], [aria-selected="true"]) {
+.choice-row:is([aria-pressed="true"], [aria-selected="true"], [aria-current="location"], [aria-current="page"]) {
   @apply tw:bg-accent-soft tw:text-accent-ink tw:font-medium;
-}
-select option:enabled:hover,
-.choice-row:hover {
-  @apply tw:bg-surface-hover tw:text-text;
 }
 select option:focus-visible,
 .choice-row:focus-visible,
@@ -119,7 +104,8 @@ select option::checkmark,
   @apply tw:order-last tw:ml-auto tw:text-accent;
 }
 select:disabled,
-select option:disabled {
+select option:disabled,
+.choice-row[data-disabled] {
   @apply tw:cursor-default tw:opacity-60 tw:text-muted;
 }
 @media (prefers-reduced-motion: no-preference) {

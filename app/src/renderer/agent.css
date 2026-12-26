@@ -36,15 +36,10 @@
   @apply tw:size-5;
 }
 .agent-welcome h3 {
-  @apply tw:mb-2 tw:font-semibold;
-  font-size: 16px;
+  @apply tw:mb-2 tw:text-[16px] tw:font-semibold;
 }
 .agent-welcome p {
-  @apply tw:max-w-64 tw:text-control tw:text-muted;
-  line-height: 1.75;
-}
-.agent-welcome button {
-  @apply tw:mt-3 tw:flex tw:items-center tw:gap-2 tw:bg-accent-soft tw:px-3 tw:text-accent-ink;
+  @apply tw:max-w-64 tw:text-control tw:text-muted tw:leading-[1.75];
 }
 .chat-message,
 .queued-message {
@@ -143,7 +138,7 @@
   @apply tw:flex tw:min-w-0 tw:flex-1 tw:items-baseline tw:gap-2;
 }
 .process-name {
-  @apply tw:shrink-0 tw:font-medium;
+  @apply tw:max-w-full tw:shrink-0 tw:truncate tw:font-medium;
 }
 .process-subject {
   @apply tw:truncate tw:text-muted;
@@ -161,8 +156,7 @@
   transform: rotate(180deg);
 }
 .process-status {
-  @apply tw:shrink-0 tw:rounded-control tw:bg-surface-hover tw:px-1.5 tw:text-muted;
-  font-size: 12px;
+  @apply tw:shrink-0 tw:rounded-control tw:bg-surface-hover tw:px-1.5 tw:text-[12px] tw:text-muted;
 }
 .process-card[data-status="running"] .process-status {
   @apply tw:bg-accent-soft tw:text-accent-ink;
@@ -186,7 +180,7 @@
   scrollbar-width: thin;
 }
 .process-label {
-  @apply tw:mb-1 tw:text-muted;
+  @apply tw:mb-1 tw:wrap-anywhere tw:text-muted;
 }
 .tool-process pre {
   @apply tw:mb-2 tw:rounded-control tw:bg-surface-subtle tw:p-2;
@@ -200,10 +194,9 @@
 .tool-diff {
   @apply tw:text-success;
 }
-.tool-file,
+.process-body .tool-file,
 .tool-source {
-  @apply tw:mb-2 tw:flex tw:max-w-full tw:items-center tw:gap-2 tw:p-1 tw:text-accent-ink;
-  overflow-wrap: anywhere;
+  @apply tw:mb-2 tw:flex tw:max-w-full tw:items-center tw:gap-2 tw:p-1 tw:wrap-anywhere tw:text-accent-ink;
 }
 .tool-conflict label {
   @apply tw:mt-2 tw:block tw:text-danger;
@@ -304,16 +297,15 @@
 }
 .composer-foot,
 .composer-config,
-.composer-foot > .row {
+.composer-actions {
   @apply tw:flex tw:items-center tw:gap-1;
 }
 .composer-foot {
   @apply tw:mt-2 tw:flex-wrap tw:justify-between;
 }
 .composer-config {
+  @apply tw:min-w-0 tw:flex-[1_1_210px];
   anchor-name: --composer-config;
-  flex: 1 1 210px;
-  min-width: 0;
 }
 .composer-config .model-picker-trigger {
   @apply tw:flex-1;
@@ -321,43 +313,40 @@
 .composer-config .model-settings-link {
   @apply tw:text-muted;
 }
-.composer-foot > .row {
-  @apply tw:ml-auto tw:flex-nowrap;
+.composer-actions {
+  @apply tw:ml-auto;
 }
-.composer-foot > .row .icon {
+.composer-actions .icon {
   @apply tw:bg-accent tw:text-on-accent;
 }
-.composer-foot > .row .icon:hover {
+.composer-actions .icon:hover {
   @apply tw:bg-accent-hover;
 }
-.composer-foot > .row .stop-response {
+.composer-actions .stop-response {
   @apply tw:bg-surface-hover tw:text-text-secondary;
 }
-.composer-foot > .row .stop-response:hover {
+.composer-actions .stop-response:hover {
   @apply tw:bg-surface-selected;
 }
-.composer-foot > .row .stop-response svg {
+.composer-actions .stop-response svg {
   @apply tw:size-3 tw:fill-current;
 }
-.composer-foot > .row .icon:disabled {
+.composer-actions .icon:disabled {
   @apply tw:bg-surface-selected tw:text-muted tw:opacity-100;
 }
 .agent-activity {
-  @apply tw:flex tw:h-6 tw:items-center tw:gap-2 tw:px-1 tw:pb-2 tw:text-muted;
-  font-size: 12px;
+  @apply tw:flex tw:min-h-6 tw:items-center tw:gap-2 tw:px-1 tw:pb-2 tw:text-[12px] tw:text-muted;
 }
-.agent-activity.active {
+.agent-activity[role="status"] {
   @apply tw:text-accent-ink;
 }
 .agent-activity > span {
-  @apply tw:size-1.5 tw:rounded-full tw:bg-accent;
+  @apply tw:size-1.5 tw:shrink-0 tw:rounded-full tw:bg-accent;
 }
-.latest-message {
-  @apply tw:absolute tw:left-1/2 tw:z-10 tw:flex tw:items-center tw:gap-1 tw:rounded-full tw:bg-surface tw:px-3 tw:py-1.5 tw:text-control tw:whitespace-nowrap tw:text-text-secondary;
-  top: -36px;
+.button.latest-message {
+  @apply tw:absolute tw:-top-9 tw:left-1/2 tw:z-10 tw:gap-1 tw:rounded-full tw:whitespace-nowrap tw:border-border;
   transform: translateX(-50%);
   box-shadow: var(--overlay-shadow);
-  border: 1px solid var(--border);
 }
 .chat-attachments {
   @apply tw:mb-1 tw:flex tw:flex-wrap tw:gap-1 tw:overflow-auto;

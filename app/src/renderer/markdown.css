@@ -100,6 +100,9 @@
 .markdown-notice.warning {
   @apply tw:bg-warning-bg;
 }
+.markdown-notice.error {
+  @apply tw:bg-danger-soft;
+}
 .markdown-conflict-inputs {
   @apply tw:grid tw:grid-cols-2 tw:gap-3 tw:bg-surface-subtle tw:p-3;
 }

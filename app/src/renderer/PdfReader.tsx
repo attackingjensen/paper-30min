@@ -148,10 +148,7 @@ export function PdfReader({
       {back && view.kind !== "ready" && <div className="pdf-context">{back}</div>}
       {view.kind === "loading" && <EmptyState role="status">正在打开 PDF…</EmptyState>}
       {notice && (
-        <InlineMessage
-          variant={notice.variant}
-          className={notice.variant === "error" ? "pdf-message pdf-error" : "pdf-message"}
-        >
+        <InlineMessage variant={notice.variant} className="pdf-message">
           <span>{notice.message}</span>
           {notice.variant === "error" && (
             <Button

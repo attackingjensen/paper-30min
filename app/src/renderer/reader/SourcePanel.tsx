@@ -191,10 +191,10 @@ export function SourcePanel({
         <ul className="source-diagnostics">
           {visible.map((entry, index) => (
             <li key={`${entry.code}-${entry.blockId}-${index}`}>
-              <button type="button" onClick={() => onLocate(entry.blockId)}>
+              <Button variant="ghost" onClick={() => onLocate(entry.blockId)}>
                 <code>{entry.code}</code>
                 <span>{entry.message}</span>
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

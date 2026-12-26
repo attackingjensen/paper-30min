@@ -250,7 +250,8 @@ test("reader 内部引用点击定位目标并聚焦；未解析引用保留文�
   await reader.locator(`[data-atom-id="${ids.footnoteRef}"]`).click();
   const footnote = reader.locator(`[data-unit-id="${ids.footnote}"]`);
   await expect(footnote).toBeInViewport();
-  await expect(footnote).toHaveClass(/reader-jump-target/);
+  await expect(footnote).toHaveAttribute("data-reader-jump-target", "true");
+  await expect(footnote).toBeFocused();
   // 交叉引用 → 目标段落。
   await reader.locator(`[data-atom-id="${ids.resolvedRef}"]`).click();
   await expect(reader.locator(`[data-unit-id="${ids.target}"]`)).toBeInViewport();
@@ -490,6 +491,7 @@ test("reader 宽表与长公式在自身容器滚动，窄窗格不产生整页�
   await expect(reader.locator(`[data-block-id="${ids.table}"]`)).toBeVisible();
 
   // 窄窗格：收起两侧栏并缩小窗口，正文容器不得横向溢出。
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "收起左侧栏", exact: true }).click();
   await page.getByRole("button", { name: "收起 Agent", exact: true }).click();
   await desktop.evaluate(({ BrowserWindow }) =>

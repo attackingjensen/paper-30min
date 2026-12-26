@@ -97,7 +97,7 @@ export function DocumentTabs({ tabs, active, drafts, onOpen, onClose }: Document
           const draft = tab.path && drafts.get(tab.path);
           const selected = active === tab.key;
           return (
-            <div className={selected ? "file-tab active" : "file-tab"} key={tab.key}>
+            <div className="file-tab" key={tab.key}>
               <button
                 role="tab"
                 aria-selected={selected}
@@ -120,7 +120,13 @@ export function DocumentTabs({ tabs, active, drafts, onOpen, onClose }: Document
       {overflow && (
         <DocumentMenu label="所有页签" icon={<ChevronDown />}>
           {tabs.map((tab) => (
-            <Menu.Item className="choice-row" key={tab.key} title={tab.path} onClick={() => onOpen(tab)}>
+            <Menu.Item
+              className="choice-row"
+              key={tab.key}
+              title={tab.path}
+              aria-current={tab.key === active ? "page" : undefined}
+              onClick={() => onOpen(tab)}
+            >
               <FileText />
               <span>{tab.title}</span>
               {tab.key === active && <Check />}

@@ -208,7 +208,8 @@ test("reader 正文诊断按代码筛选并定位受影响块；阅读与选区�
   await items.first().locator("button").click();
   const missing = reader.locator(`[data-block-id="${ids.missingFigure}"]`);
   await expect(missing).toBeInViewport();
-  await expect(missing).toHaveClass(/reader-jump-target/);
+  await expect(missing).toHaveAttribute("data-reader-jump-target", "true");
+  await expect(missing).toBeFocused();
   // 诊断不阻塞阅读：正文仍在，选区工具条入口可用。
   await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("We study reading.");
   const abstract = reader.locator(`[data-unit-id="${ids.abstract}"]`);

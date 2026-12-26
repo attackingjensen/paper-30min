@@ -141,7 +141,7 @@ export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => vo
         {status && <InlineMessage variant="success">{status}</InlineMessage>}
       </div>
       {error && (
-        <InlineMessage className="settings-feedback" id="skill-error" variant="error">
+        <InlineMessage id="skill-error" variant="error">
           {error}
         </InlineMessage>
       )}

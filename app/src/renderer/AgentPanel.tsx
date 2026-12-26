@@ -25,7 +25,7 @@ import {
 import { AgentMessage } from "./AgentMessage";
 import { AgentReferences } from "./AgentReferences";
 import { ChoiceMenu, ChoiceOption } from "./ui/Choice";
-import { IconButton } from "./ui/Button";
+import { Button, IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
 import type { ChatAttachment } from "../shared/chat-input";
 import "./agent.css";
@@ -305,9 +305,9 @@ export function AgentPanel({
             <h3>从一个问题开始</h3>
             <p>选中论文中的一段文字提问，或输入 @ 引用工程文档和 Skill。</p>
             {catalog && !selectedModel?.model && (
-              <button onClick={onSettings}>
+              <Button variant="ghost" className="tw:mt-3" onClick={onSettings}>
                 配置模型 <Settings2 />
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -390,11 +390,11 @@ export function AgentPanel({
       </div>
       <div className="composer-wrap">
         {awayFromBottom && (
-          <button className="latest-message" onClick={() => setAwayFromBottom(false)}>
+          <Button className="latest-message" onClick={() => setAwayFromBottom(false)}>
             <ArrowDown /> 回到最新消息
-          </button>
+          </Button>
         )}
-        <div className={`agent-activity ${current?.busy ? "active" : ""}`} role={current?.busy ? "status" : undefined}>
+        <div className="agent-activity" role={current?.busy ? "status" : undefined}>
           {current?.busy ? (
             <>
               <span />
@@ -553,7 +553,7 @@ export function AgentPanel({
                 <Settings2 />
               </IconButton>
             </div>
-            <div className="row">
+            <div className="composer-actions">
               {current?.busy && (
                 <IconButton
                   label="停止回复"
@@ -659,18 +659,18 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
         )}
         {details?.change && (
           <>
-            <button className="tool-file" onClick={() => onOpenFile(details.change!.path)}>
+            <Button variant="ghost" className="tool-file" onClick={() => onOpenFile(details.change!.path)}>
               <FileOutput />
               {details.change.path}
-            </button>
+            </Button>
             <pre className="tool-diff">{details.change.patch || "内容未改变"}</pre>
           </>
         )}
         {details?.artifacts?.map((file) => (
-          <button key={file} className="tool-file" onClick={() => onOpenFile(file)}>
+          <Button variant="ghost" key={file} className="tool-file" onClick={() => onOpenFile(file)}>
             <FileOutput />
             {file}
-          </button>
+          </Button>
         ))}
         {details?.conflict && (
           <div className="tool-conflict">

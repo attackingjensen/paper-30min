@@ -3,7 +3,7 @@ import { FileText, Quote, Sparkles, X } from "lucide-react";
 import type { ChatAttachment } from "../shared/chat-input";
 import type { ProductSkill } from "../shared/product-skills";
 import type { SelectionRange, SessionDrafts } from "./session-drafts";
-import { IconButton } from "./ui/Button";
+import { Button, IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
 
 export function AgentReferences({
@@ -68,7 +68,9 @@ export function AgentReferences({
             <>
               {preview.kind === "document" && <p>发送时只提供文档路径和版本，Agent 按需读取。</p>}
               {preview.kind === "document" && /\.pdf$/i.test(preview.value) ? (
-                <button onClick={() => onOpenFile(preview.value)}>打开 PDF</button>
+                <Button variant="ghost" onClick={() => onOpenFile(preview.value)}>
+                  打开 PDF
+                </Button>
               ) : (
                 <AttachmentContent key={`${preview.kind}:${preview.value}`} root={root} item={preview} />
               )}
