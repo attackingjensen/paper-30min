@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:17Z'
-updated_date: '2026-12-26T07:24:14Z'
+updated_date: '2026-12-26T07:28:07Z'
 field_updated_at:
   status: '2026-12-26T07:17:31.670Z'
   assignee: '2026-12-26T07:02:11.607Z'
-  content: '2026-12-26T07:24:14.491Z'
+  content: '2026-12-26T07:28:07.353Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -68,6 +68,8 @@ D2 本地独立评审稿 Paper30Min-D2.html。按 App.tsx 的当前页签和单�
 修订 D2。对照 style.css 的 .main、.right 和 .right-slot，在 Chrome 1440、900、390 像素宽度下核查卡片与 Agent 展开收起。两栏并排时间距 8px，圆角 10px，无整页横向溢出。见 evidence/cards.cjs 和 cards*.png。
 
 按反馈统一 D2 输入框三个菜单。Chrome 900 和 1440 宽度检查左缘、36px 选项行高及 Esc 焦点恢复。验证双附件、服务名搜索、切换思考等级及生成时操作栏无溢出。见 evidence/menu.cjs 和 choices.cjs。
+
+横向复查 D2。工程、文档、会话与输入区使用同一选项布局，普通行 36px，批注长内容换行。统一分段按钮、常用操作、状态标识和键盘焦点。方向键仅浏览选项，Tab 仍可访问关闭按钮，重复点击触发器收起。Chrome 1440、900、390 宽度验证工作台、阅读、修正、确认、PDF 示意、笔记与 Agent，检查目标尺寸、溢出、Esc 还焦和方向键。见 evidence/audit.cjs、audit-after.txt 和 after*.png。另复跑 check.cjs、choices.cjs 验证草稿、附件与停止。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
