@@ -1,6 +1,14 @@
 # Beads 任务管理
 
-当前开发 v2。Beads 保存计划、依赖、进度与验收证据。Linear 仅供追溯。GitHub Issues 记录外部反馈，确认执行后在 Beads 建票并附来源链接。
+新增和已迁移任务只在 Backlog 维护。下列旧票保留原始状态供追溯，不在 Beads 认领或更新。
+
+| Beads | Backlog | 内容 |
+| --- | --- | --- |
+| paper-30min-d5a | TASK-1 | 形式化验证评估 |
+| paper-30min-pfh | TASK-2 | 阅读页精简与独立原文修正页 |
+| paper-30min-njx | TASK-3 | 翻译通知优化 |
+
+以下为迁移前的工作约定，仅供查阅旧任务时参考。
 
 ## 开始与交接
 

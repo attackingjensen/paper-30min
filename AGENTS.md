@@ -2,7 +2,7 @@
 
 目标版本 `v2.0.0`。能力地图为 Backlog `doc-15`，规格包含已确认但可能尚未交付的行为。
 
-1. 先核对任务和 `git status -sb`。只读调查不建票。任务迁移完成前，存量任务仍在[原看板](.beads/issue-tracker.md)维护，不重复建票。
+1. 先核对 Backlog 任务和 `git status -sb`。只读调查不建票。新增和已迁移的任务只在 Backlog 维护。按原票号搜索后再查[旧任务](.beads/issue-tracker.md)，避免重复认领。
 2. 业务仓库改动走 PR。禁止在 `main` 修改、提交或直推。续做沿用原 PR 分支，未授权不合并、不发布。
 3. 改动前读[质量约束](CONSTRAINTS.md)和对应规格。用[客户端指南](app/README.md)验证实际行为。交付时按[贡献指南](CONTRIBUTING.md)记录证据和限制。
 
