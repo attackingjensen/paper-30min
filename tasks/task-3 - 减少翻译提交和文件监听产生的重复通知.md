@@ -1,9 +1,13 @@
 ---
 id: TASK-3
 title: 减少翻译提交和文件监听产生的重复通知
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T06:13:29Z'
+updated_date: '2026-12-26T12:05:45Z'
+field_updated_at:
+  status: '2026-12-26T12:05:45.959Z'
+  content: '2026-12-26T12:05:45.959Z'
 labels: []
 dependencies: []
 references:
@@ -20,6 +24,9 @@ ordinal: 3000
 workflow_history:
   - at: '2026-12-26T06:13:30Z'
     status: To Do
+  - at: '2026-12-26T12:05:45Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -34,3 +41,9 @@ workflow_history:
 - [ ] #2 以同口径对比普通、长文各自的通知次数、估算字节、重读次数和阅读延迟，区分消息变大与重复发送，说明实际收益和剩余差异。
 - [ ] #3 重放六组运行时场景，缓存回切不增加模型请求，交叠刷新不会覆盖较新的译文。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在独立工作树复测主干，核对同一提交的来源与实际重读。验证外部交叠、恢复和六组场景，交替对照普通与长文，提 PR 待评审。
+<!-- SECTION:PLAN:END -->
