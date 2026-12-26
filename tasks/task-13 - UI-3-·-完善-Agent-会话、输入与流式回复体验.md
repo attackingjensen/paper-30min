@@ -5,11 +5,11 @@ status: Done
 assignee:
   - codex
 created_date: '2026-12-26T09:12:22Z'
-updated_date: '2026-12-26T11:33:58Z'
+updated_date: '2026-12-26T11:39:33Z'
 field_updated_at:
   status: '2026-12-26T11:09:04.117Z'
   assignee: '2026-12-26T10:43:47.498Z'
-  content: '2026-12-26T11:33:58.127Z'
+  content: '2026-12-26T11:39:33.139Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -81,6 +81,8 @@ Electron 复跑 npx playwright test -c playwright.electron.config.ts -g "UI Agen
 仅用隔离工程与受控服务，无付费请求，未验安装包。本机只跑相关桌面专项，完整 Electron CI https://github.com/attackingjensen/paper-30min/actions/runs/51938990636 尚在运行。按用户要求保留开放 PR，未合并、未发布。
 
 PR #214 用户验收补充：Agent 消息框点击后有内外两层焦点框。Electron 已复现，输入区外层高亮的同时 textarea 出现 2px 矩形轮廓。本次只修这一点并复验鼠标和键盘焦点。模型设置与思考内容分别另见 TASK-18、TASK-19。
+
+补充修复 81f32b8。先在 b1d79c3 执行 Windows Electron 用例 UI Agent 窄窗键盘选择模型，内层 outline-style 实测 solid，预期 none。修复后鼠标点击、Tab 切换、Shift+Tab 返回、Esc 还焦均符合 doc-14。check:fast、生产构建、变更文件格式和 7 项桌面专项通过。复验命令 npx playwright test -c playwright.electron.config.ts -g "UI Agent|Agent 回复排版|UI 面板独立滚动|UI 页签切换|UI reduced-motion"。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
