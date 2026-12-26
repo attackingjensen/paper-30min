@@ -5,6 +5,9 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T15:36:52Z'
+updated_date: '2026-12-26T15:37:08Z'
+field_updated_at:
+  content: '2026-12-26T15:37:08.602Z'
 labels: []
 dependencies: []
 references:
@@ -33,3 +36,9 @@ workflow_history:
 - [ ] #2 关键用户操作可以沿有方向的调用流程查到实现，区分现有行为与规格目标。
 - [ ] #3 复扫核对人工说明和关系，检查链接、查阅入口及限制。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+对照 53a6503 重扫并检查文件归属。按现有进程和职责整理结构，核实导入、阅读、翻译、对话的调用后录入流程，更新查阅说明。复扫、检查链接和流程，验收后归档。
+<!-- SECTION:PLAN:END -->
