@@ -2426,7 +2426,7 @@ test("UI 面板独立滚动，收放和键盘调宽保留文档位置及会话�
   await expect(reader).toHaveJSProperty("scrollTop", 300);
   await page.screenshot({ path: "test-results/ui2-panels-desktop.png" });
 
-  await page.setViewportSize({ width: 390, height: 740 });
+  await page.setViewportSize({ width: 390, height: 700 });
   await expect(page.getByRole("button", { name: "展开 Agent" })).toBeVisible();
   await page.getByRole("button", { name: "展开左侧栏" }).press("Enter");
   await expect(file).toBeInViewport({ ratio: 1 });
