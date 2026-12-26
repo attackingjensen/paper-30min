@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:13Z'
-updated_date: '2026-12-26T09:31:37Z'
+updated_date: '2026-12-26T09:39:06Z'
 field_updated_at:
   status: '2026-12-26T09:31:37.813Z'
   assignee: '2026-12-26T09:16:37.842Z'
-  content: '2026-12-26T09:31:37.813Z'
+  content: '2026-12-26T09:39:06.422Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -63,6 +63,8 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 PR #212 · 082c598。Windows 生产构建、变更文件格式和 lint 通过。在 app/ 运行 playwright test -g "UI 面板|工作台真实文件树|侧栏拖拽|UI 工作台|UI reduced-motion"，两轮各 5/5。1440 和 1000 核对上下对齐、右下留白、10px 白卡、1px 边框、8px 间距。拖拽中即时响应、重启保留宽度。键盘开合并检查两栏独立滚动、草稿和位置。原生窗口验证到 560，390 用 Electron 视口模拟。
+
+集成验证时类型感知 lint 报告两个面板方法解构不安全，4ed8546 改为独立回调。最终 check:fast、架构、类型感知 lint 和生产构建通过。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
