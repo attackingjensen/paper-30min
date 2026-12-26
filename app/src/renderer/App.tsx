@@ -629,11 +629,7 @@ export function App() {
 
   function nav(label: string, icon: ReactNode, tab: Tab) {
     return (
-      <button
-        className={`nav ${active === tab.key ? "selected" : ""}`}
-        aria-current={active === tab.key ? "page" : undefined}
-        onClick={() => openTab(tab)}
-      >
+      <button className="nav" aria-current={active === tab.key ? "page" : undefined} onClick={() => openTab(tab)}>
         {icon}
         <span>{label}</span>
       </button>
@@ -742,15 +738,7 @@ export function App() {
       );
     }
     const managedOriginal = current.path === pdfPath;
-    if (missingCurrent && !managedOriginal)
-      return (
-        <article className="article">
-          <FileText className="document-symbol" />
-          <h1>找不到文件</h1>
-          <p className="muted path">{current.path}</p>
-        </article>
-      );
-    if (current.path && /\.pdf$/i.test(current.path))
+    if (current.path && /\.pdf$/i.test(current.path) && (!missingCurrent || managedOriginal))
       return (
         <PdfReader
           key={root + "/" + current.path}
@@ -771,11 +759,13 @@ export function App() {
     if (current.path)
       return (
         <article className="article">
-          <FileText className="document-symbol" />
-          <h1>{current.title}</h1>
-          <p className="muted path">{current.path}</p>
-          {content !== null ? (
-            <pre className="file-content">{content}</pre>
+          <FileText className="tw:mb-4 tw:size-9 tw:rounded-panel tw:bg-accent-soft tw:p-1.5 tw:text-accent-ink" />
+          <h1>{missingCurrent ? "找不到文件" : current.title}</h1>
+          <p className="path tw:mt-3 tw:mb-6 tw:text-muted">{current.path}</p>
+          {missingCurrent ? null : content !== null ? (
+            <pre className="tw:mt-8 tw:leading-[1.75] tw:whitespace-pre-wrap tw:text-text-secondary tw:[font-family:inherit]">
+              {content}
+            </pre>
           ) : (
             <Button disabled={busy} onClick={() => void run(() => desktop.openFile(root!, current.path!))}>
               <FolderOpen /> 在外部应用中打开
@@ -789,10 +779,10 @@ export function App() {
         <h1>{current.title}</h1>
         {paths.length ? (
           paths.map((p) => (
-            <button className="document-row" key={p} onClick={() => openPath(p)}>
+            <Button variant="ghost" className="document-row" key={p} onClick={() => openPath(p)}>
               <FileText />
               {p.split("/").at(-1)}
-            </button>
+            </Button>
           ))
         ) : (
           <EmptyState>尚无{current.title}</EmptyState>
@@ -809,14 +799,14 @@ export function App() {
             <PanelLeft />
           </IconButton>
         )}
-        <BookOpen className="brand-mark" />
-        <span className="brand">Paper30Min</span>
-        <span className="slash">/</span>
+        <BookOpen className="tw:text-accent-ink" />
+        <span className="tw:font-semibold tw:text-text">Paper30Min</span>
+        <span className="tw:text-muted">/</span>
         <span>{settings ? "设置" : project ? "工作台" : "本地工程"}</span>
-        <span className="spacer" />
+        <span className="tw:flex-1" />
         {project && !settings && (
           <>
-            <span className="tiny muted">本地工程</span>
+            <span className="tw:text-[11px] tw:text-muted tw:max-[641px]:hidden">本地工程</span>
             <IconButton
               label={right ? "收起 Agent" : "展开 Agent"}
               aria-expanded={right}
@@ -832,8 +822,8 @@ export function App() {
       </header>
       {error && (!dialog || dialog.type === "arxiv") && (
         <InlineMessage variant="error" className="notice">
-          <span>{error}</span>
-          <IconButton label="关闭错误提示" onClick={() => setError("")}>
+          <span className="tw:min-w-0 tw:flex-1 tw:py-1">{error}</span>
+          <IconButton label="关闭错误提示" className="tw:sticky tw:top-0" onClick={() => setError("")}>
             <X />
           </IconButton>
         </InlineMessage>
@@ -848,7 +838,7 @@ export function App() {
             {settingsPages.map(({ id, title, icon: Icon }) => (
               <button
                 key={id}
-                className={`nav ${settings === id ? "selected" : ""}`}
+                className="nav"
                 aria-current={settings === id ? "page" : undefined}
                 onClick={() => setSettings(id)}
               >
@@ -864,7 +854,7 @@ export function App() {
                 <>
                   <p>默认工程文件夹</p>
                   <div className="setting-value path">{preferences.defaultFolder ?? "尚未设置"}</div>
-                  <div className="row">
+                  <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
                     <Button
                       disabled={busy}
                       onClick={() =>
@@ -1034,7 +1024,7 @@ export function App() {
                 <IconButton label="设置" onClick={() => setSettings("projects")}>
                   <Settings />
                 </IconButton>
-                <span className="spacer" />
+                <span className="tw:flex-1" />
                 <IconButton label="刷新工程" onClick={refresh} disabled={busy}>
                   <RefreshCw />
                 </IconButton>
