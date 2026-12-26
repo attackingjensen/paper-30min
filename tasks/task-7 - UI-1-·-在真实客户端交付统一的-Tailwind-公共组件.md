@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:39:37Z'
+updated_date: '2026-12-26T07:45:43Z'
 field_updated_at:
   status: '2026-12-26T07:31:11.096Z'
   assignee: '2026-12-26T07:31:11.096Z'
-  content: '2026-12-26T07:39:37.647Z'
+  content: '2026-12-26T07:45:43.130Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -56,6 +56,8 @@ workflow_history:
   - at: '2026-12-26T07:31:11Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-26T07:45:43Z'
+    checked: {ac: [1, 2]}
 ---
 
 ## Description
@@ -66,8 +68,8 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 生产构建本地加载 Tailwind 样式。颜色、字号、间距、圆角、焦点与动效共用一套设计变量，预留主题能力，亮色显示符合已确认的 doc-14。
-- [ ] #2 真实业务界面使用统一按钮、字段、选择、弹窗与反馈组件，清退已替换的旧规则，不保留双轨公共组件。
+- [x] #1 生产构建本地加载 Tailwind 样式。颜色、字号、间距、圆角、焦点与动效共用一套设计变量，预留主题能力，亮色显示符合已确认的 doc-14。
+- [x] #2 真实业务界面使用统一按钮、字段、选择、弹窗与反馈组件，清退已替换的旧规则，不保留双轨公共组件。
 - [ ] #3 在 Electron 验证键盘选择、焦点恢复、遮罩保护、窄窗口、减少动效及正文排版无意外变化，记录性能对照、证据和限制。
 <!-- AC:END -->
 
@@ -83,4 +85,8 @@ workflow_history:
 来自 D2 组件一致性复查，实施前的静态核查，未验证 Electron。对照 renderer/ui/primitives.css 的 .button 11px、select.css 的 option 12px/32px/5px、agent.css 的 .model-picker-trigger 11px 和 doc-14。AgentPanel.tsx 的会话与思考等级用 select，模型用自定义搜索菜单。连同 AgentSettingsForm、ParsingSettingsForm、ProductSkillsForm 的选择器一起核对。按组件跨页面比对默认、悬停、当前、键盘焦点、禁用、长文本、窄窗与减少动效。选择项左图标右对勾，操作项无需对勾，搜索和多选保留各自功能。验证方向键不选到关闭按钮，Esc 还焦，Tab 可达关闭按钮。保留原生键盘能力和高影响操作确认。
 
 2e94c95 原版 npm run build、npm run calibrate:runtime 已通过，普通和长文各 10 轮，汇总与样本存 frontend-upgrade/evidence/before。保留原生 select 与 dialog。模型和附件用浏览器 popover，附件与 @ 共用工程材料。
+
+3981b7a、3ed8b95。Tailwind 4.3.5 仅接入 Vite 窗口构建，保留原生 dialog 和单选，启用 tw 前缀，不加载 Preflight。Knip 增加 CSS 扫描。真实 Electron 样式源 paper30min://app/assets/index-AvSvGYR1.css。附件与模型复用 ChoiceMenu，选项与会话、思考、设置、修正共用 13px / 36px / 6px。原生 picker 内边距 4px、边框 1px，390/560/900/1440 窗宽下三个菜单外框同宽同左缘。验证截图和数值见 tmp/validation/frontend-upgrade/evidence/probe.log、390附件.png、390选择模型.png、390思考等级.png、协议.png。二次点击曾因失焦后重复打开，现已复测修复。
+
+npm run build、check:fast、check:architecture、check:lint:type-aware、check:dependencies 通过。npm audit 2 low、3 moderate，基线锁文件对照相同，超过历史 M4 一项，无 high 或 critical。变更文件 oxfmt 通过，全仓 format:check 报 81 个未改文件。npm run test:electron -- -g 'UI |模型选择、思考流|百炼思考|普通文件与工程论文改名移动|拒绝上传确认|STE-95|STE-99|模型设置在服务|宽表与长公式' 19 通过，W2 真实模型 1 跳过。覆盖键盘、还焦、遮罩误点、禁用、减少动效、窄窗、附件与草稿，正文保持 15px / 26.25px / 860px。未跑本地全量、真实付费服务及安装包，合入前仍须全量 CI。
 <!-- SECTION:NOTES:END -->
