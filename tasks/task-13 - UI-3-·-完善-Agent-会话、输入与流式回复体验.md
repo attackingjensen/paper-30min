@@ -1,9 +1,14 @@
 ---
 id: TASK-13
 title: UI 3 · 完善 Agent 会话、输入与流式回复体验
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '--plan'
 created_date: '2026-12-26T09:12:22Z'
+updated_date: '2026-12-26T10:41:27Z'
+field_updated_at:
+  status: '2026-12-26T10:41:27.163Z'
+  assignee: '2026-12-26T10:41:27.163Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -23,6 +28,9 @@ ordinal: 13000
 workflow_history:
   - at: '2026-12-26T09:12:23Z'
     status: To Do
+  - at: '2026-12-26T10:41:27Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
