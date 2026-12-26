@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - codex
 created_date: '2026-12-26T09:12:22Z'
-updated_date: '2026-12-26T10:43:47Z'
+updated_date: '2026-12-26T10:47:15Z'
 field_updated_at:
   status: '2026-12-26T10:41:27.163Z'
   assignee: '2026-12-26T10:43:47.498Z'
-  content: '2026-12-26T10:43:47.498Z'
+  content: '2026-12-26T10:47:15.975Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -53,3 +53,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 核对规格和会话状态归属，在本目录独立分支迁移 Agent 面板。实跑 Electron 回归并保存窄窗、回复、菜单预览，单独提交 PR 供审阅。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+从本目录 main 0aab557 建 feat/task-13-agent。Windows Electron 基线复现两项问题：@ 无匹配时按 Enter 仍进入发送；停止后未执行的补充被作为用户消息写入，下轮请求仍带上原文。沿用工程内 SessionDrafts、UI 1 菜单与原生 select，改用 Pi 本地自定义记录保存新取消的补充，原历史不重写。仅用受控服务。
+<!-- SECTION:NOTES:END -->
