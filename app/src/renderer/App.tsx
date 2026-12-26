@@ -25,7 +25,6 @@ import type {
   Command,
   CreateInput,
   CreatedPdfProject,
-  PdfImportCommandResult,
   PdfUploadConfirmation,
   Preferences,
   Project,
@@ -54,6 +53,7 @@ import { Dialog as Modal } from "./ui/Dialog";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Field } from "./ui/Field";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
+import { pdfRecoveryAction, PdfTaskStatus, runPdfImport } from "./PdfTaskStatus";
 import { ArxivProjectDialog, type ArxivRecovery } from "./ArxivProjectDialog";
 import { chooseProjectPath, ProjectLocation } from "./ProjectLocation";
 import "./home.css";
@@ -73,6 +73,7 @@ interface PdfRecovery {
   root: string;
   sourceSnapshotId: string;
   task?: PdfParseTaskRecord;
+  taskError?: string;
   operationId?: string;
 }
 
@@ -81,9 +82,13 @@ function originalTab(path: string): Tab {
 }
 
 async function pendingPdf(root: string, sourceSnapshotId: string): Promise<PdfRecovery> {
-  const tasks = await desktop.query({ type: "corePdfTasks", root });
-  const task = tasks.find((entry) => entry.parentSourceSnapshotId === sourceSnapshotId);
-  return { root, sourceSnapshotId, ...(task ? { task } : {}) };
+  try {
+    const tasks = await desktop.query({ type: "corePdfTasks", root });
+    const task = tasks.find((entry) => entry.parentSourceSnapshotId === sourceSnapshotId);
+    return { root, sourceSnapshotId, ...(task ? { task } : {}) };
+  } catch (error) {
+    return { root, sourceSnapshotId, taskError: (error as Error).message || "读取任务记录失败。" };
+  }
 }
 
 type Dialog =
@@ -476,16 +481,13 @@ export function App() {
             name: p.manifest.name,
             parent: core.root.replace(/[\\/][^\\/]+$/, ""),
             reference: recovery.reference,
+            stage: recovery.stage,
             diagnostic: recovery.diagnostic ?? null,
-            pdfTask: pdfTasks.findLast((task) => task.phase !== "candidate-complete") ?? null,
+            pdfTask: pdfTasks.find((task) => task.phase !== "candidate-complete") ?? null,
           },
         });
       } else if (pdfSourceSnapshotId && p.session.state === "recovery") {
-        const pending = await pendingPdf(p.root, pdfSourceSnapshotId).catch((error) => {
-          closeProject(p.root);
-          throw error;
-        });
-        enter(p, pending);
+        enter(p, await pendingPdf(p.root, pdfSourceSnapshotId));
       } else {
         enter(p);
       }
@@ -539,14 +541,14 @@ export function App() {
   }
   async function importPdf(pending: PdfRecovery, jobId?: string) {
     const { root, sourceSnapshotId, task } = pending;
+    if (pending.taskError) {
+      setPdf(await pendingPdf(root, sourceSnapshotId));
+      return;
+    }
     const operationId = crypto.randomUUID();
     setPdf({ ...pending, operationId });
     try {
-      const result = await desktop.invoke<PdfImportCommandResult>(
-        task && task.phase !== "failed" && task.phase !== "remote-failed"
-          ? { type: "corePdfResume", root, operationId, parseBatchId: task.parseBatchId, ...(jobId ? { jobId } : {}) }
-          : { type: "corePdfImport", root, operationId, sourceSnapshotId },
-      );
+      const result = await runPdfImport({ root, operationId, sourceSnapshotId, task, jobId });
       if (result.outcome === "published") {
         const opened = await desktop.invoke<OpenedProject>({ type: "open", root });
         directoryRequest.current++;
@@ -560,7 +562,6 @@ export function App() {
         setPdf(result.outcome === "cancelled" ? pending : { root, sourceSnapshotId, task: result.task });
       }
     } catch (error) {
-      setPdf(pending);
       setPdf(await pendingPdf(root, sourceSnapshotId));
       throw error;
     }
@@ -975,6 +976,11 @@ export function App() {
                 <FolderOpen />
                 <span>{project.manifest.name}</span>
               </div>
+              {project.manifest.paper.path && (
+                <p className="tw:mx-2 tw:mt-1 tw:leading-relaxed tw:text-muted">
+                  旧格式工程。若要解析正文，请用原始 PDF 新建工程。
+                </p>
+              )}
               <div className="switch" role="group" aria-label="导航模式">
                 <button aria-pressed={navigation === "reading"} onClick={() => setNavigation("reading")}>
                   阅读导航
@@ -1279,12 +1285,16 @@ export function App() {
             </>
           }
         >
-          <p>
-            将「{uploadConfirm.request.originalName}」（{uploadConfirm.request.pageCount} 页） 上传到{" "}
-            {uploadConfirm.request.provider} 的 {uploadConfirm.request.model} 解析服务，
-            可能产生费用。提交后本机停止不会取消云端任务。
-          </p>
+          <p>上传整份 PDF 可能产生费用。停止本机等待不会取消云端任务。取消上传会保留本地原件。</p>
           <dl>
+            <dt>上传文件</dt>
+            <dd>
+              {uploadConfirm.request.originalName}（{uploadConfirm.request.pageCount} 页）
+            </dd>
+            <dt>解析服务</dt>
+            <dd>
+              百度 AI Studio（{uploadConfirm.request.provider}） · {uploadConfirm.request.model}
+            </dd>
             <dt>服务地址</dt>
             <dd>{uploadConfirm.request.endpoint}</dd>
             <dt>PDF SHA-256</dt>
@@ -1309,46 +1319,71 @@ function PdfRecoveryBar({
   onSettings: () => void;
   onStop: (operationId: string) => void;
 }) {
-  const [jobId, setJobId] = useState("");
-  const { task, operationId } = pending;
-  const failed = task?.phase === "failed" || task?.phase === "remote-failed";
-  const unknown = task && !failed && !task.jobId;
-  const message = operationId
-    ? "正文导入中。停止本机处理不会取消云端任务。"
-    : unknown
-      ? "提交结果不明。请从百度控制台查找原任务号，不会重复上传。"
-      : failed
-        ? "导入失败。重试需要重新确认上传。"
-        : task
-          ? "导入中断。恢复时将继续原任务，不会重复上传。"
-          : "工程已创建，尚未发布正文。原始 PDF 已保存，可离线阅读。";
+  const { task, operationId, taskError } = pending;
+  const [configIssue, setConfigIssue] = useState("");
+  useEffect(() => {
+    if (busy || task || taskError || operationId) return;
+    let disposed = false;
+    void desktop
+      .parsing<ParsingSettings>({ type: "settings" })
+      .then((settings) => {
+        if (disposed) return;
+        setConfigIssue(
+          settings.keyError
+            ? "无法读取百度 Token，请重新保存。"
+            : settings.hasKey
+              ? ""
+              : "请先在解析设置中保存百度 Token。",
+        );
+      })
+      .catch(() => {
+        if (!disposed) setConfigIssue("无法读取解析配置，请重新保存。");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [busy, task, taskError, operationId]);
+
   return (
-    <div className="pdf-recovery">
-      <span role="status">{message}</span>
+    <section className="pdf-recovery" aria-label="本地 PDF 导入">
       {operationId ? (
-        <Button onClick={() => onStop(operationId)}>停止导入</Button>
+        <>
+          <div className="pdf-recovery-status" role="status">
+            <strong>本地 PDF · {task && pdfRecoveryAction(task) !== "retry" ? "正在恢复原任务" : "正文导入中"}</strong>
+            <span>停止本机处理不会取消云端任务。</span>
+          </div>
+          <Button onClick={() => onStop(operationId)}>停止导入</Button>
+        </>
+      ) : taskError ? (
+        <>
+          <InlineMessage variant="error" className="pdf-recovery-status">
+            无法核对 PDF 任务，已暂停上传。原页仍可离线阅读。{taskError}
+          </InlineMessage>
+          <Button disabled={busy} onClick={() => onResume()}>
+            重新读取任务
+          </Button>
+        </>
       ) : (
         <>
-          {unknown && (
-            <input
-              aria-label="原任务号"
-              placeholder="原任务号"
-              value={jobId}
-              onChange={(event) => setJobId(event.target.value)}
-            />
+          {task ? (
+            <PdfTaskStatus key={task.parseBatchId} task={task} busy={busy} onResume={onResume} />
+          ) : (
+            <>
+              <div className="pdf-recovery-status" role="status">
+                <strong>本地 PDF · 工程已创建，尚未发布正文</strong>
+                <span>原始 PDF 已保存，可离线阅读。{configIssue || "上传前会再次确认。"}</span>
+              </div>
+              <Button variant="primary" disabled={busy || !!configIssue} onClick={() => onResume()}>
+                继续导入
+              </Button>
+            </>
           )}
           <Button disabled={busy} onClick={onSettings}>
             解析设置
           </Button>
-          <Button
-            disabled={busy || (unknown && !jobId.trim())}
-            onClick={() => onResume(unknown ? jobId.trim() : undefined)}
-          >
-            {failed ? "重试导入" : task ? "恢复导入" : "继续导入"}
-          </Button>
         </>
       )}
-    </div>
+    </section>
   );
 }
 

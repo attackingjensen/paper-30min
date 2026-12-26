@@ -181,7 +181,7 @@ span.reader-warning {
   @apply tw:hidden;
 }
 .source-panel {
-  @apply tw:mt-3 tw:mb-6 tw:rounded-panel tw:bg-surface-subtle tw:p-4 tw:text-control;
+  @apply tw:mt-3 tw:mb-6 tw:rounded-panel tw:bg-surface-subtle tw:p-4 tw:wrap-anywhere tw:text-control;
   border: 1px solid var(--border);
 }
 .source-panel h2 {
@@ -202,6 +202,9 @@ span.reader-warning {
 }
 .source-panel .source-empty {
   @apply tw:my-1 tw:p-0 tw:text-left;
+}
+.source-panel .source-empty .button {
+  @apply tw:mt-2 tw:block;
 }
 .source-warnings,
 .source-diagnostics,
@@ -302,6 +305,12 @@ span.reader-warning {
 .reader-translation-status,
 .reader-update-status {
   @apply tw:pointer-events-auto tw:rounded-control tw:bg-info-soft tw:px-3 tw:py-2 tw:text-control tw:text-text-secondary;
+}
+.reader-update-status {
+  @apply tw:flex tw:flex-wrap tw:items-center tw:gap-2;
+}
+.reader-update-status span {
+  @apply tw:flex-[1_1_200px] tw:wrap-anywhere;
 }
 .reader-translation-stop {
   @apply tw:ml-2 tw:min-h-6 tw:px-2 tw:py-0;

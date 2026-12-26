@@ -40,6 +40,7 @@ let endpoint = "";
 let counts: { posts: number; queries: number; downloads: number };
 let results: Array<() => Buffer>;
 let failReceipt = false;
+let failRemote = false;
 let holdDownloads = false;
 const heldDownloads: Array<() => void> = [];
 
@@ -105,6 +106,7 @@ async function startServer() {
   counts = { posts: 0, queries: 0, downloads: 0 };
   results = [() => parseResponse("Second page text")];
   failReceipt = false;
+  failRemote = false;
   holdQueries = false;
   heldQueries.length = 0;
   holdDownloads = false;
@@ -129,6 +131,10 @@ async function startServer() {
       const query = /^\/jobs\/(job-electron-\d+)$/.exec(request.url ?? "");
       if (query) {
         counts.queries += 1;
+        if (failRemote) {
+          response.end(JSON.stringify({ code: 0, data: { state: "failed" } }));
+          return;
+        }
         if (holdQueries) await new Promise<void>((resolve) => heldQueries.push(resolve));
         response.end(
           JSON.stringify({
@@ -475,6 +481,28 @@ test("pdf-import 已打开的受管原页被同尺寸文件替换后不可用，
   await expectOriginalPage();
   await expect(page.locator(".pdf-error")).toHaveCount(0);
   expect(counts.posts).toBe(1);
+});
+
+test("pdf-import 远端失败后窄窗重开，取消重试不上传，确认后才提交新任务", async () => {
+  failRemote = true;
+  await createFromHome();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(page.getByRole("button", { name: "重试导入" })).toBeEnabled();
+  await reopenFromHome();
+  await page.setViewportSize({ width: 560, height: 700 });
+  const retry = page.getByRole("button", { name: "重试导入" });
+  await expectOriginalPage();
+  await expect(page.locator(".pdf-recovery")).toContainText(/云端|远端/);
+  await retry.click();
+  await confirmDialog().getByRole("button", { name: "取消", exact: true }).click();
+  await expect(retry).toBeEnabled();
+  expect(counts.posts).toBe(1);
+  failRemote = false;
+  results.push(() => parseResponse("Retry succeeded"));
+  await retry.click();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(page.locator(".full-reader")).toContainText("Retry succeeded");
+  expect(counts.posts).toBe(2);
 });
 
 test("pdf-import 首页确认后回执缺少任务号，重开不再上传", async () => {

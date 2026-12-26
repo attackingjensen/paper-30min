@@ -6,6 +6,8 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { PNG as PngCodec } from "pngjs";
 import type {
   ProjectCommand,
@@ -14,6 +16,7 @@ import type {
   SourceSnapshotRecord,
 } from "../src/shared/contracts";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
+import { absHtml } from "./fixtures/arxiv-abs";
 
 let sandbox: string;
 let desktop: ElectronApplication;
@@ -86,17 +89,18 @@ const SVG = Buffer.from(
 );
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-async function complexProject(name: string) {
+async function complexProject(name: string, absUrl?: string) {
   const created = await invoke<ProjectCoreSnapshot>({ type: "coreCreate", parent: sandbox, name });
   const paperId = created.manifest.paper.id;
-  const source = await page.evaluate<SourceSnapshotRecord, { root: string }>(
-    ({ root }) =>
+  const source = await page.evaluate<SourceSnapshotRecord, { root: string; absUrl?: string }>(
+    ({ root, absUrl }) =>
       window.desktop.invoke({
         type: "corePublishSource",
         root,
         files: { "document.html": new TextEncoder().encode("<html>paper</html>") },
         metadata: {
           kind: "arxiv",
+          ...(absUrl && { absUrl }),
           baseId: "2401.00001",
           version: 1,
           canonicalId: "2401.00001v1",
@@ -114,7 +118,7 @@ async function complexProject(name: string) {
           ],
         },
       }),
-    { root: created.root },
+    { root: created.root, ...(absUrl && { absUrl }) },
   );
   const { tree, ids } = complexReaderTree(paperId);
   const pngHash = sha256(PNG);
@@ -167,6 +171,7 @@ test("reader 来源面板展示固定版本事实与来源警告，不出现评�
   await expect(panel).toContainText("2026-11-01T00:00:00.000Z");
   await expect(panel).toContainText("arxiv-asset-missing");
   await expect(panel).toContainText("arxiv.fetch.assetMissing");
+  await expect(panel).toContainText("来源位置 S2.F3");
   // 非评分化：不出现质量分数或“全文已验证”式结论。
   await expect(panel).not.toContainText("正确率");
   await expect(panel).not.toContainText("质量优秀");
@@ -221,4 +226,65 @@ test("reader 无核验记录时面板如实显示无记录，不伪造已验证�
   await expect(panel).toContainText("无核验记录");
   await expect(panel.locator(".source-verification-unrecorded")).toBeVisible();
   await expect(panel).toContainText("不代表全文质量结论");
+});
+
+test("核验记录损坏时仍能阅读，可重试读取，不能把损坏当成无记录", async () => {
+  const { created, revision, ids } = await complexProject("核验重读");
+  const directory = path.join(created.root, ".paper30min", "revisions", revision.revisionId);
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, "verification.json"), "{");
+  await openFolder(created.root);
+  const text = page.locator(`[data-unit-id="${ids.abstract}"]`);
+  await expect(text).toContainText("We study reading.");
+  await readerAction(page, "来源与诊断");
+  const panel = page.locator(".source-panel");
+  await expect(panel).toContainText("核验记录读取失败");
+  await expect(panel).not.toContainText("无核验记录");
+  await panel.getByRole("button", { name: "重新读取核验记录" }).click();
+  await expect(panel).toContainText("核验记录读取失败");
+  await page.keyboard.press("Escape");
+  await expect(text).toBeVisible();
+});
+
+test("arXiv 更新失败后可重试或停止，当前正文保持可读", async () => {
+  let response: "missing" | "waiting" | "latest" = "missing";
+  let waiting = false;
+  const server = createServer((_req, res) => {
+    if (response === "waiting") {
+      waiting = true;
+      return;
+    }
+    if (response === "missing") return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": "text/html" }).end(absHtml({ id: "2401.00001", versions: [1] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("未能启动本地测试服务");
+    const { created, ids } = await complexProject("更新重试", `http://127.0.0.1:${address.port}/abs/2401.00001v1`);
+    await openFolder(created.root);
+    const text = page.locator(`[data-unit-id="${ids.abstract}"]`);
+    await expect(text).toContainText("We study reading.");
+    await readerAction(page, "检查来源更新");
+    const update = page.locator(".reader-update-status");
+    await expect(update).toContainText("404");
+    await expect(text).toBeVisible();
+    response = "waiting";
+    await update.getByRole("button", { name: "重试更新" }).click();
+    await expect(update).toContainText("2401.00001v1");
+    await expect.poll(() => waiting).toBe(true);
+    await update.getByRole("button", { name: "停止更新" }).click();
+    await expect(update).toContainText("已停止来源更新");
+    response = "latest";
+    await readerAction(page, "检查来源更新");
+    await expect(update).toContainText("已是最新版本");
+    await update.getByRole("button", { name: "知道了" }).click();
+    await expect(update).toHaveCount(0);
+    await expect(text).toContainText("We study reading.");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
 });

@@ -2047,9 +2047,28 @@ test("选择取消、复制源消失和复制中取消均不登记工程或遗�
   await expect(page.getByText("尚无最近工程", { exact: true })).toBeVisible();
 });
 
+test("打开旧书库说明如何复用 PDF，不将不完整的目录误报为旧书库", async () => {
+  const root = path.join(sandbox, "旧书库");
+  await fs.mkdir(path.join(root, "attachments"), { recursive: true });
+  await choose(root);
+  const open = page.getByRole("button", { name: "打开工程文件夹", exact: true });
+  await open.click();
+  await expect(page.getByRole("alert")).toContainText("工程清单");
+  await expect(page.getByRole("alert")).not.toContainText("旧书库");
+  await fs.mkdir(path.join(root, "database"));
+  await fs.writeFile(path.join(root, "database/library.sqlite"), "fixture");
+  await open.click();
+  await expect(page.getByRole("alert")).toContainText("旧书库");
+  await expect(page.getByRole("alert")).toContainText("从 PDF 新建工程");
+  await expect(page.getByText("尚无最近工程", { exact: true })).toBeVisible();
+  expect(await fs.readdir(root)).toEqual(["attachments", "database"]);
+  expect(await fs.readFile(path.join(root, "database/library.sqlite"), "utf8")).toBe("fixture");
+});
+
 test("普通文件与工程论文改名移动保留内容并更新清单", async () => {
   const parent = path.join(sandbox, "projects");
   await openLegacyProject(fixture, parent);
+  await expect(page.getByText(/旧格式工程/)).toBeVisible();
   const root = path.join(parent, "研究工程");
   const manifest = await readManifest(root);
   const original = await fs.readFile(fixture);

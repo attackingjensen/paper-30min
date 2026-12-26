@@ -1,26 +1,29 @@
 // 来源诊断面板（SPEC-reader §7，paper-30min-qa3.4）：可行动事实、锚定诊断与
 // PDF 核验四态的非评分化展示。诊断不阻塞阅读；核验覆盖度不转换为质量分数。
 import { useMemo, useState } from "react";
-import type { ImportDiagnostic } from "../../shared/arxiv";
+import { readDiagnosticArray, type ImportDiagnostic } from "../../shared/arxiv";
 import type { ReaderDiagnostic } from "../../shared/reader/diagnostics";
 import type { VerificationRecord } from "../../shared/verification";
 import { Button } from "../ui/Button";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
 
 export interface SourcePanelFacts {
+  title: string | null;
+  authors: string[];
   kind: string | null;
   canonicalId: string | null;
-  baseId: string | null;
-  version: number | null;
   fetchedAt: string | null;
   /** PDF 快照事实（本地 PDF 来源）。 */
   pdfSha256: string | null;
   pdfFileName: string | null;
+  pageCount: number | null;
+  pdfMissing: boolean;
   /** 解析事实（pdf-parse 来源）。 */
   provider: string | null;
   model: string | null;
   parseBatchId: string | null;
   converterVersion: string | number | null;
+  warnings: ImportDiagnostic[] | null;
 }
 
 const verificationLabels: Record<string, string> = {
@@ -38,19 +41,45 @@ function factString(value: unknown): string | null {
 export function sourcePanelFacts(
   snapshot: Record<string, unknown>,
   revision: Record<string, unknown>,
+  pdf: Record<string, unknown> | null,
 ): SourcePanelFacts {
   const pdfParse = revision.pdfParse;
   const parseMeta = pdfParse !== null && typeof pdfParse === "object" ? (pdfParse as Record<string, unknown>) : null;
   const arxiv = revision.arxiv;
   const arxivMeta = arxiv !== null && typeof arxiv === "object" ? (arxiv as Record<string, unknown>) : null;
+  const reference = snapshot.kind === "arxiv" ? snapshot : pdf?.arxiv;
+  const canonicalId =
+    reference &&
+    typeof reference === "object" &&
+    "baseId" in reference &&
+    typeof reference.baseId === "string" &&
+    "version" in reference &&
+    typeof reference.version === "number" &&
+    Number.isInteger(reference.version) &&
+    reference.version > 0
+      ? `${reference.baseId}v${reference.version}`
+      : null;
+  let warnings: ImportDiagnostic[] | null;
+  try {
+    warnings = [
+      ...readDiagnosticArray(snapshot.warnings),
+      ...readDiagnosticArray(snapshot.kind === "pdf-parse" ? snapshot.diagnostics : undefined),
+      ...readDiagnosticArray((arxivMeta ?? parseMeta)?.warnings),
+    ];
+  } catch {
+    warnings = null;
+  }
   return {
+    title: factString(snapshot.title),
+    authors: Array.isArray(snapshot.authors) ? snapshot.authors.filter((a): a is string => typeof a === "string") : [],
     kind: factString(snapshot.kind),
-    canonicalId: factString(snapshot.canonicalId),
-    baseId: factString(snapshot.baseId),
-    version: typeof snapshot.version === "number" ? snapshot.version : null,
+    canonicalId: snapshot.kind === "arxiv" ? (factString(snapshot.canonicalId) ?? canonicalId) : canonicalId,
     fetchedAt: factString(snapshot.fetchedAt),
-    pdfSha256: factString(snapshot.sha256),
-    pdfFileName: factString(snapshot.fileName),
+    pdfSha256: factString(pdf?.sha256),
+    pdfFileName: factString(pdf?.originalName) ?? factString(pdf?.fileName),
+    pageCount: typeof snapshot.pageCount === "number" ? snapshot.pageCount : null,
+    pdfMissing: snapshot.kind === "pdf-parse" && !pdf,
+    warnings,
     provider: factString(snapshot.provider) ?? factString(parseMeta?.provider),
     model: factString(snapshot.model) ?? factString(parseMeta?.model),
     parseBatchId: factString(snapshot.parseBatchId) ?? factString(parseMeta?.parseBatchId),
@@ -76,50 +105,41 @@ function Fact({ label, value }: { label: string; value: string | number | null }
 
 export function SourcePanel({
   facts,
-  snapshotWarnings,
-  revisionWarnings,
   diagnostics,
   verification,
   verificationError = null,
+  onRetryVerification,
   onLocate,
 }: {
   facts: SourcePanelFacts;
-  snapshotWarnings: ImportDiagnostic[];
-  revisionWarnings: ImportDiagnostic[];
   diagnostics: ReaderDiagnostic[];
   verification: {
     counts: Record<string, number>;
     records: VerificationRecord[];
   } | null;
-  /** 核验侧车读取失败信息；null 表示读取成功（可能真实无记录）。 */
   verificationError?: string | null;
+  onRetryVerification: () => void;
   onLocate: (blockId: string) => void;
 }) {
   const [filter, setFilter] = useState<string>("all");
   const [showRecords, setShowRecords] = useState(false);
   const codes = useMemo(() => [...new Set(diagnostics.map((entry) => entry.code))], [diagnostics]);
   const visible = filter === "all" ? diagnostics : diagnostics.filter((entry) => entry.code === filter);
-  const warnings = [...snapshotWarnings, ...revisionWarnings];
+  const { warnings } = facts;
   return (
     <section className="source-panel" aria-label="来源诊断">
       <h2>来源与诊断</h2>
       <dl className="source-facts">
-        <Fact label="来源类型" value={facts.kind} />
-        {facts.kind === "arxiv" && (
-          <>
-            <Fact
-              label="arXiv 固定版本"
-              value={
-                facts.canonicalId ??
-                (facts.baseId && facts.version !== null ? `${facts.baseId}v${facts.version}` : null)
-              }
-            />
-            <Fact label="HTML 快照获取时间" value={facts.fetchedAt} />
-          </>
-        )}
-        {facts.kind === "pdf" && (
+        <Fact
+          label="来源类型"
+          value={facts.kind === "pdf-parse" ? "PDF 云端解析" : facts.kind === "arxiv" ? "arXiv HTML" : facts.kind}
+        />
+        {(facts.kind === "arxiv" || facts.canonicalId) && <Fact label="arXiv 固定版本" value={facts.canonicalId} />}
+        {facts.kind === "arxiv" && <Fact label="HTML 快照获取时间" value={facts.fetchedAt} />}
+        {(facts.kind === "pdf" || facts.kind === "pdf-parse") && (
           <>
             <Fact label="PDF 文件" value={facts.pdfFileName} />
+            <Fact label="PDF 页数" value={facts.pageCount} />
             <Fact label="PDF SHA-256" value={facts.pdfSha256} />
           </>
         )}
@@ -132,8 +152,15 @@ export function SourcePanel({
         )}
         <Fact label="转换器版本" value={facts.converterVersion} />
       </dl>
-      <h3>来源警告（{warnings.length}）</h3>
-      {warnings.length === 0 ? (
+      {facts.pdfMissing && (
+        <InlineMessage variant="warning">
+          无法读取解析时的 PDF 来源信息。请检查工程文件，当前正文仍可阅读。
+        </InlineMessage>
+      )}
+      <h3>来源警告{warnings && `（${warnings.length}）`}</h3>
+      {!warnings ? (
+        <InlineMessage variant="warning">来源警告记录损坏，无法确认警告内容。仍可阅读当前正文。</InlineMessage>
+      ) : warnings.length === 0 ? (
         <EmptyState className="source-empty">来源快照未记录警告。</EmptyState>
       ) : (
         <ul className="source-warnings">
@@ -141,6 +168,7 @@ export function SourcePanel({
             <li key={`${warning.code}-${index}`}>
               <code>{warning.code}</code>
               <span>{warning.messageKey}</span>
+              {warning.sourceAlias && <small>来源位置 {warning.sourceAlias}</small>}
               {warning.errorDetail && <small>{warning.errorDetail}</small>}
             </li>
           ))}
@@ -174,10 +202,13 @@ export function SourcePanel({
       <h3>PDF 核验状态</h3>
       {verificationError !== null ? (
         <InlineMessage variant="warning" className="source-empty" role="note">
-          核验记录读取失败（{verificationError}）：无法确认核验状态，不代表无核验记录；正文阅读不受影响。
+          核验记录读取失败（{verificationError}）。暂时无法确认核验状态，仍可阅读正文。
+          <Button onClick={onRetryVerification}>重新读取核验记录</Button>
         </InlineMessage>
       ) : verification === null ? (
-        <EmptyState className="source-empty">无核验记录；核验不影响阅读、选区与 Agent 入口。</EmptyState>
+        <EmptyState role="status" className="source-empty">
+          正在读取核验记录…
+        </EmptyState>
       ) : (
         <>
           <ul className="source-verification-counts">
@@ -212,7 +243,9 @@ export function SourcePanel({
                         {record.coverage.slice(0, 20).map((entry, index) => (
                           <li key={`${entry.nodeId}-${index}`}>
                             {entry.nodeType} <code>{entry.nodeId.slice(0, 8)}</code>：
-                            {verificationLabels[entry.validity] ?? entry.validity}
+                            {entry.validity === "removed"
+                              ? "原内容已删除或无法继续定位"
+                              : verificationLabels[entry.validity]}
                             {entry.quote && <blockquote>{entry.quote}</blockquote>}
                           </li>
                         ))}
