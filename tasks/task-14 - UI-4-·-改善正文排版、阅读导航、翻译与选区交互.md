@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:28Z'
-updated_date: '2026-12-26T12:34:35Z'
+updated_date: '2026-12-26T12:59:05Z'
 field_updated_at:
   status: '2026-12-26T12:34:35.306Z'
   assignee: '2026-12-26T12:01:33.940Z'
-  content: '2026-12-26T12:34:35.306Z'
+  content: '2026-12-26T12:59:05.899Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -65,6 +65,8 @@ workflow_history:
 基线 8da96ba。Windows Electron 的 reader-electron、reader-position-electron 与 reader-selection-electron 共 24 项通过。另以 complexFiles(80) 定位第 40 段，段中切设置返回时偏移反向，跨段点批注后表单在屏外。现有 scanResultCards 尚未接入正文。按原有锚点恢复，缓存语言只读，正文与 Markdown 回链均核对原摘录。
 
 feat/reader-14-2 已完成阅读改动。Windows 真实 Electron：样式、选区、来源 21 项通过。集成后长文复制、批注、成果双向回链、窄窗、提问只追加一次、目录跳转、语言恢复和失败重试均通过。初测渐进翻译提示收起后文末二次滚动，修复后 reader-position-electron 与 translation-electron 的段中切语言、语言切换渐进阅读各连过两轮。使用本机受控翻译服务。后续与 TASK-2 同 PR 回归。
+
+PR #216 补验。Windows CI 51948371730 目录跳转超时，原用例本机重复 5 次中失败 1 次。对照记录显示 Esc 早于弹层打开，焦点检查提前成立，第二次点击反而关闭目录。沿用原分支补充菜单显示、关闭断言。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
