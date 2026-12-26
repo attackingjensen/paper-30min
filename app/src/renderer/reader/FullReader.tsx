@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { ArrowLeft, FileSearch, MessageSquareText, PencilLine, RefreshCw } from "lucide-react";
+import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine, RefreshCw } from "lucide-react";
 import { DocumentActions } from "../DocumentTabs";
 import type { ResultCard } from "../../shared/results";
 import type { MarkdownDraft } from "../useMarkdownDocuments";
@@ -30,7 +30,7 @@ import type { ImportDiagnostic } from "../../shared/arxiv";
 import { diagnosticMessage } from "../arxivDiagnostic";
 import "./reader.css";
 import type { DocumentTree } from "../../shared/document/tree";
-import { createRangeAnchor } from "../../shared/document/anchor";
+import { createRangeAnchor, type DocumentAnchor } from "../../shared/document/anchor";
 import type { ReaderSelection } from "../../shared/reader/reader-selection";
 import type { AnnotationSidecar, TextAnnotation } from "../../shared/annotations/records";
 import type { AnnotationMutation } from "../../shared/annotations/commands";
@@ -162,6 +162,28 @@ function parentSectionOf(tree: DocumentTree, anchor: ReadingPositionAnchor): str
     case "block":
       return tree.blocks.find((block) => block.id === anchor.blockId)?.sectionId ?? null;
   }
+}
+
+function originalPages(tree: DocumentTree, anchors: DocumentAnchor[], pageCount: number) {
+  const pages = new Set<number>();
+  for (const anchor of anchors) {
+    const nodes = anchor.kind === "range" ? anchor.ranges : [anchor];
+    for (const node of nodes) {
+      const source =
+        "unitId" in node
+          ? tree.units[node.unitId]
+          : node.kind === "section"
+            ? tree.sections[node.sectionId]
+            : tree.blocks.find((block) => block.id === node.blockId);
+      if (!source?.sourceAliases?.length) return [];
+      for (const alias of source.sourceAliases) {
+        const match = /^page-([1-9]\d*)\/b\d+$/.exec(alias);
+        if (!match || Number(match[1]) > pageCount) return [];
+        pages.add(Number(match[1]));
+      }
+    }
+  }
+  return [...pages].sort((a, b) => a - b);
 }
 
 function updateFailure(diagnostic: ImportDiagnostic) {
@@ -512,6 +534,7 @@ export function FullReader({
   epoch = 0,
   markdownDrafts,
   onOpenResult,
+  originalPdf,
   onAsk,
   savedPosition = null,
   onPosition,
@@ -523,6 +546,7 @@ export function FullReader({
   epoch?: number;
   markdownDrafts: ReadonlyMap<string, MarkdownDraft>;
   onOpenResult: OpenResult;
+  originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
   onAsk?: (action: { text: string }) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
@@ -550,6 +574,7 @@ export function FullReader({
   const [annotationBusy, setAnnotationBusy] = useState(false);
   const [notice, setNotice] = useState<PositionNotice | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [pagePrompt, setPagePrompt] = useState<string | number[] | null>(null);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
   const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedUnit);
   const units = useMemo(() => (state ? readerProjectionUnits(state.projection) : []), [state]);
@@ -591,7 +616,7 @@ export function FullReader({
   const savedRef = useRef(savedPosition);
   const viewport = useRef<{
     align: () => void;
-    save: () => void;
+    save: () => ReadingPositionAnchor | undefined;
   } | null>(null);
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
@@ -720,6 +745,7 @@ export function FullReader({
       setAnnotations([]);
       setVerification(null);
       setUpdate(null);
+      setPagePrompt(null);
       if (!revision) {
         setStatus("empty");
         return;
@@ -970,6 +996,7 @@ export function FullReader({
       if (!position) return;
       savedRef.current = position;
       onPositionRef.current?.(position);
+      return position.anchor;
     };
     const align = () => {
       if (location && container.scrollTop > 0) {
@@ -1219,11 +1246,27 @@ export function FullReader({
       </InlineMessage>
     );
 
-  const { facts, blocks } = state;
+  const { facts, blocks, tree, snapshot } = state;
   const translationBusy = translationState.waiting || translationState.running;
+  const matchedPdf =
+    originalPdf &&
+    snapshot.kind === "pdf-parse" &&
+    snapshot.parentSourceSnapshotId === originalPdf.sourceSnapshotId &&
+    !facts.pdfMissing
+      ? originalPdf
+      : null;
+  function locateOriginal(selection?: ReaderSelection) {
+    const anchor = viewport.current?.save();
+    if (!originalPdf) return setPagePrompt("此工程没有可对照的原始 PDF。");
+    if (!matchedPdf) return setPagePrompt("无法确认原始 PDF 与当前正文来自同一份文件。");
+    const anchors = selection?.originalAnchors ?? (anchor ? [anchor] : []);
+    const pages = originalPages(tree, anchors, facts.pageCount ?? 0);
+    if (!pages.length) return setPagePrompt("当前内容没有可靠的原页页码。可从阅读导航打开原始 PDF 手动查看。");
+    if (pages.length === 1) matchedPdf.open(pages[0]);
+    else setPagePrompt(pages);
+  }
   function openCorrection() {
-    viewport.current?.save();
-    const anchor = savedRef.current?.anchor;
+    const anchor = viewport.current?.save();
     const article = articleRef.current;
     if (!article) return;
     const target = anchor && article.querySelector(positionAnchorSelector(anchor));
@@ -1279,6 +1322,9 @@ export function FullReader({
       <DocumentActions onClose={onClose}>
         <Menu.Item className="choice-row" disabled={!units.length && !drafts.size} onClick={openCorrection}>
           <PencilLine /> 修正原文
+        </Menu.Item>
+        <Menu.Item className="choice-row" onClick={() => locateOriginal()}>
+          <FileText /> 定位原页
         </Menu.Item>
         <Menu.Item className="choice-row" onClick={() => setPanelOpen(true)}>
           <FileSearch /> 来源与诊断
@@ -1404,6 +1450,25 @@ export function FullReader({
         }}
         onCancelFullRetranslate={() => setConfirmRetranslateFull(false)}
       />
+      {pagePrompt && (
+        <Dialog
+          open
+          title={typeof pagePrompt === "string" ? "无法定位原页" : "选择原页"}
+          description={typeof pagePrompt === "string" ? pagePrompt : "当前内容对应多个页面，仅页级定位。"}
+          onClose={() => setPagePrompt(null)}
+          footer={<Button onClick={() => setPagePrompt(null)}>继续阅读</Button>}
+        >
+          {Array.isArray(pagePrompt) && matchedPdf && (
+            <div className="tw:flex tw:flex-wrap tw:gap-2 tw:px-5 tw:pt-3">
+              {pagePrompt.map((page) => (
+                <Button key={page} onClick={() => matchedPdf.open(page)}>
+                  第 {page} 页
+                </Button>
+              ))}
+            </div>
+          )}
+        </Dialog>
+      )}
       {panelOpen && (
         <Dialog open title="来源与诊断" className="reader-source-dialog" onClose={() => setPanelOpen(false)}>
           <SourcePanel
@@ -1508,6 +1573,7 @@ export function FullReader({
                 批注
               </Button>
               <Button onClick={() => void copyLink(toolbar.selection!)}>复制链接</Button>
+              {originalPdf && <Button onClick={() => locateOriginal(toolbar.selection!)}>定位原页</Button>}
               {copyError && (
                 <InlineMessage variant="error" role="alert">
                   {copyError}

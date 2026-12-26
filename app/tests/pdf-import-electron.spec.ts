@@ -1,4 +1,4 @@
-import { openCorrection } from "./reader-actions";
+import { openCorrection, readerAction } from "./reader-actions";
 // 真实 Electron 高层回归（SPEC-pdf-import Testing Strategy／s08.8）：
 // 端点经本机解析设置映射到受控百度服务，不访问真实云端。
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -455,6 +455,55 @@ test("pdf-import 首页拒绝上传后重开可看原页，手动确认后正文
   await expectOriginalPage();
 });
 
+test("pdf-import 根据正文与选区定位原页，窄窗翻页、缩放和旋转后可返回正文", async () => {
+  const root = await createFromHome();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  const reader = page.locator(".full-reader");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(reader).toContainText("Second page text");
+  await readerAction(page, "来源与诊断");
+  await expect(page.locator(".source-panel")).toContainText("sample_paper.pdf");
+  await page.keyboard.press("Escape");
+  await readerAction(page, "定位原页");
+  await expectOriginalPage();
+  await expect(page.getByText(/原页第 1 页.*仅页级定位/)).toBeVisible();
+  await expect(button("改名或移动")).toHaveCount(0);
+  await button("返回正文").click();
+  const second = reader.locator("[data-start]").filter({ hasText: "Second page text" }).first();
+  await second.evaluate((node) => {
+    const text = node.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 0, text, text.textContent!.length);
+  });
+  await button("定位原页").click();
+  await expectOriginalPage();
+  const current = page.locator('[data-overlay-id="page-controls"] input');
+  await expect(current).toHaveValue("2");
+  await expect(page.getByText(/原页第 2 页.*仅页级定位/)).toBeVisible();
+  await page.setViewportSize({ width: 560, height: 730 });
+  const saved = async () => {
+    const workspace = JSON.parse(await fs.readFile(path.join(root, ".paper30min-reading.json"), "utf8"));
+    return Object.values<{ page: number; zoom: number; rotation: number }>(workspace.pdf)[0];
+  };
+  await button("PDF 上一页").click();
+  await expect.poll(async () => (await saved())?.page).toBe(1);
+  await button("PDF 下一页").click();
+  await expect.poll(async () => (await saved())?.page).toBe(2);
+  const zoom = (await saved()).zoom;
+  await button("放大 PDF").click();
+  await expect.poll(async () => (await saved()).zoom).toBeGreaterThan(zoom);
+  await button("顺时针旋转 PDF").click();
+  await expect.poll(async () => (await saved()).rotation).toBe(1);
+  await page.screenshot({ animations: "disabled", path: "test-results/pdf-creation/comparison-narrow.png" });
+  await button("返回正文").click();
+  await expect(second).toBeVisible();
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.getByRole("tab", { name: "paper.pdf" }).click();
+  await expectOriginalPage();
+  await expect(page.getByText(/仅页级定位/)).toHaveCount(0);
+  await expect(current).toHaveValue("2");
+  expect(counts.posts).toBe(1);
+});
+
 test("pdf-import 已打开的受管原页被同尺寸文件替换后不可用，正文仍可读，恢复原件后可重试", async () => {
   const root = await createFromHome();
   await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
@@ -472,6 +521,7 @@ test("pdf-import 已打开的受管原页被同尺寸文件替换后不可用，
   await refresh.click();
   await expect(page.locator(".pdf-error")).toContainText("摘要不符");
   await expect(page.locator(".pdf-reader")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "返回正文" })).toBeVisible();
   await page.getByRole("tab", { name: "原始论文", exact: true }).click();
   await expect(page.locator(".full-reader")).toContainText("Second page text");
   await page.getByRole("tab", { name: "paper.pdf", exact: true }).click();

@@ -177,6 +177,12 @@ test("reader 来源面板展示固定版本事实与来源警告，不出现评�
   await expect(panel).not.toContainText("质量优秀");
   await expect(panel).not.toContainText("全文已验证");
   await page.screenshot({ path: "test-results/reader-source-panel.png", fullPage: false });
+  await page.keyboard.press("Escape");
+  await readerAction(page, "定位原页");
+  await expect(page.getByText(/无法定位原页/)).toBeVisible();
+  await page.getByRole("button", { name: "继续阅读", exact: true }).click();
+  await expect(reader).toContainText("We study reading.");
+  await expect(page.locator(".pdf-reader")).toHaveCount(0);
 });
 
 test("reader 正文诊断按代码筛选并定位受影响块；阅读与选区入口不受阻塞", async () => {

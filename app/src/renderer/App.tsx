@@ -124,12 +124,11 @@ export function App() {
   const [settings, setSettingsState] = useState<SettingsPage | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const navigationRequest = useRef(0);
-  const [resultTarget, setResultTarget] = useState<{
-    request: number;
-    root: string;
-    path: string;
-    location: ResultLocation;
-  } | null>(null);
+  const [target, setTarget] = useState<
+    | { request: number; root: string; path: string; location: ResultLocation }
+    | { request: number; root: string; path: string; page: number }
+  >();
+  const contentPanel = useRef<HTMLElement>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
   const confirmationReply = useRef<((confirmed: boolean) => void) | null>(null);
   const directoryRequest = useRef(0);
@@ -260,24 +259,30 @@ export function App() {
       })
       .catch((e) => setError((e as Error).message));
   }
-  const saveReaderPosition = useCallback((projectRoot: string, position: ReadingPosition) => {
-    readerPositions.current[projectRoot] = position;
-    void desktop
-      .invoke({ type: "saveReaderPosition", root: projectRoot, tab: "paper", position })
-      .catch((e) => setError((e as Error).message));
-  }, []);
+  const saveReaderPosition = useCallback(
+    (projectRoot: string, position: ReadingPosition) => {
+      readerPositions.current[projectRoot] = position;
+      void desktop
+        .invoke({ type: "saveReaderPosition", root: projectRoot, tab: "paper", position })
+        .catch((e) => setError((e as Error).message));
+    },
+    [setError],
+  );
 
-  const run = useCallback(async <T,>(operation: () => Promise<T>): Promise<T | undefined> => {
-    setError("");
-    setBusy(true);
-    try {
-      return await operation();
-    } catch (e) {
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const run = useCallback(
+    async <T,>(operation: () => Promise<T>): Promise<T | undefined> => {
+      setError("");
+      setBusy(true);
+      try {
+        return await operation();
+      } catch (e) {
+        setError((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [setError],
+  );
   const reloadPreferences = () => desktop.query({ type: "preferences" }).then(setPreferences);
   useEffect(() => {
     void run(reloadPreferences);
@@ -301,15 +306,18 @@ export function App() {
     };
   }, [root, current?.path, missingCurrent, fileRefresh]);
 
-  const refreshDirectory = useCallback(async (directory: string) => {
-    const id = ++directoryRequest.current;
-    try {
-      const next = await desktop.query({ type: "refresh", root: directory });
-      if (id === directoryRequest.current && activeRoot.current === directory) setProject(next);
-    } catch (error) {
-      if (id === directoryRequest.current && activeRoot.current === directory) setError((error as Error).message);
-    }
-  }, []);
+  const refreshDirectory = useCallback(
+    async (directory: string) => {
+      const id = ++directoryRequest.current;
+      try {
+        const next = await desktop.query({ type: "refresh", root: directory });
+        if (id === directoryRequest.current && activeRoot.current === directory) setProject(next);
+      } catch (error) {
+        if (id === directoryRequest.current && activeRoot.current === directory) setError((error as Error).message);
+      }
+    },
+    [setError],
+  );
 
   const applyChanges = useEffectEvent((directory: string, changes: ProjectChange[]) => {
     if (directory !== root) return;
@@ -633,6 +641,10 @@ export function App() {
   }
   function contentView() {
     if (!current) return <EmptyState>尚未打开文档</EmptyState>;
+    const destination =
+      target && target.request === navigationRequest.current && target.root === root && target.path === current.path
+        ? target
+        : undefined;
     if (!current.path && current.key === "paper" && root) {
       const id = JSON.stringify([root, current.key]);
       let drafts = correctionTabs.current.get(id);
@@ -648,6 +660,21 @@ export function App() {
           onClose={() => void closeTab(current.key)}
           root={root}
           epoch={readerRefresh}
+          originalPdf={
+            pdf && pdfPath && !pdfRecovery
+              ? {
+                  sourceSnapshotId: pdf.sourceSnapshotId,
+                  open: (page) => {
+                    const request = ++navigationRequest.current;
+                    void openTab(
+                      originalTab(pdfPath),
+                      () => setTarget({ request, root, path: pdfPath, page }),
+                      request,
+                    );
+                  },
+                }
+              : undefined
+          }
           markdownDrafts={documents.drafts}
           onOpenResult={(path, location) => {
             const request = ++navigationRequest.current;
@@ -657,7 +684,7 @@ export function App() {
                 const tab = tabs.find((tab) => tab.path === path);
                 const view = tab && documents.views.get(tab.key);
                 if (view?.mode === "edit") view.mode = "read";
-                setResultTarget({ root, request, path, location });
+                setTarget({ root, request, path, location });
               },
               request,
             );
@@ -687,14 +714,7 @@ export function App() {
           onSave={() => void documents.save(draft)}
           onOpen={openPath}
           onPaperLink={openPaperLink}
-          target={
-            resultTarget &&
-            resultTarget.root === root &&
-            resultTarget.path === draft.path &&
-            resultTarget.request === navigationRequest.current
-              ? resultTarget.location
-              : undefined
-          }
+          target={destination && "location" in destination ? destination.location : undefined}
           onPosition={(position) => {
             const updatePosition = (items: Tab[]) =>
               items.map((t) =>
@@ -737,6 +757,12 @@ export function App() {
           root={root!}
           path={current.path}
           managedOriginal={managedOriginal}
+          initialPage={destination && "page" in destination ? destination.page : undefined}
+          onReturn={
+            managedOriginal && !pdfRecovery
+              ? () => void openTab(originalTab(""), () => contentPanel.current?.focus({ preventScroll: true }))
+              : undefined
+          }
           revision={fileRefresh}
           position={positions.current[root!]?.[current.path]}
           onPosition={(p) => savePosition(root!, current.path!, p)}
@@ -1020,6 +1046,8 @@ export function App() {
             <DocumentTabs tabs={tabs} active={active} drafts={documents.drafts} onOpen={openTab} onClose={closeTab} />
             <div className="body">
               <main
+                ref={contentPanel}
+                tabIndex={-1}
                 className="main"
                 onFocus={() => {
                   if (right && layout.overlay) setRight(false);
@@ -1045,7 +1073,7 @@ export function App() {
                         <Plus /> 新建笔记
                       </Button>
                     )}
-                    {current?.path && !missingCurrent && (
+                    {current?.path && current.path !== pdfPath && !missingCurrent && (
                       <IconButton
                         label="改名或移动"
                         disabled={busy}
@@ -1069,7 +1097,7 @@ export function App() {
                     )}
                   </div>
                 </div>
-                {pdfRecovery && (
+                {pdfRecovery && (current?.path === pdfPath || pdfRecovery.operationId) && (
                   <PdfRecoveryBar
                     key={pdfRecovery.root}
                     pending={pdfRecovery}
