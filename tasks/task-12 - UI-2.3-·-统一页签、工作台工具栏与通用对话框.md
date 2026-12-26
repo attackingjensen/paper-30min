@@ -1,15 +1,15 @@
 ---
 id: TASK-12
 title: UI 2.3 · 统一页签、工作台工具栏与通用对话框
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:16Z'
-updated_date: '2026-12-26T09:39:04Z'
+updated_date: '2026-12-26T09:44:22Z'
 field_updated_at:
-  status: '2026-12-26T09:31:42.339Z'
+  status: '2026-12-26T09:44:22.707Z'
   assignee: '2026-12-26T09:31:42.339Z'
-  content: '2026-12-26T09:39:04.725Z'
+  content: '2026-12-26T09:44:22.707Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -39,6 +39,10 @@ workflow_history:
   - at: '2026-12-26T09:31:42Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-26T09:44:22Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -49,9 +53,9 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 每个窗格只展示当前页签的内容。连续切换和关闭 PDF、笔记与正文时无重复叠放，页签选中态、焦点及关闭位置可辨，Agent 会话和附件不变。
-- [ ] #2 工作台工具栏、更多菜单和通用文件弹窗复用 Tailwind 公共组件。菜单贴近触发点且不越界，长标题和多页签时仍能切换和关闭。
-- [ ] #3 在 Electron 验证键盘导航、Esc 还焦、文件改名移动和未保存确认。误点遮罩不丢输入、不提交，取消后可继续编辑。
+- [x] #1 每个窗格只展示当前页签的内容。连续切换和关闭 PDF、笔记与正文时无重复叠放，页签选中态、焦点及关闭位置可辨，Agent 会话和附件不变。
+- [x] #2 工作台工具栏、更多菜单和通用文件弹窗复用 Tailwind 公共组件。菜单贴近触发点且不越界，长标题和多页签时仍能切换和关闭。
+- [x] #3 在 Electron 验证键盘导航、Esc 还焦、文件改名移动和未保存确认。误点遮罩不丢输入、不提交，取消后可继续编辑。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -65,3 +69,9 @@ workflow_history:
 <!-- SECTION:NOTES:BEGIN -->
 PR #212 · c7db2b6。基线复测正文没有重复叠放，但第 9 个页签超出视口且方向键不切换。当前使用 DocumentTabs 与 Base UI Menu，保留原有活动文档和独立会话。Windows 生产构建、变更文件格式、check:fast、架构及类型感知 lint 均通过。在 app/ 运行 playwright test -g "UI 页签|普通文件与工程论文|UI 未保存 Markdown|UI Field|UI 首页|工作台真实文件树|UI reduced-motion|UI 工作台选中态|UI 创建工程弹窗|Markdown 保存中切换"，11/11。验证键盘关闭、菜单 Esc、重名及移动、遮罩保护和未保存确认。另在 1440/1000/560/390 视口连续切换 10 个页签中的正文、PDF 和 Markdown 并关闭，始终单文档，Agent 草稿与附件不变。390×640 重名后标题、错误与按钮均可见。390 为视口模拟。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+活动页签随切换及缩窗保持可见，可从所有页签菜单选取或用键盘切换、关闭。文件操作菜单贴近按钮，冲突时保留输入，关闭弹窗后恢复焦点。生产构建、Electron 专项与跨文档走查通过。阅读专属工具栏留给 TASK-2。
+<!-- SECTION:FINAL_SUMMARY:END -->
