@@ -28,7 +28,9 @@ npm run dev
 
 ## 验证产物
 
-切到 PR 分支后，在 `app/` 执行 `npm run validation -- init my-change`，每个 PR 用唯一代号，续做沿用已有目录。命令按当前分支和 package.json 的目标版本登记仓库根目录下的 `tmp/validation/my-change/`，不会接管已有目录。自定义脚本、输出重定向及下载的 CI 报告放在这里，禁止写入 `.git`。套件固定输出仍由工具管理，复跑可能覆盖，需保留的内容先复制到对应层。
+所有自定义验证产物统一放在当前工作树根目录的 `tmp/validation/<PR 代号>/`。切到 PR 分支后，在 `app/` 执行 `npm run validation -- init my-change`。将 `my-change` 换成该 PR 的唯一代号，续做时沿用原目录。命令登记当前分支和目标版本，不会接管已有目录。
+
+临时脚本、重定向日志、样例副本和下载的 CI 报告按下表归档。不要再建 `.local/` 或把文件散放在仓库根目录、源码目录和 `.git/`。套件固定输出仍由工具管理，例如 `app/test-results/`、`app/playwright-report/` 和 `app/tmp/constraints/`。复跑前将需要留存的结果复制到对应层。凭据、私人数据和唯一备份不得放入验证产物目录。
 
 | 位置                           | 内容                               | 清理时间                                                              |
 | ------------------------------ | ---------------------------------- | --------------------------------------------------------------------- |
@@ -58,5 +60,16 @@ try {
 ## 专项验证
 
 性能对照和故障复现见[运行时验证指南](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/guides/运行时复现与性能测量.md)。真实模型或云端解析须先取得用户对供应商、凭据、上传范围和费用的明确授权，再按[真实服务验证](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/guides/真实服务验证.md)操作。关闭追踪，不在产物中写凭据。
+
+Windows 新会话可用以下命令查找本机授权。即使当前进程未继承环境变量，也能读取用户级目录设置。只查看授权说明，不打印配置文件。
+
+```powershell
+$profileDir = [Environment]::GetEnvironmentVariable('PAPER30MIN_REAL_PROFILE', 'User')
+if ($profileDir) {
+    Get-Content -LiteralPath (Join-Path $profileDir 'validation-scope.md') -Encoding utf8 -ErrorAction Stop
+}
+```
+
+仅在本机授权有效、范围匹配且代码可信时，给单次测试进程设置 `PAPER30MIN_REAL_PROFILE` 和 `PAPER30MIN_REAL_MODEL=1`。不要全局启用付费请求。缺少授权或超出范围时先确认，缺少加密配置时不要回退到历史备份。
 
 Windows 上的 Agent Shell 以当前用户权限运行 PowerShell，没有文件权限沙箱。验证脚本使用隔离工程，工程外访问、系统修改、上传与发布须有明确授权。
