@@ -2,7 +2,7 @@
 id: doc-1
 title: Paper30Min V3 功能全图（Capability Map）
 created_date: '2026-12-26T11:45:27Z'
-updated_date: '2026-12-26T14:56:16Z'
+updated_date: '2026-12-26T15:17:24Z'
 ---
 本表是 Paper30Min V3 的功能索引。稳定 ID 用于跨文档引用。功能依赖表示用户使用一项能力时需要的其他能力。各模块的具体行为、规则和边界以最新确认的需求和对应 Spec 为准。列入本表不代表承诺交付表中所有功能。
 
@@ -20,7 +20,7 @@ updated_date: '2026-12-26T14:56:16Z'
 | notes | 个人笔记。编写独立的 Markdown 笔记，引用论文内容。 | library | — |
 | agent | Agent 接入。连接外部 Agent，管理连接配置和自定义提示词。 | — | — |
 | conversation | Agent 会话。收发消息，选择上下文，管理会话并回看历史。 | agent | — |
-| integration | 阅读器与 Agent 联动。围绕选中内容提问，从回答返回原文，由 Agent 操作阅读器、创建批注或辅助纠错。 | reading、conversation。批注操作另需 annotation，纠错操作另需 correction。 | — |
+| integration | 阅读器与 Agent 联动。直接查阅论文文件，围绕选中内容提问，从回答返回原文，由 Agent 操作阅读器、创建批注或辅助纠错。 | reading、conversation。批注操作另需 annotation，纠错操作另需 correction。 | doc-5 |
 | project | 研究项目。围绕研究主题组织多篇论文、笔记和相关资料，支持跨论文研究。 | library | — |
 
 ## 职责边界
