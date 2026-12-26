@@ -5,10 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:42Z'
-updated_date: '2026-12-26T14:43:27Z'
+updated_date: '2026-12-26T14:44:56Z'
 field_updated_at:
   status: '2026-12-26T14:43:27.202Z'
   assignee: '2026-12-26T14:43:27.202Z'
+  content: '2026-12-26T14:44:56.751Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -51,3 +52,9 @@ workflow_history:
 - [ ] #2 在真实 Electron 对照 doc-14 检查主要流程、长文本、禁用与选中态、键盘焦点、弹层、窄窗和减少动效，确认阅读位置、编辑草稿与 Agent 会话不丢失。
 - [ ] #3 按 doc-17 核对生产构建的普通和长文性能，记录基线、波动和异常复测结论。汇总回归结果、视觉证据与未验范围，列明仍阻碍合入的问题。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. 前置核对 TASK-5、7 和现行样式入口，在 f14fa11 生产构建按 doc-17 校准自然波动。2. 隔离工作树并行核查工作台及公共控件、阅读与冲突处理、Agent 与设置，清除旧规则，保留特殊样式边界。3. 共享控件、界面状态与验证输出集中集成，审计与性能采样分开。4. 分区复核改动，再以跨页 Electron 回归、窄窗与键盘实测、生产性能对照和 CI 验收，按项记录证据与限制。
+<!-- SECTION:PLAN:END -->
