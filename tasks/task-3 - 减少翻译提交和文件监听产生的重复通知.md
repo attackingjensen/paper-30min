@@ -1,0 +1,36 @@
+---
+id: TASK-3
+title: 减少翻译提交和文件监听产生的重复通知
+status: To Do
+assignee: []
+created_date: '2026-12-26T06:13:29Z'
+labels: []
+dependencies: []
+references:
+  - app/src/main/project-watcher.ts
+documentation:
+  - doc-7
+  - doc-13
+  - doc-17
+decisions:
+  - decision-10
+priority: high
+type: enhancement
+ordinal: 3000
+workflow_history:
+  - at: '2026-12-26T06:13:30Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+原 Beads paper-30min-njx。R8 在 527dc6b 上两批各五轮测得翻译通知 UTF-8 JSON 估算量中位数，普通论文 3060、3910 B，长文 19890、23800 B，原复核线为 1092、7812 B。单条通知从 84 增至 170 B。另测普通论文 14 次直接通知和 13 次监听批次，长文 94 次和 45 次。尚未证实每次监听都是重复，也未观察到模型重复请求。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 同一笔本地提交不引发冗余刷新，交叠的外部写入、其他进程的变更和新版本仍能被识别，漏收或断线后能恢复。
+- [ ] #2 以同口径对比普通、长文各自的通知次数、估算字节、重读次数和阅读延迟，区分消息变大与重复发送，说明实际收益和剩余差异。
+- [ ] #3 重放六组运行时场景，缓存回切不增加模型请求，交叠刷新不会覆盖较新的译文。
+<!-- AC:END -->
