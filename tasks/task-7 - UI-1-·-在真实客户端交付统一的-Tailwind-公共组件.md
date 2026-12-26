@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:39:35Z'
+updated_date: '2026-12-26T07:39:37Z'
 field_updated_at:
   status: '2026-12-26T07:31:11.096Z'
   assignee: '2026-12-26T07:31:11.096Z'
-  content: '2026-12-26T07:39:35.235Z'
+  content: '2026-12-26T07:39:37.647Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -44,6 +44,9 @@ modified_files:
   - app/src/renderer/reader/CorrectionHost.tsx
   - app/src/renderer/select.css
   - app/src/renderer/ui/Choice.tsx
+  - app/tests/desktop-agent-model-electron.spec.ts
+  - app/tests/desktop.spec.ts
+  - app/tests/pdf-import-electron.spec.ts
 priority: high
 type: enhancement
 ordinal: 7000
