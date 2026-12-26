@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:36:01Z'
+updated_date: '2026-12-26T07:36:04Z'
 field_updated_at:
   status: '2026-12-26T07:31:11.096Z'
   assignee: '2026-12-26T07:31:11.096Z'
-  content: '2026-12-26T07:36:01.379Z'
+  content: '2026-12-26T07:36:04.387Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -29,6 +29,13 @@ modified_files:
   - app/package.json
   - app/src/renderer/ui/tokens.css
   - app/vite.config.ts
+  - app/src/renderer/App.tsx
+  - app/src/renderer/ArxivProjectDialog.tsx
+  - app/src/renderer/MarkdownDocument.tsx
+  - app/src/renderer/ProductSkillsForm.tsx
+  - app/src/renderer/style.css
+  - app/src/renderer/ui/Dialog.tsx
+  - app/src/renderer/ui/primitives.css
 priority: high
 type: enhancement
 ordinal: 7000
