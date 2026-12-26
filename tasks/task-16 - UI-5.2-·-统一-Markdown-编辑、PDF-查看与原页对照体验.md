@@ -4,10 +4,10 @@ title: UI 5.2 · 统一 Markdown 编辑、PDF 查看与原页对照体验
 status: Done
 assignee: []
 created_date: '2026-12-26T09:12:37Z'
-updated_date: '2026-12-26T14:42:33Z'
+updated_date: '2026-12-26T15:33:30Z'
 field_updated_at:
   status: '2026-12-26T14:01:38.188Z'
-  content: '2026-12-26T14:42:33.263Z'
+  content: '2026-12-26T15:33:30.904Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -66,5 +66,5 @@ PR #219 已压缩合入 main（f14fa11）。合入前独立 Windows Electron 对
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Task 16 与 Task 15 已合提 PR #219。窄窗笔记上下分屏，外部冲突可核对并继续编辑。正文和选区可按已确认的页码打开 PDF，窄窗支持翻页缩放旋转，返回保留阅读位置。
+与 TASK-15 一同通过 PR #219 合入 main（f14fa11）。窄窗笔记上下分屏，外部冲突可核对并继续编辑。正文和选区可按已确认的页码打开 PDF，窄窗支持翻页缩放旋转，返回保留阅读位置。
 <!-- SECTION:FINAL_SUMMARY:END -->
