@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:16Z'
-updated_date: '2026-12-26T10:09:46Z'
+updated_date: '2026-12-26T15:33:23Z'
 field_updated_at:
   status: '2026-12-26T09:44:22.707Z'
   assignee: '2026-12-26T09:31:42.339Z'
-  content: '2026-12-26T10:09:46.245Z'
+  content: '2026-12-26T15:33:23.164Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -80,5 +80,5 @@ UI 2 最终联验覆盖 TASK-10、11、12。Windows 本机 npm run test:fast 716
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-活动页签随切换及缩窗保持可见，可从所有页签菜单选取或用键盘切换、关闭。文件操作菜单贴近按钮，冲突时保留输入，关闭弹窗后恢复焦点。生产构建、Electron 专项与跨文档走查通过。阅读专属工具栏留给 TASK-2。
+活动页签随切换及缩窗保持可见，可从所有页签菜单选取或用键盘切换、关闭。文件操作菜单贴近按钮，冲突时保留输入，关闭弹窗后恢复焦点。生产构建、Electron 专项与跨文档走查通过。PR #212 已合入 main（0aab557）。阅读专属工具栏由 TASK-2 随 PR #216 交付。
 <!-- SECTION:FINAL_SUMMARY:END -->
