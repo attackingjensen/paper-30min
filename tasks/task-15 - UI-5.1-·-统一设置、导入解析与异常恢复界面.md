@@ -4,10 +4,10 @@ title: UI 5.1 · 统一设置、导入解析与异常恢复界面
 status: In Progress
 assignee: []
 created_date: '2026-12-26T09:12:33Z'
-updated_date: '2026-12-26T13:31:31Z'
+updated_date: '2026-12-26T13:42:12Z'
 field_updated_at:
   status: '2026-12-26T13:31:31.031Z'
-  content: '2026-12-26T13:31:31.031Z'
+  content: '2026-12-26T13:42:12.417Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -53,3 +53,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 先核对 main 与配置、上传、恢复契约。独立工作树分开改设置表单、导入恢复、核验与更新。由主工作树统一接入导航和验证，按可单独验收的界面收敛，跑 Electron 后再做 TASK-16，共用一个 PR。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+设置表单 9b42ed6。旧版 Electron 已复现离开丢草稿；模型多服务、代理错误、搜索密钥、解析 Token 和 Skill 重载确认复验通过。来源更新受控 404 后重试、停止及核验损坏重读通过。现行格式 1 工作台测试仍要求读写旧开发工程，本任务保留兼容并标注旧格式，未执行 doc-12 中停用旧开发工程的变更。
+<!-- SECTION:NOTES:END -->
