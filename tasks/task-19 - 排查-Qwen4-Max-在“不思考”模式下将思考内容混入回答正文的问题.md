@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T11:33:37Z'
-updated_date: '2026-12-26T13:25:43Z'
+updated_date: '2026-12-26T13:26:51Z'
 field_updated_at:
   status: '2026-12-26T13:25:43.955Z'
   assignee: '2026-12-26T13:25:43.955Z'
-  content: '2026-12-26T13:25:43.955Z'
+  content: '2026-12-26T13:26:51.940Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -54,3 +54,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 用受控兼容服务核对每轮请求及独立字段、纯正文、同字段拼接和正常混排。实跑 Electron 流式、完成、重开，按首个异常点决定修复范围，提交独立 PR。现有长期授权仅涵盖 qwen3.8-flash，未涵盖 qwen4-max。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+用户本次明确授权使用已有百炼加密配置对 qwen4-max 进行少量可能计费的思考开关对照。仅合成输入，关闭 trace 和调试日志，记录脱敏参数与字段，不保留原文。此授权不扩展本机长期范围。
+<!-- SECTION:NOTES:END -->
