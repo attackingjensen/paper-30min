@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:48:39Z'
+updated_date: '2026-12-26T15:33:15Z'
 field_updated_at:
   status: '2026-12-26T07:48:39.638Z'
   assignee: '2026-12-26T07:31:11.096Z'
-  content: '2026-12-26T07:48:39.638Z'
+  content: '2026-12-26T15:33:15.023Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -100,5 +100,5 @@ npm run build、check:fast、check:architecture、check:lint:type-aware、check:
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-生产客户端已接入本地 Tailwind，统一公共控件与选择菜单。Agent 增加附件多选，保留 @ 和草稿。Windows Electron 专项 19 通过，1 项 W2 跳过。性能未触发复核。全量页面迁移、整体 CI 与合并仍在后续范围。
+生产客户端已接入本地 Tailwind，统一公共控件与选择菜单。Agent 增加附件多选，保留 @ 和草稿。Windows Electron 专项 19 通过，1 项 W2 跳过。性能未触发复核。公共组件随 PR #212 合入 main（0aab557）。全量页面迁移和 CI 验收见 TASK-17。
 <!-- SECTION:FINAL_SUMMARY:END -->
