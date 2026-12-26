@@ -37,15 +37,11 @@ export function TranslationControls({
   return (
     <>
       <div className="reader-language" role="group" aria-label="阅读语言">
-        <Button
-          className={`reader-language-option${language === null ? " active" : ""}`}
-          aria-pressed={language === null}
-          onClick={() => onSwitch(null)}
-        >
+        <Button className="reader-language-option" aria-pressed={language === null} onClick={() => onSwitch(null)}>
           原文
         </Button>
         <Button
-          className={`reader-language-option${language === "zh" ? " active" : ""}`}
+          className="reader-language-option"
           aria-pressed={language === "zh"}
           disabled={busy && language === "zh"}
           onClick={() => onSwitch("zh")}
@@ -53,7 +49,7 @@ export function TranslationControls({
           中文
         </Button>
         <Button
-          className={`reader-language-option${language === "en" ? " active" : ""}`}
+          className="reader-language-option"
           aria-pressed={language === "en"}
           disabled={busy && language === "en"}
           onClick={() => onSwitch("en")}
@@ -89,7 +85,7 @@ export function TranslationControls({
             全文重译将重新生成全部单元与标题译文（含已完成内容），可能产生较高模型费用；失败单元保留旧译文。确定继续吗？
           </p>
           <div className="reader-retranslate-confirm-actions">
-            <Button className="reader-retranslate-confirm-ok" onClick={onConfirmFullRetranslate}>
+            <Button variant="primary" className="reader-retranslate-confirm-ok" onClick={onConfirmFullRetranslate}>
               确认全文重译
             </Button>
             <Button onClick={onCancelFullRetranslate}>取消</Button>

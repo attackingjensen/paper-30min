@@ -148,20 +148,11 @@ export function SourcePanel({
       )}
       <h3>正文诊断（{diagnostics.length}）</h3>
       <div className="source-filter" role="group" aria-label="诊断筛选">
-        <Button
-          className={filter === "all" ? "active" : ""}
-          aria-pressed={filter === "all"}
-          onClick={() => setFilter("all")}
-        >
+        <Button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
           全部 {diagnostics.length}
         </Button>
         {codes.map((code) => (
-          <Button
-            key={code}
-            className={filter === code ? "active" : ""}
-            aria-pressed={filter === code}
-            onClick={() => setFilter(code)}
-          >
+          <Button key={code} aria-pressed={filter === code} onClick={() => setFilter(code)}>
             {code} {diagnostics.filter((entry) => entry.code === code).length}
           </Button>
         ))}

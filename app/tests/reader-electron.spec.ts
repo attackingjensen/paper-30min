@@ -426,10 +426,19 @@ test("reader 长文跨段复制和批注，迟到图片与字体不改变阅读�
     .poll(() => desktop.evaluate(({ clipboard }) => clipboard.readText()))
     .toMatch(/Sample 40\..+[\s\S]*Sample 41\./);
   await toolbar.getByRole("button", { name: "批注", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "添加批注" });
+  await expect(editor.getByLabel("批注内容")).toBeInViewport();
+  await expect(editor.getByLabel("批注内容")).toBeFocused();
+  await expect(editor).toContainText(/Sample 40\.[\s\S]*Sample 41\./);
   await page.getByLabel("批注内容").fill("跨段记录");
   await page.getByRole("button", { name: "保存批注" }).click();
+  await expect(editor).toBeHidden();
+  expect(Math.abs((await target.evaluate((el) => el.getBoundingClientRect().top)) - after)).toBeLessThan(2);
   await reader.getByRole("button", { name: "高亮与批注（1）" }).click();
   await expect(reader.getByRole("region", { name: "高亮与批注" })).toContainText("跨段记录");
+  await page.getByRole("button", { name: "定位正文", exact: true }).click();
+  await expect(target.locator("[data-sentence-id]").first()).toBeFocused();
+  await expect(target).toBeInViewport();
   await reader.locator(`[data-atom-id="${ids.resolvedRef}"]`).click();
   await expect(reader.locator(`[data-unit-id="${ids.target}"]`)).toBeInViewport();
 });
