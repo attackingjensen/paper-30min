@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:42Z'
-updated_date: '2026-12-26T15:12:37Z'
+updated_date: '2026-12-26T15:17:43Z'
 field_updated_at:
   status: '2026-12-26T15:12:37.566Z'
   assignee: '2026-12-26T14:43:27.202Z'
-  content: '2026-12-26T15:12:37.566Z'
+  content: '2026-12-26T15:17:43.629Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -83,10 +83,12 @@ doc-17 性能复核。Windows 10.0.26300，i5-13500H、Node 24.15.0，隐藏窗�
 普通/长文请求数每轮 13/93，缓存额外请求 0，100 段流式输出完整，Agent 状态均 976973 字节，翻译事件 2380/15980 字节、通知 14/94、译文读取 16/96。空闲 CPU 0.124/0.185%，进程工作集采样峰值中位 941272/960212 KiB，关闭工程后 838224/871252 KiB，共享页可能重复计算。renderer 产物由 9993386 到 9993513 字节，CSS 由 98626 到 98951 字节。各项波动、范围和 p95 见 ui-tailwind-17/summary/final.tsv、after.tsv，原始样本见 evidence/before、after、final。无越线异常待复测，未测安装包和安装占用。
 
 最终提交 8650724。https://github.com/attackingjensen/paper-30min/actions/runs/51964930053 全绿。Ubuntu 非桌面 721 通过，Windows 专项 9 通过，Electron 212 通过、3 个真实模型用例按 W2 跳过（视觉 PDF、记忆卡片、真实 Pi 旧配置重开），零失败。复核无未解决线程，GitHub 报 CLEAN。验收未发现合入阻塞，未合并、未发布。已执行 validation finish，后续合并时运行 npm run validation -- merged ui-tailwind-17 220。
+
+PR #220 已压缩合入 main，合并提交 53a6503，文件树与 8650724 一致。独立 Windows 生产构建对照 f14fa11 和 8650724，均通过面板、解析凭据和冲突处理三项 Electron 验收。已运行 validation merged ui-tailwind-17 220。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-统一自有界面的 Tailwind 基础层、选中和错误状态，移除遗留样式，修复长文件名、窄窗冲突操作和凭据替换反馈。跨页专项、运行时复现、性能复测及两端 CI 均通过，性能未越复核线。PR #220 待合并。
+统一 Tailwind 基础样式、选中和错误状态，移除遗留规则，修复长笔记名溢出、窄窗冲突操作和凭据替换反馈。跨页专项、运行时复现及两端 CI 通过，性能未越复核线。PR #220 已合入 main（53a6503）。
 <!-- SECTION:FINAL_SUMMARY:END -->
