@@ -4,10 +4,10 @@ title: 减少翻译提交和文件监听产生的重复通知
 status: In Progress
 assignee: []
 created_date: '2026-12-26T06:13:29Z'
-updated_date: '2026-12-26T12:05:45Z'
+updated_date: '2026-12-26T12:12:27Z'
 field_updated_at:
   status: '2026-12-26T12:05:45.959Z'
-  content: '2026-12-26T12:05:45.959Z'
+  content: '2026-12-26T12:12:27.204Z'
 labels: []
 dependencies: []
 references:
@@ -47,3 +47,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 在独立工作树复测主干，核对同一提交的来源与实际重读。验证外部交叠、恢复和六组场景，交替对照普通与长文，提 PR 待评审。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+基于 origin/main 8da96ba，新分支 perf/task-3-translation-notifications。Windows 生产构建配合本地受控服务试跑，普通、长文单条均 170 B，通知 18/112 次，coreTranslationRead 20/114 次。将按正文版本和语言核对索引内容，保留结束通知。正式采样按两版交替各五轮，启动失败样本不计。
+<!-- SECTION:NOTES:END -->
