@@ -1,9 +1,14 @@
 ---
 id: TASK-17
 title: UI 6 · 完成全量 Tailwind 迁移与跨页面验收
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-26T09:12:42Z'
+updated_date: '2026-12-26T14:43:27Z'
+field_updated_at:
+  status: '2026-12-26T14:43:27.202Z'
+  assignee: '2026-12-26T14:43:27.202Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -29,6 +34,9 @@ ordinal: 17000
 workflow_history:
   - at: '2026-12-26T09:12:46Z'
     status: To Do
+  - at: '2026-12-26T14:43:27Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
