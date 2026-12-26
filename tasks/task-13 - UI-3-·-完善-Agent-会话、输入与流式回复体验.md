@@ -3,12 +3,13 @@ id: TASK-13
 title: UI 3 · 完善 Agent 会话、输入与流式回复体验
 status: In Progress
 assignee:
-  - '--plan'
+  - codex
 created_date: '2026-12-26T09:12:22Z'
-updated_date: '2026-12-26T10:41:27Z'
+updated_date: '2026-12-26T10:43:47Z'
 field_updated_at:
   status: '2026-12-26T10:41:27.163Z'
-  assignee: '2026-12-26T10:41:27.163Z'
+  assignee: '2026-12-26T10:43:47.498Z'
+  content: '2026-12-26T10:43:47.498Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -46,3 +47,9 @@ workflow_history:
 - [ ] #3 流式回答、工具调用、来源和失败状态清晰可辨。阅读历史时不被强制拉到底部，补充与停止可用，停止后保留已收到的内容并清除未执行队列。
 - [ ] #4 在 Electron 验证窄窗、长对话、未配置模型、Enter 发送、Ctrl+Enter 换行和停止恢复。受保护的写入仍需按原有权限规则确认。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+核对规格和会话状态归属，在本目录独立分支迁移 Agent 面板。实跑 Electron 回归并保存窄窗、回复、菜单预览，单独提交 PR 供审阅。
+<!-- SECTION:PLAN:END -->
