@@ -200,7 +200,8 @@ export function AgentPanel({
   }
   const sessionLabel = sessionOptions.find(({ id }) => id === active)?.label;
   const restoring = !listed && !!active && !current;
-  const selectedModel = catalog?.models.find((model) => model.id === catalog.selectedModelId);
+  const models = catalog?.models.filter((model) => model.model) ?? [];
+  const selectedModel = models.find((model) => model.id === catalog?.selectedModelId);
   async function selectModel(modelId: string, thinking?: ThinkingLevel) {
     try {
       setCatalog(
@@ -524,17 +525,15 @@ export function AgentPanel({
                 label="选择模型"
                 text={selectedModel?.name || selectedModel?.model || "选择模型"}
                 search="搜索模型"
-                items={
-                  catalog?.models.map((model) => ({
-                    id: model.id,
-                    value: model.id,
-                    icon: Cpu,
-                    label: model.name || model.model || "未命名模型",
-                    detail: catalog.services.find((item) => item.id === model.serviceId)?.name,
-                    keywords: model.model,
-                    selected: model.id === catalog.selectedModelId,
-                  })) ?? []
-                }
+                items={models.map((model) => ({
+                  id: model.id,
+                  value: model.id,
+                  icon: Cpu,
+                  label: model.name || model.model,
+                  detail: catalog?.services.find((item) => item.id === model.serviceId)?.name,
+                  keywords: model.model,
+                  selected: model === selectedModel,
+                }))}
                 onChoose={(id) => void selectModel(id)}
               />
               {selectedModel && (
