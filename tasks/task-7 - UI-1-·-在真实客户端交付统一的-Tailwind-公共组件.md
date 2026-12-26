@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:31:11Z'
+updated_date: '2026-12-26T07:31:39Z'
 field_updated_at:
-  content: '2026-12-26T07:28:11.355Z'
   status: '2026-12-26T07:31:11.096Z'
   assignee: '2026-12-26T07:31:11.096Z'
+  content: '2026-12-26T07:31:39.924Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -18,6 +18,7 @@ dependencies:
 references:
   - app/src/renderer/ui/Button.tsx
   - app/src/renderer/ui/tokens.css
+  - button
 documentation:
   - doc-14
   - doc-17
@@ -46,6 +47,12 @@ workflow_history:
 - [ ] #2 真实业务界面使用统一按钮、字段、选择、弹窗与反馈组件，清退已替换的旧规则，不保留双轨公共组件。
 - [ ] #3 在 Electron 验证键盘选择、焦点恢复、遮罩保护、窄窗口、减少动效及正文排版无意外变化，记录性能对照、证据和限制。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. 定框与前置检查。用 2e94c95 生产构建按 doc-17 校准，超过 reviewAbove 复测。2. 并行分工。独立输出 Tailwind 构建与变量、基础控件、选择菜单。3. 收敛共享状态。仅主工作树集成，业务值由调用者持有，统一样式由 ui 负责。4. 最小拆分与报告。按构建、控件和菜单逐步验证，Electron 实跑交互、正文与性能，记录证据，沿用一个前端 PR。
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
