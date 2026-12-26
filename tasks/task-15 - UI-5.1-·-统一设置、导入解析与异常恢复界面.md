@@ -4,10 +4,10 @@ title: UI 5.1 · 统一设置、导入解析与异常恢复界面
 status: Done
 assignee: []
 created_date: '2026-12-26T09:12:33Z'
-updated_date: '2026-12-26T14:01:35Z'
+updated_date: '2026-12-26T14:29:08Z'
 field_updated_at:
   status: '2026-12-26T14:01:35.045Z'
-  content: '2026-12-26T14:01:35.045Z'
+  content: '2026-12-26T14:29:08.812Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -67,6 +67,8 @@ workflow_history:
 Windows 构建、check:fast 与 Electron 通过。desktop、reader-source、reader-conflict、pdf-import、arxiv-import、arxiv-pdf-fallback 覆盖窄窗、旧书库不写入、旧工程标识、未就绪、核验损坏、更新中断。修正测试在重开后仍引用旧窗口的问题后，复跑回执缺失、拒绝上传后重开、远端失败后窄窗重开，三项通过。取消重试不新增上传，补号继续沿用原服务任务。
 
 同步主干 #217 后新增与删除模型、空白模型过滤、保留选择及密钥重启等 6 个 Electron 测试通过。共同验收于 feat/settings-reader-15-16，PR https://github.com/attackingjensen/paper-30min/pull/219，head 14f5dde。Windows Node 24 生产构建、npm run check:fast、架构、类型感知 lint 通过，依赖检查 0 high/critical，5 low/moderate。当前检出有历史 CRLF，改动文件格式检查和全新 LF 检出全仓 271 文件格式检查通过。npm run test:fast 首轮 720 通过，1 项 worker 在 0ms 退出，单独复跑 arxiv-transport.spec.ts 全部 21 项通过。桌面使用隔离配置和受控服务，未调用真实付费服务，完整 Windows 桌面回归和 Linux 检查在 CI 运行中。未合并或发布。
+
+PR #219 补充验证（668c0ac）。原 Windows Electron 用例 desktop.spec.ts:638 在本机复现旧断言失败，改为检查输出上限留空时出现预算错误，保留改正后保存成功的验证。npm run build、check:fast、修改文件格式检查及 npm run test:electron -- tests/desktop.spec.ts:638 tests/desktop.spec.ts:528 --workers=1 均通过。Ubuntu 和 Windows CI 全绿 https://github.com/attackingjensen/paper-30min/actions/runs/51960008291 。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
