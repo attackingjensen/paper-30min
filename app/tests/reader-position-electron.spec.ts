@@ -221,10 +221,13 @@ async function refreshReader(target: Locator) {
 test("reader 目录跳转聚焦实际章节，滚动时显示当前章节和进度", async () => {
   await publish("阅读目录");
   const menu = page.getByRole("button", { name: "目录", exact: true });
+  const popup = page.getByRole("menu", { name: "目录", exact: true });
   const progress = page.getByRole("progressbar", { name: "阅读进度" });
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
   await menu.click();
+  await expect(popup).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
   await expect(menu).toBeFocused();
   await menu.click();
   await page.getByRole("menuitem", { name: "2 方法" }).click();
