@@ -2,6 +2,7 @@
 id: doc-30
 title: Paper30Min · 文本中心的论文阅读与 Agent 工作台
 created_date: '2026-12-26T04:38:52Z'
+updated_date: '2026-12-26T04:42:06Z'
 labels:
   - history
   - ideation
@@ -10,7 +11,7 @@ labels:
 
 > 历史提案。文中的分支和实施顺序已失效。
 
-> 日期：2026-11-14  
+> 日期：2026-11-14
 > 状态：产品方向与关键政策已确认，可以进入 capability map 与分模块 spec。
 
 ## Problem Statement
