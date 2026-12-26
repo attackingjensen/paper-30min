@@ -4,10 +4,10 @@ title: 修复 Agent 模型菜单中的空白占位项和删除后退出设置时
 status: In Progress
 assignee: []
 created_date: '2026-12-26T11:27:54Z'
-updated_date: '2026-12-26T13:12:48Z'
+updated_date: '2026-12-26T13:19:58Z'
 field_updated_at:
   status: '2026-12-26T13:12:48.156Z'
-  content: '2026-12-26T13:12:48.156Z'
+  content: '2026-12-26T13:19:58.954Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -51,4 +51,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 使用独立工作树和 fix/task-18-agent-models 分支，从 origin/main 83587ad 复现。限定 Agent 设置与模型选择，通用设置改造留在 TASK-15。
+
+Windows Electron 隔离配置，83587ad 构建加 5915bac 测试。初始选择为 default，另增空行后 beta 变为选择模型。补测旧配置，纯空格 ID 仍按显示名选中。删除后返回直接卸载，未见放弃并离开提示。原百炼、Exa 用例先填有效模型，保留全部原断言，基线均通过。
 <!-- SECTION:NOTES:END -->
