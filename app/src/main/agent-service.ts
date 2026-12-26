@@ -158,7 +158,15 @@ function guardedStream(
     void (async () => {
       try {
         if (terminal) return;
-        const source = stream(model, context, {
+        const messages = context.messages.map((message) => {
+          if (message.role !== "assistant") return message;
+          const sameModel =
+            message.provider === model.provider && message.api === model.api && message.model === model.id;
+          if (sameModel) return message;
+          return { ...message, content: message.content.filter((block) => block.type !== "thinking") };
+        });
+        const requestContext = { ...context, messages };
+        const source = stream(model, requestContext, {
           ...options,
           signal,
           apiKey: config.apiKey,
