@@ -5,11 +5,11 @@ status: Done
 assignee:
   - codex
 created_date: '2026-12-26T09:12:22Z'
-updated_date: '2026-12-26T11:46:56Z'
+updated_date: '2026-12-26T15:33:25Z'
 field_updated_at:
   status: '2026-12-26T11:09:04.117Z'
   assignee: '2026-12-26T10:43:47.498Z'
-  content: '2026-12-26T11:46:56.019Z'
+  content: '2026-12-26T15:33:25.000Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -90,5 +90,5 @@ PR #214 用户验收补充：Agent 消息框点击后有内外两层焦点框。
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #214 已合入 main（8da96ba）。统一 Agent 输入、会话及回复，修复重复焦点框、@ 无匹配误发、已取消的补充进入下轮请求及收起面板挤压正文。TASK-18 与 TASK-19 独立跟进。
+PR #214 已合入 main（8da96ba）。统一 Agent 输入、会话及回复，修复重复焦点框、@ 无匹配误发、已取消的补充进入下轮请求及收起面板挤压正文。TASK-18 和 TASK-19 分别随 PR #217 和 #218 合入 main。
 <!-- SECTION:FINAL_SUMMARY:END -->
