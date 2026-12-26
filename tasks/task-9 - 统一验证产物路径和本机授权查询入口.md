@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T08:53:56Z'
-updated_date: '2026-12-26T08:55:46Z'
+updated_date: '2026-12-26T15:33:17Z'
 field_updated_at:
   status: '2026-12-26T08:55:46.212Z'
   assignee: '2026-12-26T08:54:10.224Z'
-  content: '2026-12-26T08:55:46.212Z'
+  content: '2026-12-26T15:33:17.254Z'
 labels: []
 dependencies: []
 references:
@@ -61,5 +61,5 @@ workflow_history:
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-项目入口列出统一归档目录、按需真实模型授权与 gh 操作方式。需合入 PR 后主线新会话才会自动读到这些说明。
+项目入口列出统一归档目录、按需真实模型授权与 gh 操作方式。PR #213 已合入 main（19a9d12），主线新会话可直接读取这些说明。
 <!-- SECTION:FINAL_SUMMARY:END -->
