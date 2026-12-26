@@ -20,9 +20,18 @@ function DocumentMenu({ label, icon, children }: { label: string; icon: ReactNod
   );
 }
 
-export function DocumentActions({ onExternal, onClose }: { onExternal?: () => void; onClose: () => void }) {
+export function DocumentActions({
+  onExternal,
+  onClose,
+  children,
+}: {
+  onExternal?: () => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
   return (
     <DocumentMenu label="更多操作" icon={<MoreHorizontal />}>
+      {children}
       {onExternal && (
         <Menu.Item className="choice-row" onClick={onExternal}>
           <ExternalLink /> 在外部应用中打开

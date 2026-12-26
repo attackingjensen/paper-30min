@@ -1,0 +1,29 @@
+import type { DocumentAnchor } from "./document/anchor.js";
+import type { ReaderSelection } from "./reader/reader-selection.js";
+
+export type ResultLocation = { url: string; offset: number; line: number; column: number };
+
+export interface ResultCard {
+  path: string;
+  title: string;
+  kind: "note" | "explanation" | "memory" | "markdown";
+  excerpt: string;
+  status: "active";
+  anchor: DocumentAnchor;
+  view?: Omit<Extract<ReaderSelection["view"], { kind: "translation" }>, "kind">;
+  occurrences: (ResultLocation & { ordinal: number })[];
+}
+
+export const resultIssues = {
+  invalid: "链接格式或版本无效",
+  "wrong-paper": "链接属于另一篇论文",
+  "source-changed": "原文已变化",
+  "translation-changed": "译文已变化或不可用",
+  removed: "原文已删除",
+  skipped: "文件无法读取或超过扫描上限",
+};
+
+export interface ResultScan {
+  cards: ResultCard[];
+  issues: { path: string; reason: keyof typeof resultIssues; line?: number; excerpt?: string }[];
+}

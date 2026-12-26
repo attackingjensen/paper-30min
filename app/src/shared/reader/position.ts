@@ -7,6 +7,7 @@ import type { DocumentTree } from "../document/tree.js";
 import type { DocumentAnchor } from "../document/anchor.js";
 import { deriveAnchorState, type DocumentChangeset, type NodeType, type Tombstone } from "../document/changeset.js";
 import type { ReaderProjection } from "./projection.js";
+import type { TranslationLanguage } from "../translation/contracts.js";
 
 /** 位置锚点：只允许导航级稳定锚点，不携带字符 range（range 属选区语义）。 */
 export type ReadingPositionAnchor = Exclude<DocumentAnchor, { kind: "range" }>;
@@ -15,6 +16,7 @@ export interface ReadingPosition {
   revisionId: string;
   /** 语言视图；译文 revision 由 translation 契约补充，reader 不换算偏移。 */
   view: "source" | "translation";
+  language?: TranslationLanguage;
   anchor: ReadingPositionAnchor;
   /** 捕获时锚点所属父 section（removed 回退规则的唯一依据）。 */
   parentSectionId: string | null;

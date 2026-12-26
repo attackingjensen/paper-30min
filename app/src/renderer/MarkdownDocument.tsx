@@ -1,3 +1,4 @@
+import type { ResultLocation } from "../shared/results";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invertedEffects } from "@codemirror/commands";
 import { EditorState, StateField, StateEffect } from "@codemirror/state";
@@ -45,6 +46,8 @@ export function MarkdownDocument({
   onChange,
   onSave,
   onOpen,
+  onPaperLink,
+  target,
   onPosition,
 }: {
   root: string;
@@ -53,6 +56,8 @@ export function MarkdownDocument({
   onChange: () => void;
   onSave: () => void;
   onOpen: (path: string) => void;
+  onPaperLink: (url: string) => Promise<void>;
+  target?: ResultLocation;
   onPosition: (position: { mode: MarkdownView["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -216,6 +221,32 @@ export function MarkdownDocument({
     return renderer.renderer.render(tokens, renderer.options, {});
   }, [draft.text, draft.path, root]);
 
+  const located = useRef<ResultLocation | null>(null);
+  useEffect(() => {
+    if (!target || draft.loading || draft.error || located.current === target) return;
+    let active = true;
+    const text = draft.text;
+    void window.desktop
+      .query({ type: "coreResolveAnchorLink", root, url: target.url, occurrence: { text, offset: target.offset } })
+      .then(({ occurrence }) => {
+        if (!active || !preview.current || text !== draft.text) return;
+        const links = [...preview.current.querySelectorAll("a")].filter(
+          (link) => link.getAttribute("href") === target.url,
+        );
+        if (!occurrence || links.length !== occurrence.count) throw new Error("无法确认该处引用。");
+        const link = links[occurrence.index];
+        link.focus({ preventScroll: true });
+        link.scrollIntoView({ block: "center" });
+        located.current = target;
+      })
+      .catch((error: Error) => {
+        if (active) setLinkError(error.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [root, draft, draft.loading, draft.error, draft.text, target]);
+
   function mode(value: MarkdownView["mode"]) {
     pane.mode = value;
     onChange();
@@ -306,6 +337,10 @@ export function MarkdownDocument({
               const href = anchor.getAttribute("href") ?? "";
               if (/^https?:\/\//i.test(href)) {
                 void window.desktop.openLink(href).catch((error) => setLinkError(error.message));
+                return;
+              }
+              if (href.startsWith("paper://anchor/")) {
+                void onPaperLink(href).catch((error: Error) => setLinkError(error.message));
                 return;
               }
               if (href.startsWith("#")) return;

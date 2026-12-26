@@ -15,7 +15,8 @@ import {
   publishDocumentMergeCandidate,
   resolveDocumentMergeCandidateConflict,
 } from "./document/merge.js";
-import { previewDocumentCorrections, publishDocumentCorrections } from "./document/correction.js";
+import { previewDocumentCorrections } from "./correction-preview.js";
+import { publishDocumentCorrections } from "./document/correction.js";
 import { loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
 import { createVerification, readVerificationRecords } from "./pdf/verification.js";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
@@ -63,6 +64,7 @@ import {
   type TranslationRunInput,
 } from "./translation/run.js";
 import { mutateAnnotation } from "./annotations/commands.js";
+import { createAnchorLink, resultCards, resolveAnchorLink } from "./results/queries.js";
 import { readAnnotationStore } from "./annotations/store.js";
 
 import { tasks, isTask, type TaskContext } from "./task-registry.js";
@@ -131,6 +133,12 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       return tasks.list(await canonicalRoot(command.root));
     case "coreTaskStatus":
       return tasks.status(command.operationId);
+    case "coreCreateAnchorLink":
+      return createAnchorLink(command);
+    case "coreResultCards":
+      return resultCards(command);
+    case "coreResolveAnchorLink":
+      return resolveAnchorLink(command);
     case "coreAnnotationRead":
       return readAnnotationStore(command.root, command.revisionId);
     case "coreTranslationRead": {

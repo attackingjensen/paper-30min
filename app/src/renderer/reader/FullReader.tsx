@@ -1,9 +1,28 @@
+import { Menu } from "@base-ui/react/menu";
+import { ArrowLeft, FileSearch, MessageSquareText, PencilLine, RefreshCw } from "lucide-react";
+import { DocumentActions } from "../DocumentTabs";
+import type { ResultCard } from "../../shared/results";
+import type { MarkdownDraft } from "../useMarkdownDocuments";
+import { ReaderResults, resultAnchor, ResultIssues, useReaderResults, type OpenResult } from "./ReaderResults";
 import type { CorrectionDrafts } from "./correction-draft";
 // Full 全文阅读器（SPEC-reader §1–2，paper-30min-qa3.1）。
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
 // 原始 HTML 或云端 Markdown 作为另一份正文。渲染层不发隐式远端请求：
 // 图片经 paper30min 受管协议，外链经主进程受控打开入口。
-import { useSyncExternalStore, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, memo } from "react";
+import {
+  Fragment,
+  useSyncExternalStore,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  memo,
+} from "react";
+import { createPortal } from "react-dom";
+import { ReaderNavigation } from "./ReaderNavigation";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { ProjectChange, ProjectRevisionContext } from "../../shared/contracts";
@@ -25,17 +44,20 @@ import { resolveReadingPosition, type ReadingPosition, type ReadingPositionAncho
 import { collectReaderDiagnostics, type ReaderDiagnostic } from "../../shared/reader/diagnostics";
 import { summarizeVerification, type VerificationRecord } from "../../shared/verification";
 import { SourcePanel, sourcePanelFacts } from "./SourcePanel";
-import { CorrectionHost } from "./CorrectionHost";
+import { CorrectionPage } from "./CorrectionPage";
 import { ConflictHost } from "./ConflictHost";
-import { TranslationControls } from "./TranslationControls";
+import { ReadingLanguage, TranslationControls } from "./TranslationControls";
 import { TranslationSession, type TranslationRequest } from "./translation-session";
 import { StaleExpansionProvider, UnitBody, type StaleExpansionStore } from "./ReaderSentence";
 import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import { ReaderAnnotations, selectionExcerpt } from "./ReaderAnnotations";
+import { SelectionToolbar } from "./SelectionToolbar";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
 import type { ArxivUpdateCandidateCommandResult, ArxivUpdateCheckCommandResult } from "../../shared/contracts";
 import type { DocumentMergeResult } from "../../shared/document/merge";
 import type { TranslationProjection, TranslationRawProjection } from "../../shared/translation/contracts";
-import type { TranslationUnitView } from "../../shared/reader/translation-view";
+import { readerProjectionUnits, type TranslationUnitView } from "../../shared/reader/translation-view";
 import type { TranslationStartCommandResult } from "../../shared/contracts";
 
 const desktop = window.desktop;
@@ -92,7 +114,6 @@ interface ReaderSourceFacts {
 interface PreparedBlocks {
   formulas: Map<string, string>;
   diagnostics: ReaderDiagnostic[];
-  projectionCount: number;
 }
 
 interface ReaderState {
@@ -156,7 +177,6 @@ function sourceFacts(snapshot: Record<string, unknown>): ReaderSourceFacts {
 
 function prepareBlocks(projection: ReaderProjection): PreparedBlocks {
   const diagnostics = collectReaderDiagnostics(projection);
-  const projectionCount = diagnostics.length;
   const formulas = new Map<string, string>();
   for (const item of projection.items) {
     if (item.kind !== "formula" || item.source.format !== "latex") continue;
@@ -176,7 +196,7 @@ function prepareBlocks(projection: ReaderProjection): PreparedBlocks {
       });
     }
   }
-  return { formulas, diagnostics, projectionCount };
+  return { formulas, diagnostics };
 }
 
 const FormulaView = memo(function FormulaView({
@@ -210,6 +230,7 @@ const FormulaView = memo(function FormulaView({
 function UnitRetranslateButton({ unitId, onRetranslate }: { unitId: string; onRetranslate: (unitId: string) => void }) {
   return (
     <Button
+      variant="ghost"
       className="reader-retranslate-entry"
       aria-label={`重译单元 ${unitId.slice(0, 8)}`}
       onClick={() => onRetranslate(unitId)}
@@ -338,13 +359,11 @@ function RawView({
 
 function UnitView({
   item,
-  onCorrect,
   onNavigate,
   translation,
   onRetranslate,
 }: {
   item: Extract<ReaderItem, { kind: "unit" }>;
-  onCorrect?: (unitId: string) => void;
   onNavigate: (unitId: string) => void;
   translation?: TranslationUnitView;
   /** 语言视图的强制重译入口（SPEC §8.4）；原文视图不提供。 */
@@ -354,15 +373,6 @@ function UnitView({
   return (
     <Tag className={`reader-unit reader-unit-${item.unitKind}`} data-unit-id={item.unitId} data-block-id={item.blockId}>
       <UnitBody unit={item} onNavigate={onNavigate} translation={translation} />
-      {onCorrect && (
-        <Button
-          className="reader-correct-entry"
-          aria-label={`修正单元 ${item.unitId.slice(0, 8)}`}
-          onClick={() => onCorrect(item.unitId)}
-        >
-          修正
-        </Button>
-      )}
       {onRetranslate && <UnitRetranslateButton unitId={item.unitId} onRetranslate={onRetranslate} />}
     </Tag>
   );
@@ -371,13 +381,17 @@ function UnitView({
 const ReaderBlocks = memo(function ReaderBlocks({
   state,
   view,
-  drafts,
+  results,
+  onLocate,
+  onOpenResult,
   onNavigate,
   onRetranslate,
 }: {
   state: ReaderState;
   view: { projection: TranslationProjection; units: TranslationUnitView[] } | null;
-  drafts: CorrectionDrafts;
+  results: Map<string, ResultCard[]>;
+  onLocate: (card: ResultCard) => void;
+  onOpenResult: OpenResult;
   onNavigate: (unitId: string) => void;
   onRetranslate?: (unitId: string) => void;
 }) {
@@ -386,8 +400,7 @@ const ReaderBlocks = memo(function ReaderBlocks({
   const translatedUnit = units ? (unitId: string) => units.get(unitId) : undefined;
   const sections = view?.projection.sections;
   const rawBlocks = view?.projection.rawBlocks;
-  const onCorrect = onRetranslate ? undefined : (unitId: string) => drafts.select(unitId);
-  return projection.items.map((item) => {
+  function renderBlock(item: ReaderItem) {
     switch (item.kind) {
       case "section": {
         if (!item.title) return null;
@@ -408,7 +421,6 @@ const ReaderBlocks = memo(function ReaderBlocks({
           <UnitView
             key={item.blockId}
             item={item}
-            onCorrect={onCorrect}
             onNavigate={onNavigate}
             translation={translatedUnit?.(item.unitId)}
             onRetranslate={onRetranslate}
@@ -451,14 +463,33 @@ const ReaderBlocks = memo(function ReaderBlocks({
           />
         );
     }
-  });
+  }
+  return (
+    <div className="tw:@container">
+      <div
+        className={
+          results.size
+            ? "tw:@min-[680px]:grid tw:@min-[680px]:grid-cols-[minmax(0,1fr)_200px] tw:gap-x-4 tw:@min-[680px]:[&>:not(aside)]:col-start-1"
+            : undefined
+        }
+      >
+        {projection.items.map((item) => {
+          const id = item.kind === "section" ? item.sectionId : item.blockId;
+          const cards = results.get(id);
+          return (
+            <Fragment key={id}>
+              {renderBlock(item)}
+              {cards && <ReaderResults cards={cards} onLocate={onLocate} onOpen={onOpenResult} />}
+            </Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
 });
 
-/** 选区工具条状态：逻辑映射结果＋视口坐标；revision/代际切换即失效。
- * view 区分原文/译文选区：译文 quote 不得冒充原文锚点写入原 anchor。 */
 interface SelectionToolbarState {
-  x: number;
-  y: number;
+  range: Range;
   quote: string;
   context: string;
   degraded: boolean;
@@ -468,15 +499,23 @@ interface SelectionToolbarState {
 
 export function FullReader({
   drafts,
+  toolbarHost,
+  onClose,
   root,
   epoch = 0,
+  markdownDrafts,
+  onOpenResult,
   onAsk,
   savedPosition = null,
   onPosition,
 }: {
   root: string;
   drafts: CorrectionDrafts;
+  toolbarHost: HTMLDivElement | null;
+  onClose: () => void;
   epoch?: number;
+  markdownDrafts: ReadonlyMap<string, MarkdownDraft>;
+  onOpenResult: OpenResult;
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
   onAsk?: (action: { text: string }) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
@@ -485,6 +524,9 @@ export function FullReader({
   onPosition?: (position: ReadingPosition) => void;
 }) {
   const [state, setState] = useState<ReaderState | null>(null);
+  const [copyError, setCopyError] = useState("");
+  const [resultEpoch, setResultEpoch] = useState(0);
+  const results = useReaderResults(root, state, markdownDrafts, epoch + resultEpoch);
   const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
@@ -496,13 +538,15 @@ export function FullReader({
     selection: ReaderSelection;
     record?: TextAnnotation;
   } | null>(null);
+  const annotationInput = useRef<HTMLTextAreaElement>(null);
   const [annotationComment, setAnnotationComment] = useState("");
   const [annotationMessage, setAnnotationMessage] = useState("");
   const [annotationBusy, setAnnotationBusy] = useState(false);
   const [notice, setNotice] = useState<PositionNotice | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
-  const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.current);
+  const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedUnit);
+  const units = useMemo(() => (state ? readerProjectionUnits(state.projection) : []), [state]);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
   const [candidate, setCandidate] = useState<(DocumentMergeResult & { root: string; sourceSnapshotId: string }) | null>(
     null,
@@ -510,7 +554,11 @@ export function FullReader({
   const [updateStatus, setUpdateStatus] = useState("");
   const [updateBusy, setUpdateBusy] = useState(false);
   const [localEpoch, setLocalEpoch] = useState(0);
-  const [translations] = useState(() => new TranslationSession());
+  const [translations] = useState(() => {
+    const session = new TranslationSession();
+    if (savedPosition?.language) session.restore(savedPosition.language);
+    return session;
+  });
   const [translationState, setTranslationState] = useState(() => translations.snapshot());
   const { language, view } = translationState;
   const translation = view?.projection ?? null;
@@ -533,29 +581,11 @@ export function FullReader({
   const annotationRequest = useRef(0);
   const verificationRequest = useRef(0);
   const articleRef = useRef<HTMLElement | null>(null);
-  const activeRestore = useRef<(() => void) | null>(null);
-  // 用户真实滚动意图（wheel/触摸/键盘）：程序化恢复滚动不算。
-  const userScrolled = useRef(false);
-  // 程序化滚动归属：记录 scrollTo 之后浏览器实际落点（含钳制），
-  // scroll 事件落在该位置即程序化；其余一律用户意图，恢复让位（§5.6）。
-  const expectedScrollTop = useRef<number | null>(null);
-  const atExpectedPosition = useCallback((container: HTMLElement) => {
-    const expected = expectedScrollTop.current;
-    return expected !== null && Math.abs(container.scrollTop - expected) <= 2;
-  }, []);
-  const programmaticScrollTo = useCallback((container: HTMLElement, top: number) => {
-    if (Math.abs(container.scrollTop - top) <= 1) return;
-    container.scrollTo({ top, behavior: "instant" });
-    // 读回实际落点：末尾锚点会被浏览器钳制，归属必须按钳制后位置比较。
-    expectedScrollTop.current = container.scrollTop;
-  }, []);
-  const cancelRestore = useCallback(() => {
-    userScrolled.current = true;
-    activeRestore.current?.();
-    expectedScrollTop.current = null;
-  }, []);
   const savedRef = useRef(savedPosition);
-  savedRef.current = savedPosition;
+  const viewport = useRef<{
+    align: () => void;
+    save: () => void;
+  } | null>(null);
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
   const stateRef = useRef<ReaderState | null>(null);
@@ -642,6 +672,16 @@ export function FullReader({
 
   useEffect(() => {
     const stop = desktop.watchProject(root, (changes) => {
+      if (
+        changes.some(
+          (change) =>
+            change.kind === "directory" ||
+            change.kind === "document" ||
+            change.kind === "translation" ||
+            change.kind === "recover",
+        )
+      )
+        setResultEpoch((value) => value + 1);
       if (changes.some((change) => change.kind === "recover" || change.kind === "current")) {
         setLocalEpoch((value) => value + 1);
       } else refreshSidecars(changes);
@@ -731,8 +771,7 @@ export function FullReader({
         : null,
     [translationViews, state, translation],
   );
-  const translationIndexRef = useRef<TranslationSelectionIndex | null>(null);
-  translationIndexRef.current = translationIndex;
+  const dismissSelection = useCallback(() => setToolbar(null), []);
 
   // 选区交互：DOM 只承担交互，权威偏移经投影索引映射；工具条不破坏原生选择。
   // 语言视图选区只覆盖 ready/stale 译文片段（crd.4）：gap 原文与 stale 对照区
@@ -751,7 +790,7 @@ export function FullReader({
       setToolbar(null);
       return;
     }
-    const inTranslation = languageRef.current !== null;
+    const inTranslation = language !== null;
     // stale 对照区展示最新原文（原文锚点）：在语言视图中不参与译文选区。
     // 两端分别检查：跨旧译文与对照区的选区共同祖先在对照区外，仍须拒绝。
     if (inTranslation) {
@@ -764,7 +803,7 @@ export function FullReader({
         return;
       }
     }
-    const index = inTranslation ? translationIndexRef.current : current.index;
+    const index = inTranslation ? translationIndex : current.index;
     if (!index) {
       setToolbar(null);
       return;
@@ -780,9 +819,8 @@ export function FullReader({
     let annotationSelection: ReaderSelection | null = null;
     if (mapping.ranges.length > 0) {
       try {
-        const snapshot = inTranslation
-          ? translationQuote(translationIndexRef.current!, mapping.ranges)
-          : createRangeAnchor(current.tree, mapping.ranges).quote;
+        const source = inTranslation ? null : createRangeAnchor(current.tree, mapping.ranges);
+        const snapshot = source?.quote ?? translationQuote(translationIndex!, mapping.ranges);
         quote = snapshot.text;
         context = [snapshot.before, snapshot.text, snapshot.after].filter(Boolean).join("");
         if (mapping.degraded.length === 0) {
@@ -802,10 +840,10 @@ export function FullReader({
                 quote: snapshot,
               },
             };
-          } else if (!inTranslation) {
+          } else if (source) {
             annotationSelection = {
               baseRevision: current.revisionId,
-              originalAnchors: [createRangeAnchor(current.tree, mapping.ranges)],
+              originalAnchors: [source],
               view: { kind: "source" },
             };
           }
@@ -815,228 +853,141 @@ export function FullReader({
         degraded = true;
       }
     }
-    const rect = range.getBoundingClientRect();
-    const width = 340;
-    const x = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8);
-    const y = rect.bottom + 8 + 40 > window.innerHeight ? Math.max(8, rect.top - 48) : rect.bottom + 8;
+    setCopyError("");
     setToolbar({
-      x,
-      y,
+      range,
       quote,
       context,
       degraded: degraded || quote === "",
       view: inTranslation ? "translation" : "source",
       selection: annotationSelection,
     });
-  }, [state, language, translation]);
+  }, [state, language, translation, translationIndex]);
 
   useEffect(() => {
-    if (status !== "ready") return;
+    if (status !== "ready" || correctingUnit) return;
     document.addEventListener("selectionchange", refreshSelection);
-    window.addEventListener("resize", refreshSelection);
     return () => {
       document.removeEventListener("selectionchange", refreshSelection);
-      window.removeEventListener("resize", refreshSelection);
     };
-  }, [status, refreshSelection]);
+  }, [status, refreshSelection, correctingUnit]);
 
-  // 位置捕获（SPEC-reader §5.1）：视口最上方可见锚点＋锚内相对偏移；
-  // scrollTop 只作辅助。用户滚动使进行中的恢复失效（§5.6）。
-  const capturePosition = useCallback((): ReadingPosition | null => {
+  useLayoutEffect(() => {
     const article = articleRef.current;
-    const current = stateRef.current;
     const container = article?.parentElement;
-    if (!article || !current || !container) return null;
-    const containerTop = container.getBoundingClientRect().top;
+    if (!state || !article || !container || correctingUnit) return;
+    const toolbar = container.querySelector(":scope > .toolbar");
+    const top = () => toolbar?.getBoundingClientRect().bottom ?? container.getBoundingClientRect().top;
     const candidates = article.querySelectorAll<HTMLElement>("[data-block-id], [data-section-id]");
-    let chosen: HTMLElement | null = null;
-    let anchor: ReadingPositionAnchor | null = null;
-    for (const element of candidates) {
-      const rect = element.getBoundingClientRect();
-      if (rect.height === 0 || rect.bottom <= containerTop + 1) continue;
-      const unitId = element.getAttribute("data-unit-id");
-      const sectionId = element.getAttribute("data-section-id");
-      const blockId = element.getAttribute("data-block-id");
-      if (unitId && current.tree.units[unitId]) anchor = { kind: "unit", unitId };
-      else if (sectionId && current.tree.sections[sectionId]) anchor = { kind: "section", sectionId };
-      else if (blockId && current.tree.blocks.some((block) => block.id === blockId))
-        anchor = { kind: "block", blockId };
-      else continue;
-      chosen = element;
-      break;
-    }
-    if (!chosen || !anchor) return null;
-    const excerpt = (chosen.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-    return {
-      revisionId: current.revisionId,
-      view: languageRef.current === null ? "source" : "translation",
-      anchor,
-      parentSectionId: parentSectionOf(current.tree, anchor),
-      excerpt,
-      offsetWithinAnchor: containerTop - chosen.getBoundingClientRect().top,
-      scrollTop: container.scrollTop,
-      capturedAt: new Date().toISOString(),
-    };
-  }, []);
+    const overflowAnchor = container.style.overflowAnchor;
+    container.style.overflowAnchor = "none";
 
-  // 语言切换与渐进提交的阅读位置稳定（SPEC-translation §5.2）：译文文本长度
-  // 变化会重排上方内容；布局变化前捕获视口锚点，变化后按同一锚点重对齐。
-  // 不做持续恢复窗口：用户滚动即让位，后续渐进提交重新捕获当前视口锚点。
-  const translationLayoutKey = translationViews
-    ? `${language}:${translation?.translationRevision ?? "none"}`
-    : `${language}:source-fallback`;
-  const translationLayoutRef = useRef<{ key: string; position: ReadingPosition | null } | null>(null);
-  // 渲染期（DOM 仍是旧布局）捕获上一布局的视口锚点；effect 在布局提交后对齐。
-  if (translationLayoutRef.current?.key !== translationLayoutKey) {
-    translationLayoutRef.current = {
-      key: translationLayoutKey,
-      position: status === "ready" ? capturePosition() : null,
-    };
-  }
-  const pendingTranslationAnchor = translationLayoutRef.current.position;
-  useEffect(() => {
-    if (status !== "ready" || !state || !pendingTranslationAnchor) return;
-    translationLayoutRef.current = { key: translationLayoutKey, position: null };
-    const container = articleRef.current?.parentElement;
-    const article = articleRef.current;
-    if (!container || !article || userScrolled.current) return;
-    const element = article.querySelector<HTMLElement>(positionAnchorSelector(pendingTranslationAnchor.anchor));
-    if (!element) return;
-    const top = Math.max(
-      0,
-      container.scrollTop +
-        element.getBoundingClientRect().top -
-        container.getBoundingClientRect().top -
-        pendingTranslationAnchor.offsetWithinAnchor,
-    );
-    programmaticScrollTo(container, top);
-  }, [status, state, translationLayoutKey, pendingTranslationAnchor, capturePosition, programmaticScrollTo]);
-
-  useEffect(() => {
-    if (status !== "ready") return;
-    const container = articleRef.current?.parentElement;
-    if (!container) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onScroll = () => {
-      if (!atExpectedPosition(container)) cancelRestore();
-      else if (!activeRestore.current) expectedScrollTop.current = null;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        const position = capturePosition();
-        if (position) onPositionRef.current?.(position);
-      }, 200);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) cancelRestore();
-    };
-    container.addEventListener("scroll", onScroll, { passive: true });
-    const onWheel = () => cancelRestore();
-    container.addEventListener("wheel", onWheel, { passive: true });
-    container.addEventListener("touchmove", cancelRestore, { passive: true });
-    window.addEventListener("keydown", onKey);
-    return () => {
-      container.removeEventListener("scroll", onScroll);
-      container.removeEventListener("wheel", onWheel);
-      container.removeEventListener("touchmove", cancelRestore);
-      window.removeEventListener("keydown", onKey);
-      clearTimeout(timer);
-      // 仅在仍对应当前 revision 时落盘：revision 切换的清理不得把
-      // 旧 DOM 的视口位置写成新 revision 的捕获（卸载/切 tab 仍会捕获）。
-      const position = capturePosition();
-      if (position && position.revisionId === stateRef.current?.revisionId) onPositionRef.current?.(position);
-    };
-  }, [status, capturePosition, atExpectedPosition, cancelRestore]);
-
-  // 恢复（SPEC-reader §5.2–5.5）：先按锚点定位已挂载目标，等字体/图片/公式
-  // 布局稳定后恢复锚内相对偏移；removed 按父 section 显式回退并展示摘录。
-  useEffect(() => {
-    if (status !== "ready" || !state) return;
     const saved = savedRef.current;
-    const container = articleRef.current?.parentElement;
-    const article = articleRef.current;
-    if (!saved || !container || !article) return;
-    const resolution = resolveReadingPosition(saved, {
-      tree: state.tree,
-      projection: state.projection,
-      changeset: state.context.changeset,
-      tombstones: state.context.tombstones,
-    });
-    const target = resolution.status === "removed" ? resolution.fallback : resolution.anchor;
-    setNotice(
-      resolution.status === "restored"
-        ? null
-        : {
-            text: resolution.notice,
-            excerpt:
-              resolution.status === "removed" ? resolution.tombstone?.excerpt || resolution.excerpt || null : null,
-          },
-    );
-    const offset = resolution.status === "removed" ? 0 : resolution.offsetWithinAnchor;
-    const previousOverflowAnchor = container.style.overflowAnchor;
-    const finish = () => {
-      if (activeRestore.current !== finish) return;
-      activeRestore.current = null;
-      window.clearTimeout(timeout);
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-      container.style.overflowAnchor = previousOverflowAnchor;
+    if (saved) {
+      const resolution = resolveReadingPosition(saved, {
+        tree: state.tree,
+        projection: state.projection,
+        changeset: state.context.changeset,
+        tombstones: state.context.tombstones,
+      });
+      const removed = resolution.status === "removed";
+      setNotice(
+        resolution.status === "restored"
+          ? null
+          : {
+              text: resolution.notice,
+              excerpt: removed ? resolution.tombstone?.excerpt || resolution.excerpt || null : null,
+            },
+      );
+      const target = removed ? resolution.fallback : resolution.anchor;
+      const element = target && article.querySelector<HTMLElement>(positionAnchorSelector(target));
+      const offset = removed ? 0 : resolution.offsetWithinAnchor;
+      container.scrollTop = element ? container.scrollTop + element.getBoundingClientRect().top - top() + offset : 0;
+    }
+
+    const measure = () => {
+      const y = top();
+      let start = 0;
+      let end = candidates.length;
+      while (start < end) {
+        const mid = (start + end) >> 1;
+        if (candidates[mid].getBoundingClientRect().bottom <= y + 1) start = mid + 1;
+        else end = mid;
+      }
+      const element = candidates[start];
+      return element
+        ? { element, offset: y - element.getBoundingClientRect().top, scrollTop: container.scrollTop }
+        : null;
+    };
+
+    let location = measure();
+    const capture = (): ReadingPosition | null => {
+      const pendingScroll = article.isConnected && location?.scrollTop !== container.scrollTop;
+      if (pendingScroll) location = measure();
+      if (!location) return null;
+      const { element, offset, scrollTop } = location;
+      const { unitId, sectionId, blockId } = element.dataset;
+      const anchor: ReadingPositionAnchor = unitId
+        ? { kind: "unit", unitId }
+        : sectionId
+          ? { kind: "section", sectionId }
+          : { kind: "block", blockId: blockId! };
+      const selected = languageRef.current;
+      return {
+        revisionId: state.revisionId,
+        ...(selected ? { view: "translation", language: selected } : { view: "source" }),
+        anchor,
+        parentSectionId: parentSectionOf(state.tree, anchor),
+        excerpt: (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
+        offsetWithinAnchor: offset,
+        scrollTop,
+        capturedAt: new Date().toISOString(),
+      };
+    };
+    const save = () => {
+      const position = capture();
+      if (!position) return;
+      savedRef.current = position;
+      onPositionRef.current?.(position);
     };
     const align = () => {
-      if (activeRestore.current !== finish) return;
-      // DOM 变化可能先于 scroll 事件送达，此时也要让位给用户的新位置。
-      if (!atExpectedPosition(container)) return cancelRestore();
-      const element = target ? article.querySelector<HTMLElement>(positionAnchorSelector(target)) : null;
-      if (target && !element) return;
-      const top = Math.max(
-        0,
-        element
-          ? container.scrollTop + element.getBoundingClientRect().top - container.getBoundingClientRect().top - offset
-          : 0,
-      );
-      programmaticScrollTo(container, top);
+      if (location && container.scrollTop > 0) {
+        // 内容变短时浏览器已把 scrollTop 限制在新文末，这部分位移不能算作用户滚动。
+        const limit = container.scrollHeight - container.clientHeight;
+        const scrolled = container.scrollTop - Math.min(location.scrollTop, limit);
+        const shift = location.element.getBoundingClientRect().top - top() + location.offset + scrolled;
+        if (Math.abs(shift) >= 1) container.scrollTop += shift;
+      }
+      location = measure();
     };
-    const resizeObserver = new ResizeObserver(align);
-    const mutationObserver = new MutationObserver(align);
-    const timeout = window.setTimeout(finish, 2000);
-    activeRestore.current = finish;
-    userScrolled.current = false;
-    container.style.overflowAnchor = "none";
-    expectedScrollTop.current = container.scrollTop;
-    align();
-    resizeObserver.observe(article);
-    mutationObserver.observe(article, { childList: true, subtree: true, characterData: true });
-    return finish;
-  }, [status, state, atExpectedPosition, cancelRestore, programmaticScrollTo]);
-
-  // resize/布局变化：以当前锚点为中心重定位，不追求旧绝对像素（§5.3）。
-  useEffect(() => {
-    if (status !== "ready") return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const onResize = () => {
+    const onScroll = () => {
+      if (location?.scrollTop !== container.scrollTop) align();
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        const position = capturePosition();
-        const container = articleRef.current?.parentElement;
-        const article = articleRef.current;
-        if (!position || !container || !article) return;
-        const element = article.querySelector<HTMLElement>(positionAnchorSelector(position.anchor));
-        if (!element) return;
-        const top = Math.max(
-          0,
-          container.scrollTop +
-            element.getBoundingClientRect().top -
-            container.getBoundingClientRect().top -
-            position.offsetWithinAnchor,
-        );
-        programmaticScrollTo(container, top);
-      }, 150);
+      timer = setTimeout(save, 200);
     };
-    window.addEventListener("resize", onResize);
+    viewport.current = { align, save };
+    const observer = new ResizeObserver(align);
+    observer.observe(article);
+    observer.observe(container);
+    container.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      window.removeEventListener("resize", onResize);
       clearTimeout(timer);
+      observer.disconnect();
+      container.removeEventListener("scroll", onScroll);
+      if (!drafts.selectedUnit()) save();
+      viewport.current = null;
+      container.style.overflowAnchor = overflowAnchor;
     };
-  }, [status, capturePosition, programmaticScrollTo]);
+  }, [state, correctingUnit, drafts]);
+
+  useLayoutEffect(() => {
+    viewport.current?.align();
+  }, [language, translation]);
+
+  useLayoutEffect(() => {
+    viewport.current?.save();
+  }, [language]);
 
   function ask(mode: "解释" | "提问") {
     if (!toolbar || !onAsk) return;
@@ -1046,6 +997,7 @@ export function FullReader({
       ? `> ${toolbar.quote.split("\n").join("\n> ")}\n\n（上下文：${toolbar.context}）`
       : "（该选区包含无法精确映射的内容，已按块级锚点降级。）";
     onAsk({ text: `${header}\n${body}\n\n` });
+    window.getSelection()?.removeAllRanges();
     setToolbar(null);
   }
 
@@ -1076,6 +1028,7 @@ export function FullReader({
   }
 
   function draftAnnotation(selection: ReaderSelection, record?: TextAnnotation) {
+    window.getSelection()?.removeAllRanges();
     setAnnotationDraft({ selection, ...(record ? { record } : {}) });
     setAnnotationComment(record?.comment ?? "");
     setAnnotationMessage("");
@@ -1086,25 +1039,48 @@ export function FullReader({
     () => (state ? summarizeVerification(state.tree, verification) : null),
     [state, verification],
   );
-  const jumpTo = useCallback(
-    (selector: string) => {
-      const article = articleRef.current;
-      const container = article?.parentElement;
-      const target = article?.querySelector<HTMLElement>(selector);
-      if (!container || !target) return;
-      const top = Math.max(
-        0,
-        container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24,
-      );
-      cancelRestore();
-      programmaticScrollTo(container, top);
-      target.classList.add("reader-jump-target");
-      target.setAttribute("tabindex", "-1");
-      target.focus({ preventScroll: true });
-      window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
+  const jumpTo = useCallback((selector: string) => {
+    const article = articleRef.current;
+    const container = article?.parentElement;
+    const target = article?.querySelector<HTMLElement>(selector);
+    if (!container || !target) return;
+    const top =
+      container.querySelector(":scope > .toolbar")?.getBoundingClientRect().bottom ??
+      container.getBoundingClientRect().top;
+    container.scrollTop = target.hasAttribute("data-paper-title")
+      ? 0
+      : container.scrollTop + target.getBoundingClientRect().top - top - 12;
+    viewport.current?.save();
+    target.classList.add("reader-jump-target");
+    target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+    window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
+    return target;
+  }, []);
+  const locateResult = useCallback(
+    (card: ResultCard) => {
+      void desktop
+        .query({ type: "coreResolveAnchorLink", root, url: card.occurrences[0].url })
+        .then((target) => {
+          if (target.revisionId !== stateRef.current?.revisionId) throw new Error("正文已更新，请重新定位。");
+          jumpTo(positionAnchorSelector(resultAnchor(target.anchor)));
+        })
+        .catch((error: Error) => setAnnotationMessage(error.message));
     },
-    [cancelRestore, programmaticScrollTo],
+    [jumpTo, root],
   );
+
+  async function copyLink(selection: ReaderSelection) {
+    try {
+      const url = await desktop.query({ type: "coreCreateAnchorLink", root, selection });
+      if (!articleRef.current || stateRef.current !== state) return;
+      await navigator.clipboard.writeText(url);
+      setToolbar(null);
+    } catch (error) {
+      setCopyError((error as Error).message);
+    }
+  }
+
   const navigateUnit = useCallback((unitId: string) => jumpTo(`[data-unit-id="${unitId}"]`), [jumpTo]);
 
   // 来源更新入口（SPEC-reader §9.1）：显式检查新版本并构建候选；
@@ -1185,133 +1161,192 @@ export function FullReader({
     );
 
   const { facts, blocks } = state;
-  const diagnosticCount = panelOpen ? blocks.diagnostics.length : blocks.projectionCount;
-  return (
-    <StaleExpansionProvider value={staleExpansion}>
-      <article
-        className="full-reader"
-        data-revision-id={state.revisionId}
-        data-language-view={language ?? "source"}
-        ref={articleRef}
-        onMouseUp={refreshSelection}
-        onKeyUp={refreshSelection}
+  const translationBusy = translationState.waiting || translationState.running;
+  function openCorrection() {
+    viewport.current?.save();
+    const anchor = savedRef.current?.anchor;
+    const article = articleRef.current;
+    if (!article) return;
+    const target = anchor && article.querySelector(positionAnchorSelector(anchor));
+    const current = target?.closest("[data-unit-id]") ?? target?.querySelector("[data-unit-id]");
+    const next =
+      current ??
+      (target &&
+        Array.from(article.querySelectorAll("[data-unit-id]")).find(
+          (node) => target.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ));
+    const unit = next?.getAttribute("data-unit-id") ?? units[0]?.unitId ?? drafts.targets().next().value;
+    if (!unit) return;
+    setToolbar(null);
+    setConfirmRetranslateFull(false);
+    drafts.select(unit);
+  }
+
+  const controls = correctingUnit ? (
+    <>
+      <Button variant="ghost" onClick={() => drafts.select(null)}>
+        <ArrowLeft />
+        返回阅读
+      </Button>
+      <strong>修正原文</strong>
+    </>
+  ) : (
+    <>
+      <ReaderNavigation
+        articleRef={articleRef}
+        projection={state.projection}
+        translation={translation}
+        jumpTo={jumpTo}
+      />
+      <ReadingLanguage
+        language={language}
+        busy={translationBusy}
+        onSwitch={(target) => {
+          setConfirmRetranslateFull(false);
+          setToolbar(null);
+          translate(translations.select(target));
+        }}
+      />
+      <Button
+        variant="ghost"
+        className="reader-notes"
+        aria-label={`高亮与批注（${annotations.length}）`}
+        aria-haspopup="dialog"
+        onClick={() => setAnnotationPanel(true)}
       >
-        <header className="reader-header">
-          <h1 data-paper-title>
-            {translation?.paperTitle && translation.paperTitle.status !== "gap"
-              ? translation.paperTitle.content
-              : (facts.title ?? "未命名论文")}
-            {translation?.paperTitle?.status === "stale" && (
-              <span className="reader-translation-note stale">已过期</span>
-            )}
-          </h1>
-          {translation?.paperTitle?.status === "stale" && (
-            <p className="reader-stale-source" data-paper-title-source>
-              最新原文：{translation.paperTitle.source}
-            </p>
-          )}
-          {facts.authors.length > 0 && <p className="reader-authors">{facts.authors.join("、")}</p>}
-          {facts.canonicalId && <p className="reader-source muted">arXiv {facts.canonicalId}</p>}
-          <Button className="reader-source-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
-            来源与诊断{diagnosticCount > 0 ? `（${diagnosticCount} 条正文诊断）` : ""}
-          </Button>
-          <Button aria-expanded={annotationPanel} onClick={() => setAnnotationPanel(!annotationPanel)}>
-            高亮与批注（{annotations.length}）
-          </Button>
-          {annotationMessage && <InlineMessage>{annotationMessage}</InlineMessage>}
-          {annotationPanel && (
-            <section aria-label="高亮与批注" className="reader-annotations">
-              {annotations.length === 0 && <p>暂无高亮或批注。</p>}
-              {annotations.map((record) => (
-                <div key={record.id}>
-                  <p>
-                    {record.kind === "note" ? "批注" : "高亮"} ·{" "}
-                    {record.selection.view.kind === "translation" ? "译文" : "原文"}
-                    {record.staleReason ? ` · ${record.staleReason}` : ""}
-                  </p>
-                  <p>{record.comment}</p>
-                  <Button disabled={annotationBusy} onClick={() => draftAnnotation(record.selection, record)}>
-                    编辑批注
-                  </Button>
-                  <Button
-                    disabled={annotationBusy}
-                    onClick={() =>
-                      void mutateAnnotation({ action: "delete", id: record.id, expectedUpdatedAt: record.updatedAt })
-                    }
-                  >
-                    删除此记录
-                  </Button>
-                </div>
-              ))}
-            </section>
-          )}
-          {annotationDraft && (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const record = annotationDraft.record;
-                void mutateAnnotation(
-                  record
-                    ? { action: "edit", id: record.id, expectedUpdatedAt: record.updatedAt, comment: annotationComment }
-                    : {
-                        action: "create",
-                        selection: annotationDraft.selection,
-                        kind: "note",
-                        comment: annotationComment,
-                      },
-                );
-              }}
-            >
-              <label>
-                批注内容
-                <textarea
-                  value={annotationComment}
-                  maxLength={100000}
-                  required
-                  onChange={(event) => setAnnotationComment(event.target.value)}
-                />
-              </label>
-              <Button type="submit" disabled={annotationBusy || !annotationComment.trim()}>
-                保存批注
-              </Button>
-              <Button type="button" onClick={() => setAnnotationDraft(null)}>
-                取消
-              </Button>
-            </form>
-          )}
-          {facts.canonicalId && (
-            <Button className="reader-source-toggle" disabled={updateBusy} onClick={() => void checkSourceUpdate()}>
-              检查来源更新
-            </Button>
-          )}
-          {updateStatus && <InlineMessage className="reader-update-status">{updateStatus}</InlineMessage>}
-          <TranslationControls
-            language={language}
-            busy={translationState.waiting || translationState.running}
-            status={translationState.status}
-            gaps={view?.gaps ?? 0}
-            stale={view?.stale ?? 0}
-            hasProjection={translation !== null}
-            confirmingFullRetranslate={confirmRetranslateFull && translation !== null}
-            onSwitch={(target) => {
-              setConfirmRetranslateFull(false);
-              setToolbar(null);
-              translate(translations.select(target));
+        <MessageSquareText aria-hidden />
+        <span>批注{annotations.length ? ` · ${annotations.length}` : ""}</span>
+      </Button>
+      <DocumentActions onClose={onClose}>
+        <Menu.Item className="choice-row" disabled={!units.length && !drafts.size} onClick={openCorrection}>
+          <PencilLine /> 修正原文
+        </Menu.Item>
+        <Menu.Item className="choice-row" onClick={() => setPanelOpen(true)}>
+          <FileSearch /> 来源与诊断
+        </Menu.Item>
+        <Menu.Item
+          className="choice-row"
+          disabled={!facts.canonicalId || updateBusy}
+          onClick={() => void checkSourceUpdate()}
+        >
+          <RefreshCw /> 检查来源更新
+        </Menu.Item>
+      </DocumentActions>
+    </>
+  );
+
+  const content = correctingUnit ? (
+    <CorrectionPage
+      units={units}
+      root={root}
+      drafts={drafts}
+      tree={state.tree}
+      baseRevision={state.revisionId}
+      unitId={correctingUnit}
+      onPublished={() => setLocalEpoch((value) => value + 1)}
+    />
+  ) : (
+    <>
+      <header className="reader-header">
+        <h1 data-paper-title>
+          {translation?.paperTitle && translation.paperTitle.status !== "gap"
+            ? translation.paperTitle.content
+            : (facts.title ?? "未命名论文")}
+          {translation?.paperTitle?.status === "stale" && <span className="reader-translation-note stale">已过期</span>}
+        </h1>
+        {translation?.paperTitle?.status === "stale" && (
+          <p className="reader-stale-source" data-paper-title-source>
+            最新原文：{translation.paperTitle.source}
+          </p>
+        )}
+        {facts.authors.length > 0 && <p className="reader-authors">{facts.authors.join("、")}</p>}
+        {facts.canonicalId && <p className="reader-source muted">arXiv {facts.canonicalId}</p>}
+        {annotationMessage && !annotationDraft && !annotationPanel && (
+          <InlineMessage>{annotationMessage}</InlineMessage>
+        )}
+        <ReaderAnnotations
+          article={articleRef}
+          records={annotations}
+          revisionId={state.revisionId}
+          language={language}
+          index={translationIndex}
+          open={annotationPanel}
+          busy={annotationBusy}
+          error={annotationDraft ? "" : annotationMessage}
+          onClose={() => setAnnotationPanel(false)}
+          onLocate={jumpTo}
+          onEdit={(record) => draftAnnotation(record.selection, record)}
+          onDelete={(record) =>
+            void mutateAnnotation({ action: "delete", id: record.id, expectedUpdatedAt: record.updatedAt })
+          }
+        />
+        {annotationDraft && (
+          <Dialog
+            open
+            title={annotationDraft.record ? "编辑批注" : "添加批注"}
+            initialFocus={annotationInput}
+            allowDismiss={!annotationBusy}
+            onClose={() => setAnnotationDraft(null)}
+            error={annotationMessage}
+            footer={
+              <>
+                <Button disabled={annotationBusy} onClick={() => setAnnotationDraft(null)}>
+                  取消
+                </Button>
+                <Button variant="primary" type="submit" disabled={annotationBusy || !annotationComment.trim()}>
+                  保存批注
+                </Button>
+              </>
+            }
+            onSubmit={(event) => {
+              event.preventDefault();
+              const record = annotationDraft.record;
+              void mutateAnnotation(
+                record
+                  ? { action: "edit", id: record.id, expectedUpdatedAt: record.updatedAt, comment: annotationComment }
+                  : {
+                      action: "create",
+                      selection: annotationDraft.selection,
+                      kind: "note",
+                      comment: annotationComment,
+                    },
+              );
             }}
-            onAction={(action) => translate(translations.maintain(action))}
-            onRetranslateFull={() => setConfirmRetranslateFull(true)}
-            onConfirmFullRetranslate={() => {
-              setConfirmRetranslateFull(false);
-              translate(translations.maintain({ kind: "full" }));
-            }}
-            onCancelFullRetranslate={() => setConfirmRetranslateFull(false)}
-            onStop={() => {
-              setConfirmRetranslateFull(false);
-              translate(translations.stop());
-            }}
-          />
-        </header>
-        {panelOpen && (
+          >
+            <blockquote className="reader-annotation-quote">{selectionExcerpt(annotationDraft.selection)}</blockquote>
+            <label className="ui-field">
+              批注内容
+              <textarea
+                className="ui-input"
+                ref={annotationInput}
+                rows={5}
+                disabled={annotationBusy}
+                value={annotationComment}
+                maxLength={100000}
+                required
+                onChange={(event) => setAnnotationComment(event.target.value)}
+              />
+            </label>
+          </Dialog>
+        )}
+      </header>
+      <TranslationControls
+        language={language}
+        busy={translationBusy}
+        gaps={view?.gaps ?? 0}
+        stale={view?.stale ?? 0}
+        hasProjection={translation !== null}
+        confirmingFullRetranslate={confirmRetranslateFull && translation !== null}
+        onAction={(action) => translate(translations.maintain(action))}
+        onRetranslateFull={() => setConfirmRetranslateFull(true)}
+        onConfirmFullRetranslate={() => {
+          setConfirmRetranslateFull(false);
+          translate(translations.maintain({ kind: "full" }));
+        }}
+        onCancelFullRetranslate={() => setConfirmRetranslateFull(false)}
+      />
+      {panelOpen && (
+        <Dialog open title="来源与诊断" className="reader-source-dialog" onClose={() => setPanelOpen(false)}>
           <SourcePanel
             facts={sourcePanelFacts(state.snapshot, state.context.revision)}
             snapshotWarnings={state.snapshotWarnings}
@@ -1329,95 +1364,113 @@ export function FullReader({
               }
             }
             verificationError={verificationError}
-            onLocate={(blockId) => jumpTo(`[data-block-id="${blockId}"]`)}
-          />
-        )}
-        {candidate && (
-          <ConflictHost
-            root={root}
-            candidate={candidate}
-            currentTree={state.tree}
-            onCandidateChange={setCandidate}
-            onClose={() => setCandidate(null)}
-            onPublished={() => {
-              setCandidate(null);
-              setLocalEpoch((value) => value + 1);
+            onLocate={(blockId) => {
+              setPanelOpen(false);
+              requestAnimationFrame(() => jumpTo(`[data-block-id="${blockId}"]`));
             }}
           />
-        )}
-        {Array.from(drafts.targets()).map(
-          (id) =>
-            !state.tree.units[id] &&
-            id !== correctingUnit && (
-              <Button key={id} onClick={() => drafts.select(id)}>
-                找回已删除单元的草稿 {id.slice(0, 8)}
+        </Dialog>
+      )}
+      {candidate && (
+        <ConflictHost
+          root={root}
+          candidate={candidate}
+          currentTree={state.tree}
+          onCandidateChange={setCandidate}
+          onClose={() => setCandidate(null)}
+          onPublished={() => {
+            setCandidate(null);
+            setLocalEpoch((value) => value + 1);
+          }}
+        />
+      )}
+      {notice && (
+        <InlineMessage variant="warning" className="reader-position-notice">
+          <p>{notice.text}</p>
+          {notice.excerpt && <blockquote className="reader-position-excerpt">{notice.excerpt}</blockquote>}
+          <Button onClick={() => setNotice(null)}>知道了</Button>
+        </InlineMessage>
+      )}
+      <ResultIssues issues={results.issues} error={results.error} />
+      <ReaderBlocks
+        results={results.groups}
+        onLocate={locateResult}
+        onOpenResult={onOpenResult}
+        state={state}
+        view={view}
+        onNavigate={navigateUnit}
+        onRetranslate={language ? retranslateUnit : undefined}
+      />
+      <footer className="reader-feedback">
+        {updateStatus && <InlineMessage className="reader-update-status">{updateStatus}</InlineMessage>}
+        {language && (translationState.status || translationBusy) && (
+          <InlineMessage className="reader-translation-status">
+            {translationState.status}
+            {translationBusy && (
+              <Button
+                className="reader-translation-stop"
+                onClick={() => {
+                  setConfirmRetranslateFull(false);
+                  translate(translations.stop());
+                }}
+              >
+                停止翻译
               </Button>
-            ),
-        )}
-        {correctingUnit && (
-          <CorrectionHost
-            key={`${state.revisionId}:${correctingUnit}`}
-            root={root}
-            drafts={drafts}
-            tree={state.tree}
-            baseRevision={state.revisionId}
-            unitId={correctingUnit}
-            onPublished={() => {
-              setLocalEpoch((value) => value + 1);
-            }}
-          />
-        )}
-        {notice && (
-          <InlineMessage variant="warning" className="reader-position-notice">
-            <p>{notice.text}</p>
-            {notice.excerpt && <blockquote className="reader-position-excerpt">{notice.excerpt}</blockquote>}
-            <Button onClick={() => setNotice(null)}>知道了</Button>
+            )}
           </InlineMessage>
         )}
-        <ReaderBlocks
-          state={state}
-          view={view}
-          drafts={drafts}
-          onNavigate={navigateUnit}
-          onRetranslate={language ? retranslateUnit : undefined}
-        />
-        {toolbar && (
-          <div
-            className="reader-selection-toolbar"
-            role="toolbar"
-            aria-label="选区操作"
-            style={{ left: toolbar.x, top: toolbar.y }}
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            {toolbar.degraded && (
-              <span className="reader-selection-degraded" role="note">
-                含不可精确映射内容
-              </span>
-            )}
-            <Button onClick={() => ask("解释")}>解释</Button>
-            <Button onClick={() => ask("提问")}>提问</Button>
-            {toolbar.selection && (
-              <>
-                <Button
-                  disabled={annotationBusy}
-                  onClick={() =>
-                    void mutateAnnotation({
-                      action: "create",
-                      selection: toolbar.selection!,
-                      kind: "highlight",
-                      comment: "",
-                    })
-                  }
-                >
-                  高亮
-                </Button>
-                <Button disabled={annotationBusy} onClick={() => draftAnnotation(toolbar.selection!)}>
-                  批注
-                </Button>
-              </>
-            )}
-          </div>
-        )}
+      </footer>
+      {toolbar && (
+        <SelectionToolbar range={toolbar.range} onDismiss={dismissSelection}>
+          {toolbar.degraded && (
+            <span className="reader-selection-degraded" role="note">
+              含不可精确映射内容
+            </span>
+          )}
+          <Button onClick={() => ask("解释")}>解释</Button>
+          <Button onClick={() => ask("提问")}>提问</Button>
+          {toolbar.selection && (
+            <>
+              <Button
+                disabled={annotationBusy}
+                onClick={() =>
+                  void mutateAnnotation({
+                    action: "create",
+                    selection: toolbar.selection!,
+                    kind: "highlight",
+                    comment: "",
+                  })
+                }
+              >
+                高亮
+              </Button>
+              <Button disabled={annotationBusy} onClick={() => draftAnnotation(toolbar.selection!)}>
+                批注
+              </Button>
+              <Button onClick={() => void copyLink(toolbar.selection!)}>复制链接</Button>
+              {copyError && (
+                <InlineMessage variant="error" role="alert">
+                  {copyError}
+                </InlineMessage>
+              )}
+            </>
+          )}
+        </SelectionToolbar>
+      )}
+    </>
+  );
+  return (
+    <StaleExpansionProvider value={staleExpansion}>
+      {toolbarHost && createPortal(controls, toolbarHost)}
+      <article
+        className={correctingUnit ? "full-reader reader-editing" : "full-reader"}
+        data-revision-id={state.revisionId}
+        data-language-view={language ?? "source"}
+        ref={articleRef}
+        onMouseUp={correctingUnit ? undefined : refreshSelection}
+        onKeyUp={correctingUnit ? undefined : refreshSelection}
+      >
+        {content}
       </article>
     </StaleExpansionProvider>
   );

@@ -14,8 +14,13 @@ import {
   readRevisionDocument,
   readRevisionTombstones,
 } from "../src/main/project-core";
+import { mutateAnnotation } from "../src/main/annotations/commands";
+import { commitTranslationUnit, translationSentenceDigests } from "../src/main/translation/store";
+import { buildReaderProjection } from "../src/shared/reader/projection";
+import { readerProjectionUnits } from "../src/shared/reader/translation-view";
 import { applyDocumentCorrections } from "../src/main/document/correction-engine";
-import { previewDocumentCorrections, publishDocumentCorrections } from "../src/main/document/correction";
+import { previewDocumentCorrections } from "../src/main/correction-preview";
+import { publishDocumentCorrections } from "../src/main/document/correction";
 import { unitEditText, unitLogicalText } from "../src/shared/document/correction";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { selectionIds, testSelectionTree } from "./fixtures/document-selection";
@@ -351,6 +356,69 @@ test("document-core 修正预览不推进 current；发布重放同一命令并�
   const sourceBase = await readRevisionDocument(created.root, published.revisionId, "source-base");
   expect(unitLogicalText(sourceBase, selectionIds.unit)).not.toContain("is corrected.");
   expect((await openProject(created.root)).manifest.paper.currentRevision).toBe(published.revisionId);
+});
+
+test("document-core 预览行内公式修正只统计受影响的原句、批注和已存译文，关联读取失败不报零", async () => {
+  const {
+    created: { root },
+    tree,
+    revision: { revisionId: baseRevision },
+  } = await initialProject("关联预览");
+  const { unit: unitId, sentence, secondSentence, atom: atomId } = selectionIds;
+  const unit = readerProjectionUnits(buildReaderProjection(tree)).find((item) => item.unitId === unitId)!;
+  const sentences = [
+    {
+      sentenceId: sentence,
+      content: [
+        { kind: "text" as const, text: "数值为" },
+        { kind: "atom" as const, atomId },
+      ],
+    },
+    { sentenceId: secondSentence, content: [{ kind: "text" as const, text: "第二句。" }] },
+  ];
+  await commitTranslationUnit({
+    root,
+    baseRevision,
+    language: "zh",
+    generator: { provider: "controlled", model: "controlled-translate", promptVersion: 1, schemaVersion: 1 },
+    unit: { unitId, sentences },
+    digests: translationSentenceDigests(tree, unit, sentences),
+  });
+  for (const sentenceId of [sentence, secondSentence]) {
+    await mutateAnnotation(root, baseRevision, {
+      action: "create",
+      kind: "highlight",
+      comment: "",
+      selection: {
+        baseRevision,
+        originalAnchors: [{ kind: "sentence", unitId, sentenceId }],
+        view: { kind: "source" },
+      },
+    });
+  }
+  const corrections = [
+    {
+      type: "atom",
+      atomId,
+      expected: tree.atoms[atomId],
+      kind: "math",
+      text: "3.14",
+      source: { format: "latex", value: "3.1415" },
+    },
+  ];
+  const preview = () => previewDocumentCorrections({ root, baseRevision, corrections });
+  const { impact } = await preview();
+  expect(impact).toEqual({ anchors: 1, annotations: 1, translatedSentences: 1, verifications: 0 });
+  const baseDir = path.join(root, ".paper30min", "revisions", baseRevision);
+  await fs.writeFile(path.join(baseDir, "translations", "zh", "index.json"), "{");
+  await fs.writeFile(path.join(baseDir, "annotations.json"), "{");
+  expect((await preview()).impact).toEqual({
+    anchors: 1,
+    annotations: null,
+    translatedSentences: null,
+    verifications: 0,
+  });
+  expect((await openProject(root)).currentRevision?.revisionId).toBe(baseRevision);
 });
 
 test("document-core 发布前 current 被推进时拒绝修正发布，旧 current 与预览保持", async () => {

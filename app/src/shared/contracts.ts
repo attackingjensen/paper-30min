@@ -11,6 +11,7 @@ import type { DocumentTree } from "./document/tree.js";
 import type { DocumentMergeResult } from "./document/merge.js";
 import type { VerificationActorInput } from "./verification.js";
 import type { DocumentChangeset, Tombstone } from "./document/changeset.js";
+import type { ResultCard, ResultLocation, ResultScan } from "./results.js";
 import type { ReadingPosition } from "./reader/position.js";
 import type { TranslationProjection } from "./translation/contracts.js";
 
@@ -156,6 +157,14 @@ export type CoreCommand =
   | { type: "coreTasks"; root: string }
   | { type: "coreTaskStatus"; operationId: string }
   | { type: "coreTaskCancel"; operationId: string }
+  | { type: "coreCreateAnchorLink"; root: string; selection: import("./reader/reader-selection.js").ReaderSelection }
+  | { type: "coreResultCards"; root: string; revisionId: string; drafts: { path: string; text: string }[] }
+  | {
+      type: "coreResolveAnchorLink";
+      root: string;
+      url: string;
+      occurrence?: Pick<ResultLocation, "offset"> & { text: string };
+    }
   | { type: "coreAnnotationRead"; root: string; revisionId: string }
   | {
       type: "coreAnnotationMutate";
@@ -643,6 +652,9 @@ const coreOperations = {
   coreTasks: "query",
   coreTaskStatus: "query",
   coreTaskCancel: "command",
+  coreCreateAnchorLink: "query",
+  coreResultCards: "query",
+  coreResolveAnchorLink: "query",
   coreAnnotationRead: "query",
   coreAnnotationMutate: "command",
   coreCreate: "command",
@@ -727,6 +739,12 @@ interface QueryResults {
   resolveFile: string;
   coreTasks: TaskStatus[];
   coreTaskStatus: TaskStatus | null;
+  coreCreateAnchorLink: string;
+  coreResultCards: ResultScan;
+  coreResolveAnchorLink: Pick<ResultCard, "anchor" | "view"> & {
+    revisionId: string;
+    occurrence?: { index: number; count: number };
+  };
   coreAnnotationRead: { sidecar: import("./annotations/records.js").AnnotationSidecar; hash: string | null };
   coreOpen: ProjectCoreSnapshot;
   coreReadSource: SourceSnapshotRecord;

@@ -75,5 +75,5 @@ export function parseResultMarkdown(relativePath: string, source: string) {
         : folder === "memories"
           ? "memory"
           : "markdown";
-  return { title: title || path.posix.basename(relativePath), kind, links };
+  return { title: title || path.posix.basename(relativePath), kind, links } as const;
 }

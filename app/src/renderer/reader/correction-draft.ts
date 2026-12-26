@@ -12,7 +12,7 @@ export interface CorrectionDraft {
   text: string;
   operations: DocumentCorrection[];
   atomEditor: CorrectionAtomEditorDraft | null;
-  preview: (Omit<CorrectionPreview, "document"> & { edits: DocumentCorrection[] }) | null;
+  preview: (Omit<CorrectionPreview, "document"> & { edits: DocumentCorrection[]; revisedText: string | null }) | null;
 }
 
 export class CorrectionDrafts {
@@ -24,7 +24,7 @@ export class CorrectionDrafts {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
-  current = () => this.active;
+  selectedUnit = () => this.active;
   get(unit: string) {
     return this.drafts.get(unit);
   }

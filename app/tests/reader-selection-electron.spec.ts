@@ -234,6 +234,7 @@ test("reader 从选区创建高亮与批注并管理原生记录", async () => {
   await page.getByRole("button", { name: /高亮与批注（1）/ }).click();
   const panel = page.getByRole("region", { name: "高亮与批注" });
   await expect(panel).toContainText("高亮");
+  await expect(panel.getByRole("blockquote")).toHaveText("Café");
   await panel.getByRole("button", { name: "编辑批注" }).click();
   await page.getByLabel("批注内容").fill("阅读时的记录");
   await page.getByRole("button", { name: "保存批注" }).click();
@@ -279,6 +280,11 @@ test("reader 跨句跨单元选区完整展开中间句子；解释进入右侧�
   expect(value).toContain("ays.");
   expect(value).toContain("See 主页 now.");
   expect(value).toContain("Café");
+  expect(value.match(/^> See 主页 now\.$/gm)).toHaveLength(1);
+  await expect(toolbar).toHaveCount(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("selectionchange")));
+  await expect(toolbar).toHaveCount(0);
+  await expect(composer).toHaveValue(value);
   // 不自动发送：没有用户消息气泡，没有模型请求。
   expect(await page.locator(".chat-message.user").count()).toBe(0);
   expect(remoteRequests).toEqual([]);
@@ -312,6 +318,7 @@ test("reader 表格单元选区映射到 cell unit；折叠选区关闭工具条
 });
 
 test("reader 选区工具条保持在可视区域内；revision 刷新后不残留旧选区工具条", async () => {
+  await page.setViewportSize({ width: 330, height: 400 });
   const { created, revision, tree, ids } = await publishTree("工具条工程", selectionTree);
   await selectRange(
     { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
@@ -325,6 +332,13 @@ test("reader 选区工具条保持在可视区域内；revision 刷新后不残�
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  await page.keyboard.press("Escape");
+  await expect(toolbar).toHaveCount(0);
+  await selectRange(
+    { sentenceId: ids.sentenceB1, start: 0, offset: 0 },
+    { sentenceId: ids.sentenceB1, start: 0, offset: 4 },
+  );
+  await expect(toolbar).toBeVisible();
   const next = await invoke<ProjectRevisionRecord>({
     type: "coreCommit",
     root: created.root,
