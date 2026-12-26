@@ -14,7 +14,7 @@
 
 ## 共享 Backlog
 
-所有工作树均在主工作树根目录（`git worktree list --porcelain` 首行的路径）执行 `backlog` 命令，共用其 `backlog/` 下的资料。业务代码在当前工作树调查、修改和验证。临时工作树不要重新初始化。
+所有工作树均在主工作树根目录（`git worktree list --porcelain` 首行的路径）执行 `backlog` 命令，共用其 `backlog/` 下的资料。该目录检出独立分支 `backlog`，缺失时按[贡献指南](CONTRIBUTING.md#共享项目资料)恢复，不要重新初始化。业务代码在当前工作树调查、修改和验证。
 
 - 接手任务用 `backlog task <ID> --plain`，读取关联 Spec 与适用的有效 Decision，沿替代关系查到现行版本。记录通过 CLI 更新。
 - 创建或拆分任务时读 `backlog agent-instructions task-creation`。多阶段项目用 Milestone，只细拆当前阶段。按可独立验证的完整交付目标纵向拆分，不限定 PR 数量。只剩工程步骤就停止拆分。仅真实阻塞设依赖。

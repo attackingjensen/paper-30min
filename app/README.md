@@ -10,7 +10,7 @@ npm ci
 npm run dev
 ```
 
-修改主进程或共享契约后重启开发窗口。使用 `npm run build` 和 `npm start` 验证生产运行目录，安装包另按[发布流程](https://github.com/attackingjensen/paper-30min/blob/nexus/backlog/docs/guides/版本发布流程.md)验收。
+修改主进程或共享契约后重启开发窗口。使用 `npm run build` 和 `npm start` 验证生产运行目录，安装包另按[发布流程](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/guides/版本发布流程.md)验收。
 
 以下命令在 `app/` 中运行。完整定义见 [package.json](package.json)，标准见[质量约束](../CONSTRAINTS.md)。
 
@@ -24,7 +24,7 @@ npm run dev
 | 完整质量检查及回归   | `npm run check:full`                          |
 | 只查格式             | `npm run format:check`                        |
 
-按[模块规格](https://github.com/attackingjensen/paper-30min/blob/nexus/backlog/docs/spec/能力地图.md)补跑相关专项。构建后可用 `npm run test:electron` 复跑桌面用例。默认使用临时配置和受控服务。失败追踪、截图和分层耗时报告见 `test-results/`。[CI](../.github/workflows/ci.yml) 的 Linux 检查不能代替 Windows 桌面验收。
+按[模块规格](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/spec/能力地图.md)补跑相关专项。构建后可用 `npm run test:electron` 复跑桌面用例。默认使用临时配置和受控服务。失败追踪、截图和分层耗时报告见 `test-results/`。[CI](../.github/workflows/ci.yml) 的 Linux 检查不能代替 Windows 桌面验收。
 
 ## 验证产物
 
@@ -57,6 +57,6 @@ try {
 
 ## 专项验证
 
-性能对照和故障复现见[运行时验证指南](https://github.com/attackingjensen/paper-30min/blob/nexus/backlog/docs/guides/运行时复现与性能测量.md)。真实模型或云端解析须先取得用户对供应商、凭据、上传范围和费用的明确授权，再按[真实服务验证](https://github.com/attackingjensen/paper-30min/blob/nexus/backlog/docs/guides/真实服务验证.md)操作。关闭追踪，不在产物中写凭据。
+性能对照和故障复现见[运行时验证指南](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/guides/运行时复现与性能测量.md)。真实模型或云端解析须先取得用户对供应商、凭据、上传范围和费用的明确授权，再按[真实服务验证](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/guides/真实服务验证.md)操作。关闭追踪，不在产物中写凭据。
 
 Windows 上的 Agent Shell 以当前用户权限运行 PowerShell，没有文件权限沙箱。验证脚本使用隔离工程，工程外访问、系统修改、上传与发布须有明确授权。

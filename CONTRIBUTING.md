@@ -22,18 +22,20 @@ git switch -c feat/my-change origin/main
 
 推送短分支后向上游 `main` 提 PR。先写目标，再列影响、实际验证结果和已知限制。新增依赖说明用途和替代方案。逐条核实评审意见，解决阻断项后复验。人工评审按需发起。合并前确认最新提交通过 [Electron CI](.github/workflows/ci.yml)。
 
-进度、验收证据和限制写回对应任务。签名、安装与升级按[发布流程](https://github.com/attackingjensen/paper-30min/blob/nexus/backlog/docs/guides/版本发布流程.md)另行验收。
+进度、验收证据和限制写回对应任务。签名、安装与升级按[发布流程](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/guides/版本发布流程.md)另行验收。
 
 ## 共享项目资料
 
-[规格、决策和历史资料](https://github.com/attackingjensen/paper-30min/tree/nexus/backlog)位于独立分支 `nexus/backlog`，不合入 `main`。首次克隆后，若主工作树尚无 `backlog/`，在主工作树根目录挂载已有远端分支。
+[规格、决策和历史资料](https://github.com/attackingjensen/paper-30min/tree/backlog)位于独立分支 `backlog`，不合入 `main`。首次克隆后，若主工作树尚无 `backlog/`，在主工作树根目录挂载已有远端分支。
 
 ```bash
 git fetch origin
-git worktree add --track -b nexus/backlog backlog origin/nexus/backlog
+git worktree add --track -b backlog ./backlog origin/backlog
 backlog doc view doc-15 --plain
 ```
 
-若已有本地分支且尚未挂载，改用 `git worktree add backlog nexus/backlog`。从主工作树根目录运行 Backlog CLI。编辑前用 `git -C backlog pull --ff-only` 同步，交付前核对 `git -C backlog status -sb` 和提交，再用 `git -C backlog push` 单独推送。资料公开，不提交个人路径、凭据或原始运行产物。
+若已有本地分支且尚未挂载，改用 `git worktree add ./backlog backlog`。本项目的分支名与 `setup-backlog` 脚本的默认值不同，请勿重新初始化。
+
+从主工作树根目录运行 Backlog CLI。编辑前用 `git -C backlog pull --ff-only` 同步，交付前核对 `git -C backlog status -sb` 和提交，再用 `git -C backlog push` 单独推送。资料公开，不提交个人路径、凭据或原始运行产物。
 
 确认产品行为变化时更新原规格。能力边界、依赖或引用变化时再改能力地图。已按规格完成的功能只需在任务里记录结果。
