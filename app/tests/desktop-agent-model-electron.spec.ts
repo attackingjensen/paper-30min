@@ -176,6 +176,12 @@ test.describe("多服务模型", () => {
     await page.setViewportSize({ width: 560, height: 780 });
     await page.getByRole("button", { name: "展开 Agent", exact: true }).click();
     const input = page.getByLabel("Agent 消息");
+    const composer = page.locator(".composer");
+    await input.click();
+    await expect(input).toHaveCSS("outline-style", "none");
+    await expect(composer).toHaveCSS("outline-style", "solid");
+    await expect(composer).toHaveCSS("outline-width", "2px");
+    await expect(composer).toHaveCSS("border-radius", "10px");
     await input.fill("这条消息还没写完");
     const model = page.getByRole("button", { name: "选择模型", exact: true });
     const attachments = page.getByRole("button", { name: "附件", exact: true });
@@ -196,6 +202,8 @@ test.describe("多服务模型", () => {
     await expect(menu.getByRole("button", { name: "关闭选择模型" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(model).toBeFocused();
+    await expect(model).toHaveCSS("outline-width", "2px");
+    await expect(composer).toHaveCSS("outline-style", "none");
     await expect(model).toHaveText("模型 A");
     await model.click();
     await expect(search).toBeFocused();
