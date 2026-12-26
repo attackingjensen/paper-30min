@@ -1,5 +1,80 @@
 {
-  "scanners": [],
+  "scanners": [
+    {
+      "id": "javascript",
+      "source": "@groma/scanner-javascript@0.2.6",
+      "include": [
+        "app/**/*.js",
+        "app/**/*.mjs",
+        "app/**/*.cjs",
+        "app/**/*.jsx",
+        "app/**/package.json",
+        "app/**/*.html",
+        "app/**/project.json",
+        "app/**/nx.json"
+      ],
+      "exclude": [
+        "*.min.js",
+        "*.min.mjs",
+        "*.min.cjs",
+        "*.min.jsx",
+        "node_modules/",
+        "dist/",
+        "build/",
+        "coverage/"
+      ]
+    },
+    {
+      "id": "react",
+      "source": "@groma/scanner-react@0.2.7",
+      "include": [
+        "app/**/*.ts",
+        "app/**/*.tsx",
+        "app/**/tsconfig*.json",
+        "app/**/package.json",
+        "app/**/*.html",
+        "app/**/project.json",
+        "app/**/nx.json"
+      ],
+      "exclude": [
+        "*.test.ts",
+        "*.test.tsx",
+        "*.spec.ts",
+        "*.spec.tsx",
+        "/test/",
+        "node_modules/",
+        "dist/",
+        "build/",
+        "coverage/"
+      ]
+    },
+    {
+      "id": "typescript",
+      "source": "@groma/scanner-typescript@0.2.8",
+      "include": [
+        "app/**/*.ts",
+        "app/**/*.tsx",
+        "app/**/tsconfig*.json",
+        "app/**/package.json",
+        "app/**/*.html",
+        "app/**/angular.json",
+        "app/**/project.json",
+        "app/**/nx.json",
+        "app/**/*.cts"
+      ],
+      "exclude": [
+        "*.test.ts",
+        "*.test.tsx",
+        "*.spec.ts",
+        "*.spec.tsx",
+        "/test/",
+        "node_modules/",
+        "dist/",
+        "build/",
+        "coverage/"
+      ]
+    }
+  ],
   "workSources": [
     {
       "id": "backlog",
