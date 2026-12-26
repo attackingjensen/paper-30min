@@ -250,11 +250,11 @@ test("floor-guard 非 Floor 章节的文档 bullet 改写不报 rule-removed", a
   const file = path.join(sandbox, "CONSTRAINTS.md");
   await fs.writeFile(
     file,
-    BASE_CONSTRAINTS + "\n## 工具分工\n\n- 格式化排除: ignorePatterns 排除 `.beads/`、`.codegraph/`。\n",
+    BASE_CONSTRAINTS + "\n## 工具分工\n\n- 格式化排除: ignorePatterns 排除 `fixtures/`、`generated/`。\n",
   );
   git(sandbox, "add", "-A");
   git(sandbox, "commit", "-qm", "docs-section");
-  await fs.writeFile(file, BASE_CONSTRAINTS + "\n## 工具分工\n\n- 格式化排除: ignorePatterns 排除 `.beads/`。\n");
+  await fs.writeFile(file, BASE_CONSTRAINTS + "\n## 工具分工\n\n- 格式化排除: ignorePatterns 排除 `fixtures/`。\n");
   const result = runGuard();
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("clean");

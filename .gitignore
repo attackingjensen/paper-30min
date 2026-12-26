@@ -8,6 +8,7 @@ venv/
 tmp/
 paper-list/
 *.log
+*.db
 .env
 .env.*
 
@@ -24,15 +25,6 @@ Thumbs.db
 # 上游只读源码副本（研读用，不作为依赖或子模块）
 /.upstream/
 
-# CodeGraph 本地索引（工具保留，数据与挂载不入库）
-/.codegraph/
-
-# Beads / Dolt files (added by bd init)
-.dolt/
-*.db
-.beads-credential-key
-.beads/proxieddb/
-*.gate.lock*
-# bv（beads TUI）本地产物：UI 展开状态与只读导出，不入库
-.beads/tree-state.json
-.beads/issues.jsonl
+# 独立资料工作树
+/backlog/
+/groma/
