@@ -1,14 +1,15 @@
 ---
 id: doc-25
-title: >-
-  Windows 正式版。主程序从 Beta.2 升为 `1.2.0`；解析组件继续使用 [Beta.1
-  组件](https://github.com/attackingjensen/paper-30min/releases/tag/v1.2.0-beta.1)。
+title: Paper30Min v1.2.0
 created_date: '2026-12-26T04:38:35Z'
+updated_date: '2026-12-26T04:40:08Z'
 labels:
   - history
   - releases
 ---
 > 历史资料，仅适用于当时的版本和样本。[原文](https://github.com/attackingjensen/paper-30min/blob/527dc6b723078fb7dd02ffa836ff18767a48a972/docs/releases/v1.2.0.md)
+
+这是 Windows 正式版。主程序从 Beta.2 升为 `1.2.0`；解析组件继续使用 [Beta.1 组件](https://github.com/attackingjensen/paper-30min/releases/tag/v1.2.0-beta.1)。
 
 ## 从 v1.1.0 升级
 
