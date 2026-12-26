@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:10Z'
-updated_date: '2026-12-26T09:32:20Z'
+updated_date: '2026-12-26T15:33:19Z'
 field_updated_at:
   status: '2026-12-26T09:32:20.940Z'
   assignee: '2026-12-26T09:16:34.156Z'
-  content: '2026-12-26T09:32:20.941Z'
+  content: '2026-12-26T15:33:19.282Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -74,5 +74,5 @@ workflow_history:
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-首页和最近工程使用统一控件。PDF 与 arXiv 共用位置、默认目录与路径预览。重名时保留输入，能修改位置重试。已整合验证，PR 待审。
+首页和最近工程使用统一控件。PDF 与 arXiv 共用位置、默认目录与路径预览。重名时保留输入，能修改位置重试。整合验证通过，PR #212 已合入 main（0aab557）。
 <!-- SECTION:FINAL_SUMMARY:END -->
