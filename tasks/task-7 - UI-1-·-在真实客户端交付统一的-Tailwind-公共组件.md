@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:36:04Z'
+updated_date: '2026-12-26T07:38:48Z'
 field_updated_at:
   status: '2026-12-26T07:31:11.096Z'
   assignee: '2026-12-26T07:31:11.096Z'
-  content: '2026-12-26T07:36:04.387Z'
+  content: '2026-12-26T07:38:48.613Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -70,4 +70,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 来自 D2 组件一致性复查，实施前的静态核查，未验证 Electron。对照 renderer/ui/primitives.css 的 .button 11px、select.css 的 option 12px/32px/5px、agent.css 的 .model-picker-trigger 11px 和 doc-14。AgentPanel.tsx 的会话与思考等级用 select，模型用自定义搜索菜单。连同 AgentSettingsForm、ParsingSettingsForm、ProductSkillsForm 的选择器一起核对。按组件跨页面比对默认、悬停、当前、键盘焦点、禁用、长文本、窄窗与减少动效。选择项左图标右对勾，操作项无需对勾，搜索和多选保留各自功能。验证方向键不选到关闭按钮，Esc 还焦，Tab 可达关闭按钮。保留原生键盘能力和高影响操作确认。
+
+2e94c95 原版 npm run build、npm run calibrate:runtime 已通过，普通和长文各 10 轮，汇总与样本存 frontend-upgrade/evidence/before。保留原生 select 与 dialog。模型和附件用浏览器 popover，附件与 @ 共用工程材料。
 <!-- SECTION:NOTES:END -->
