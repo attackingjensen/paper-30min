@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import type { AgentSettings, ChatSession } from "../src/shared/contracts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -93,33 +93,7 @@ test("窗口关闭保护保留草稿，测试清理自动放弃临时编辑", as
   expect(await fs.readFile(note, "utf8")).toBe(original);
 });
 
-test("百炼思考配置保持 system 角色，关闭档显式关闭且始终显示", async () => {
-  const requests: any[] = [];
-  const server = createServer(async (request, response) => {
-    let raw = "";
-    for await (const part of request) raw += part;
-    const body = JSON.parse(raw);
-    requests.push(body);
-    if (body.messages.some((message: any) => message.role === "developer")) {
-      response.writeHead(400, { "Content-Type": "application/json" });
-      response.end(
-        JSON.stringify({
-          error: {
-            message: "developer is not one of ['system', 'assistant', 'user', 'tool', 'function']",
-          },
-        }),
-      );
-      return;
-    }
-    response.writeHead(200, { "Content-Type": "text/event-stream" });
-    const delta = {
-      content: `完成 ${requests.length}`,
-      ...(body.enable_thinking ? { reasoning_content: "已核对。" } : {}),
-    };
-    response.end(
-      `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
-    );
-  });
+async function withDashScope(server: Server, run: () => Promise<void>) {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const proxy = createServer();
   const sockets = new Set<import("node:stream").Duplex>();
@@ -154,6 +128,7 @@ test("百炼思考配置保持 system 角色，关闭档显式关闭且始终显
           availableThinking: ["off", "low", "medium", "high", "xhigh"],
           thinking: "high",
         };
+        settings.models.push({ ...settings.models[0], id: "qwen4", model: "qwen4-max", thinking: "off" });
         settings.proxy = "custom";
         settings.proxyUrl = `http://127.0.0.1:${port}`;
         await window.desktop.agent({
@@ -165,6 +140,45 @@ test("百炼思考配置保持 system 角色，关闭档显式关闭且始终显
       (proxy.address() as { port: number }).port,
     );
     await create(fixture, path.join(sandbox, "projects"), "思考协议工程");
+    await run();
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    server.closeAllConnections();
+    await Promise.all([
+      new Promise<void>((resolve) => server.close(() => resolve())),
+      new Promise<void>((resolve) => proxy.close(() => resolve())),
+    ]);
+  }
+}
+
+test("百炼思考配置保持 system 角色，关闭档显式关闭且始终显示", async () => {
+  const requests: any[] = [];
+  const server = createServer(async (request, response) => {
+    let raw = "";
+    for await (const part of request) raw += part;
+    const body = JSON.parse(raw);
+    requests.push(body);
+    if (body.messages.some((message: any) => message.role === "developer")) {
+      response.writeHead(400, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify({
+          error: {
+            message: "developer is not one of ['system', 'assistant', 'user', 'tool', 'function']",
+          },
+        }),
+      );
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    const delta = {
+      content: `完成 ${requests.length}`,
+      ...(body.enable_thinking ? { reasoning_content: "已核对。" } : {}),
+    };
+    response.end(
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+    );
+  });
+  await withDashScope(server, async () => {
     await page.getByLabel("Agent 消息").fill("你好");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.locator(".message-text").last()).toHaveText("完成 1");
@@ -196,14 +210,86 @@ test("百炼思考配置保持 system 角色，关闭档显式关闭且始终显
     await expect(page.locator(".message-text").last()).toHaveText("完成 3");
     expect(requests[2].enable_thinking).toBe(false);
     await page.screenshot({ path: "test-results/thinking-off-control.png" });
-  } finally {
-    for (const socket of sockets) socket.destroy();
-    server.closeAllConnections();
-    await Promise.all([
-      new Promise<void>((resolve) => server.close(() => resolve())),
-      new Promise<void>((resolve) => proxy.close(() => resolve())),
-    ]);
+  });
+});
+
+test("百炼 Qwen4 Max 跨模型续聊、流式显示和重开时按字段区分思考与正文", async () => {
+  const turns = [
+    { model: "qwen3.8-max", level: "high", thinking: "旧模型思考。", start: "旧模型", end: "正文。" },
+    { model: "qwen4-max", level: "off", start: "仅有", end: "正文。" },
+    { model: "qwen4-max", level: "medium", thinking: "独立思考。", start: "独立", end: "正文。" },
+    { model: "qwen4-max", level: "off", start: "I need to verify.", end: "结果正确。" },
+    { model: "qwen4-max", level: "off", start: "Thinking aloud", end: " 是一种研究方法。" },
+  ];
+  const gates = turns.map(() => Promise.withResolvers<void>());
+  const requests: { path?: string; body: { messages: { role: string }[]; reasoning_effort?: string } }[] = [];
+  const server = createServer(async (request, response) => {
+    let raw = "";
+    for await (const part of request) raw += part;
+    const index = requests.length;
+    requests.push({ path: request.url, body: JSON.parse(raw) });
+    const turn = turns[index];
+    if (!turn) return response.writeHead(400).end();
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    const emit = (delta: object, finish_reason: string | null = null) =>
+      response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+    if (turn.thinking) emit({ reasoning_content: turn.thinking });
+    emit({ content: turn.start });
+    await gates[index].promise;
+    emit({ content: turn.end });
+    emit({}, "stop");
+    response.end("data: [DONE]\n\n");
+  });
+  async function expectReply(index: number, text: string) {
+    const reply = page.locator(".chat-message.assistant").nth(index);
+    await expect(reply.locator(".message-text")).toHaveText(text);
+    const thinking = turns[index].thinking;
+    const card = reply.locator(".thinking-card");
+    await expect(card).toHaveCount(thinking ? 1 : 0);
+    if (thinking) {
+      const summary = card.locator("summary");
+      const content = card.locator(".thinking-content");
+      await summary.click();
+      await expect(content).toBeVisible();
+      await expect(content).toHaveText(thinking);
+      await summary.click();
+      await expect(content).toBeHidden();
+    }
   }
+  await withDashScope(server, async () => {
+    const stop = page.getByRole("button", { name: "停止回复" });
+    for (const [index, turn] of turns.entries()) {
+      if (index > 0 && turns[index - 1].model !== turn.model) {
+        await page.getByRole("button", { name: "选择模型" }).click();
+        await page.getByRole("button", { name: turn.model }).click();
+        await expect(page.getByRole("button", { name: "选择模型" })).toHaveText(turn.model);
+      }
+      const level = page.getByLabel("思考等级");
+      await level.selectOption(turn.level);
+      await expect(level).toHaveValue(turn.level);
+      await page.getByLabel("Agent 消息").fill(`问题 ${index + 1}`);
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      try {
+        await expectReply(index, turn.start);
+        await expect(stop).toBeVisible();
+      } finally {
+        gates[index].resolve();
+      }
+      await expect(stop).toHaveCount(0);
+      await expectReply(index, turn.start + turn.end);
+      expect(requests[index].path).toBe("/compatible-mode/v1/chat/completions");
+      expect(requests[index].body).toMatchObject({ model: turn.model, enable_thinking: turn.level !== "off" });
+      expect(requests[index].body.reasoning_effort).toBe(turn.level === "off" ? undefined : turn.level);
+    }
+    await desktop.close();
+    await launch();
+    await page.getByRole("button", { name: /思考协议工程/ }).click();
+    for (const [index, turn] of turns.entries()) await expectReply(index, turn.start + turn.end);
+    expect(requests).toHaveLength(turns.length);
+    const history = (index: number) => requests[index].body.messages.filter((message) => message.role === "assistant");
+    expect(history(3).at(-1)).toEqual({ role: "assistant", content: "独立正文。", reasoning_content: "独立思考。" });
+    expect(history(1)).toEqual([{ role: "assistant", content: "旧模型正文。" }]);
+  });
 });
 
 test("Exa 密钥设置支持加密保存、重开、独立恢复与清除", async () => {
