@@ -1,15 +1,15 @@
 ---
 id: TASK-17
 title: UI 6 · 完成全量 Tailwind 迁移与跨页面验收
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:42Z'
-updated_date: '2026-12-26T15:04:46Z'
+updated_date: '2026-12-26T15:12:37Z'
 field_updated_at:
-  status: '2026-12-26T14:43:27.202Z'
+  status: '2026-12-26T15:12:37.566Z'
   assignee: '2026-12-26T14:43:27.202Z'
-  content: '2026-12-26T15:04:46.152Z'
+  content: '2026-12-26T15:12:37.566Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -40,6 +40,10 @@ workflow_history:
     status: In Progress
   - at: '2026-12-26T15:02:14Z'
     checked: {ac: [1, 2]}
+  - at: '2026-12-26T15:12:37Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [3]}
 ---
 
 ## Description
@@ -52,7 +56,7 @@ workflow_history:
 <!-- AC:BEGIN -->
 - [x] #1 逐页核对全部自有界面已采用统一 Tailwind 体系，移除被替代的旧样式和重复组件。逐项说明保留的设计变量、第三方样式与特殊规则的用途和边界。
 - [x] #2 在真实 Electron 对照 doc-14 检查主要流程、长文本、禁用与选中态、键盘焦点、弹层、窄窗和减少动效，确认阅读位置、编辑草稿与 Agent 会话不丢失。
-- [ ] #3 按 doc-17 核对生产构建的普通和长文性能，记录基线、波动和异常复测结论。汇总回归结果、视觉证据与未验范围，列明仍阻碍合入的问题。
+- [x] #3 按 doc-17 核对生产构建的普通和长文性能，记录基线、波动和异常复测结论。汇总回归结果、视觉证据与未验范围，列明仍阻碍合入的问题。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -77,4 +81,12 @@ npm run audit:runtime -- --repeat-each=2 全部 36 项通过，含用户停止�
 doc-17 性能复核。Windows 10.0.26300，i5-13500H、Node 24.15.0，隐藏窗口 1440×960、缩放 1，统一 npm run build。先在 f14fa11 校准普通与追加 80 段各 10 次，按奇偶分组。c8a1e6d、最终 8650724 分别 npm run baseline:runtime，各 5 对交替样本，未与审计并跑。两次各 37 个指标的中位数均未超过预先确定的 reviewAbove，TASK-7 原记录共有指标也未超线。长文打开基线两组中位 403/471 ms、波动 135 ms、复核线 606 ms，首次中位 472 ms、终版 396 ms（343–415），普通终版 387 ms（352–466）。普通/长文冷启动 1678/1636 ms，暖启动 1603/1667 ms，放行到首次译文 343/332 ms，缓存 164/277 ms，输入 60/59 ms，长文定位恢复 261 ms，帧间隔均 16.7 ms。含等待绘制和本地读写，未剥离系统调度与帧周期，不判定提速。
 
 普通/长文请求数每轮 13/93，缓存额外请求 0，100 段流式输出完整，Agent 状态均 976973 字节，翻译事件 2380/15980 字节、通知 14/94、译文读取 16/96。空闲 CPU 0.124/0.185%，进程工作集采样峰值中位 941272/960212 KiB，关闭工程后 838224/871252 KiB，共享页可能重复计算。renderer 产物由 9993386 到 9993513 字节，CSS 由 98626 到 98951 字节。各项波动、范围和 p95 见 ui-tailwind-17/summary/final.tsv、after.tsv，原始样本见 evidence/before、after、final。无越线异常待复测，未测安装包和安装占用。
+
+最终提交 8650724。https://github.com/attackingjensen/paper-30min/actions/runs/51964930053 全绿。Ubuntu 非桌面 721 通过，Windows 专项 9 通过，Electron 212 通过、3 个真实模型用例按 W2 跳过（视觉 PDF、记忆卡片、真实 Pi 旧配置重开），零失败。复核无未解决线程，GitHub 报 CLEAN。验收未发现合入阻塞，未合并、未发布。已执行 validation finish，后续合并时运行 npm run validation -- merged ui-tailwind-17 220。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+统一自有界面的 Tailwind 基础层、选中和错误状态，移除遗留样式，修复长文件名、窄窗冲突操作和凭据替换反馈。跨页专项、运行时复现、性能复测及两端 CI 均通过，性能未越复核线。PR #220 待合并。
+<!-- SECTION:FINAL_SUMMARY:END -->
