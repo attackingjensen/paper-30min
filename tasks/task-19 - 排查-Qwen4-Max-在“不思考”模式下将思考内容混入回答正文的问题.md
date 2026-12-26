@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T11:33:37Z'
-updated_date: '2026-12-26T13:49:50Z'
+updated_date: '2026-12-26T14:01:40Z'
 field_updated_at:
   status: '2026-12-26T13:37:59.194Z'
   assignee: '2026-12-26T13:25:43.955Z'
-  content: '2026-12-26T13:49:50.940Z'
+  content: '2026-12-26T14:01:40.722Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -73,6 +73,8 @@ Windows Electron 实测。app/ 下 npm run build 后运行 npx playwright test t
 另运行 npx playwright test tests/desktop-agent-model-electron.spec.ts tests/desktop-agent-runtime-electron.spec.ts tests/agent-shutdown.spec.ts tests/chat-updates.spec.ts tests/agent-files.spec.ts --trace off，19 项通过。npm run check:fast、check:architecture、check:lint:type-aware、check:dependencies、变更文件 oxfmt 和 git diff --check 通过。临时加密配置的 Electron Local State 曾触发扫描，已执行 npm run validation -- finish task-19 并复扫通过，未提交配置。审计 5 项低中危，高于 M4 基线 1 项，零高危和严重项，本次未改依赖。未本地运行全部回归。PR #218 已正式创建，CI 已触发，未合并。
 
 用户补充原场景很可能为沿用 qwen3.8-flash 的旧会话切换到 Qwen4 Max，与已复现的跨模型请求路径吻合，仍无当轮响应可证实模型是否复述。PR #218 同步 main 2fe8fa8，合并提交 ede2006 解决 desktop.spec.ts 唯一冲突。沿用 withDashScope，在保存设置后创建工程，保留主干 #217 新增测试。Windows app/ 下 npm run build、npm run check:fast、改动文件格式与 git diff --check 通过。npx playwright test tests/desktop.spec.ts -g "百炼|Agent 模型菜单|Agent 模型删除|Exa 密钥设置|模型设置在服务" --trace off 六项通过。GitHub 已确认 MERGEABLE，CI 重新启动，未合入 main。
+
+PR #218 已于 2026-12-26 14:01 UTC 合入 main，合并提交 aa4349e。最后提交 ede2006 的 Electron CI 在 Ubuntu 和 Windows 均通过（https://github.com/attackingjensen/paper-30min/actions/runs/51956785576），没有未解决的评审线程。已核对合并提交与 PR 的文件内容一致，执行 npm run validation -- merged task-19 218 完成合并登记。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
