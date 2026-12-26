@@ -1,0 +1,42 @@
+---
+id: TASK-15
+title: UI 5.1 · 统一设置、导入解析与异常恢复界面
+status: To Do
+assignee: []
+created_date: '2026-12-26T09:12:33Z'
+labels: []
+milestone: m-0
+dependencies: []
+references:
+  - app/src/renderer/AgentSettingsForm.tsx
+  - app/src/renderer/ParsingSettingsForm.tsx
+  - app/src/renderer/ProductSkillsForm.tsx
+  - app/src/renderer/ArxivProjectDialog.tsx
+documentation:
+  - doc-14
+  - doc-2
+  - doc-4
+  - doc-5
+  - doc-10
+  - doc-12
+  - doc-13
+priority: medium
+type: enhancement
+ordinal: 15000
+workflow_history:
+  - at: '2026-12-26T09:12:34Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+让读者能完成服务配置，并在 PDF 或 arXiv 导入中断后找到原因和继续入口。承接 UI 2.1 创建后的界面，保持已有服务与数据保护边界。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 模型、代理、搜索、解析和产品 Skill 设置使用统一 Tailwind 表单。字段错误与保存结果可辨，切换时保护未保存内容，密钥不回显。
+- [ ] #2 PDF 解析、核验及 arXiv 导入更新可辨认来源、当前阶段、失败原因与可用恢复操作。上传须明确确认，取消后不上传。
+- [ ] #3 在 Electron 用受控服务验证配置往返、失败重试、重开继续与窄窗操作。未就绪、旧工程及不可用状态提供相应说明，已可读内容仍可访问。
+<!-- AC:END -->
