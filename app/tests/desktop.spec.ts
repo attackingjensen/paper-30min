@@ -683,7 +683,7 @@ test("Agent 回复排版、链接与历史阅读不被流式更新打断", async
     await expect(limit).toHaveValue("");
     await page.getByRole("button", { name: "保存配置" }).click();
     await expect(limit).toHaveValue("");
-    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(page.getByRole("status")).toContainText("预算无效，请检查输出上限");
     await limit.pressSequentially("2048");
     await expect(limit).toHaveValue("2048");
     await page.getByLabel("API 密钥", { exact: true }).fill("ui-test-key");
