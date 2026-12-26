@@ -1,3 +1,4 @@
+import { Code } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import type { DocumentTree } from "../../shared/document/tree";
 import {
@@ -9,6 +10,7 @@ import {
 import { summarizeCorrectionChangeset } from "../../shared/document/correction";
 import type { CorrectionDrafts, CorrectionDraft, CorrectionAtomEditorDraft } from "./correction-draft";
 import { Button } from "../ui/Button";
+import { ChoiceOption } from "../ui/Choice";
 import { InlineMessage } from "../ui/Feedback";
 
 const desktop = window.desktop;
@@ -111,9 +113,15 @@ function AtomEditor({
               value={format}
               onChange={(e) => onChange({ ...draft, format: e.target.value as typeof format })}
             >
-              <option value="latex">latex</option>
-              <option value="mathml">mathml</option>
-              <option value="text">text</option>
+              <ChoiceOption icon={Code} value="latex">
+                latex
+              </ChoiceOption>
+              <ChoiceOption icon={Code} value="mathml">
+                mathml
+              </ChoiceOption>
+              <ChoiceOption icon={Code} value="text">
+                text
+              </ChoiceOption>
             </select>
           </label>
         </>

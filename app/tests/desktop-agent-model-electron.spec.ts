@@ -171,6 +171,67 @@ test.describe("多服务模型", () => {
     await closed.promise;
   });
 
+  test("UI Agent 窄窗键盘选择模型、切换多个附件并保留草稿", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 560, height: 780 });
+    await page.getByRole("button", { name: "展开 Agent", exact: true }).click();
+    const input = page.getByLabel("Agent 消息");
+    await input.fill("这条消息还没写完");
+    const model = page.getByRole("button", { name: "选择模型", exact: true });
+    const attachments = page.getByRole("button", { name: "附件", exact: true });
+    for (const trigger of [attachments, model, page.getByLabel("思考等级")]) {
+      await expect(trigger).toBeInViewport({ ratio: 1 });
+      await expect(trigger).toHaveCSS("font-size", "13px");
+      await expect(trigger).toHaveCSS("border-radius", "6px");
+    }
+    await model.click();
+    const menu = page.getByRole("dialog", { name: "选择模型" });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    const search = menu.getByLabel("搜索模型");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(menu.getByRole("button", { name: "关闭选择模型" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(model).toBeFocused();
+    await expect(model).toHaveText("模型 A");
+    await model.click();
+    await expect(search).toBeFocused();
+    await model.click();
+    await expect(menu).toBeHidden();
+    await model.click();
+    await expect(search).toBeFocused();
+    await search.fill("模型 B");
+    await page.keyboard.press("ArrowDown");
+    const next = menu.getByRole("button", { name: /模型 B.*共享服务/ });
+    await expect(next).toBeFocused();
+    await expect(next).toHaveCSS("height", "36px");
+    await expect(next).toHaveAttribute("aria-pressed", "false");
+    await page.keyboard.press("Enter");
+    await expect(model).toHaveText("模型 B");
+    await expect(model).toBeFocused();
+
+    await attachments.click();
+    const picker = page.getByRole("dialog", { name: "附件" });
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    const paper = picker.getByRole("button", { name: /paper\.pdf/ });
+    const skill = picker.getByRole("button", { name: /记忆卡片/ });
+    await paper.click();
+    await expect(paper).toHaveCSS("height", "36px");
+    await expect(page.getByRole("button", { name: /移除 .*paper\.pdf/ })).toBeVisible();
+    await skill.click();
+    await expect(paper).toHaveAttribute("aria-pressed", "true");
+    await expect(skill).toHaveAttribute("aria-pressed", "true");
+    await paper.click();
+    await expect(paper).toHaveAttribute("aria-pressed", "false");
+    await page.keyboard.press("Escape");
+    await expect(attachments).toBeFocused();
+    await expect(page.getByRole("button", { name: "移除 记忆卡片" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /移除 .*paper\.pdf/ })).toHaveCount(0);
+    await expect(input).toHaveValue("这条消息还没写完");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(requests).toHaveLength(0);
+  });
+
   test("模型选择、思考流与切换期间补充", async () => {
     await page.getByRole("button", { name: "选择模型" }).click();
     await page.getByLabel("搜索模型").fill("模型 B");

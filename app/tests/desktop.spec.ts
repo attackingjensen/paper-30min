@@ -2055,6 +2055,8 @@ test("普通文件与工程论文改名移动保留内容并更新清单", async
   await page.getByRole("button", { name: "草稿.md", exact: true }).click();
   await page.getByRole("button", { name: "改名或移动", exact: true }).click();
   await page.getByLabel("工程内相对路径").fill("notes/归档/草稿.md");
+  await page.mouse.click(4, 4);
+  await expect(page.getByLabel("工程内相对路径")).toHaveValue("notes/归档/草稿.md");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("tab", { name: "草稿.md", exact: true })).toBeVisible();
   expect(await fs.readFile(path.join(root, "notes/归档/草稿.md"), "utf8")).toBe("移动前内容");
@@ -2474,6 +2476,12 @@ test("UI 创建工程弹窗圈定焦点并在 Escape 后恢复触发按钮", asy
   expect(Math.abs(box!.x + box!.width / 2 - viewport.width / 2)).toBeLessThan(2);
   expect(Math.abs(box!.y + box!.height / 2 - viewport.height / 2)).toBeLessThan(2);
   await page.screenshot({ path: "test-results/ou7-create-dialog.png" });
+  const name = dialog.getByLabel("工程名称", { exact: true });
+  await expect(name).toHaveCSS("font-size", "13px");
+  await expect(name).toHaveCSS("border-radius", "6px");
+  await name.fill("保留输入");
+  await page.mouse.click(4, 4);
+  await expect(name).toHaveValue("保留输入");
   for (let index = 0; index < 12; index++) {
     await page.keyboard.press("Tab");
     expect(
@@ -2510,6 +2518,8 @@ test("UI 未保存 Markdown 关闭标签经 renderer 确认", async () => {
   await close.click();
   await expect(dialog).toBeVisible();
   await page.screenshot({ path: "test-results/ou7-unsaved-confirm.png" });
+  await page.mouse.click(4, 4);
+  await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(editor).toContainText("未保存草稿");
   await close.click();
@@ -2573,6 +2583,10 @@ test("UI Select 键盘选择与统一浮层语义色", async () => {
   const api = page.getByLabel("接口协议", { exact: true });
   await expect(api).toHaveValue("openai-completions");
   await api.click();
+  const option = api.getByRole("option").first();
+  await expect(option).toHaveCSS("font-size", "13px");
+  await expect(option).toHaveCSS("min-height", "36px");
+  await expect(option).toHaveCSS("border-radius", "6px");
   const pickerColors = await api.evaluate((element) => {
     const style = getComputedStyle(element, "::picker(select)");
     return { background: style.backgroundColor, color: style.color, border: style.borderTopColor };

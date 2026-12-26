@@ -1,79 +1,135 @@
-/* Use Chromium's accessible picker, including its keyboard and focus handling. */
+@reference "./ui/tokens.css";
+
 select:not([multiple]):not([size]),
 select:not([multiple]):not([size])::picker(select) {
   appearance: base-select;
 }
-select:not([multiple]):not([size]) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  font: inherit;
-  border-radius: var(--radius-control);
+select:not([multiple]):not([size]),
+.choice-trigger {
+  @apply tw:flex tw:min-w-0 tw:items-center tw:justify-between tw:gap-1 tw:rounded-control tw:text-control tw:cursor-pointer;
+  min-height: 28px;
+  font-family: inherit;
+  line-height: 1.4;
 }
-select:not([multiple]):not([size]):focus-visible {
-  outline: 2px solid var(--focus);
+.composer-config select,
+.session-switch select,
+.choice-trigger {
+  @apply tw:border-0 tw:bg-transparent tw:p-1 tw:text-text-secondary;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.choice-trigger > span {
+  @apply tw:truncate;
+}
+.choice-trigger > svg {
+  width: 12px;
+  height: 12px;
+}
+select::picker-icon {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 3px 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+select:enabled:hover,
+.choice-trigger:hover {
+  background: var(--surface-hover);
+}
+select:focus-visible,
+.choice-trigger:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
   outline-offset: 2px;
 }
-select:not([multiple]):not([size])::picker(select) {
-  padding: 5px;
-  margin-block: 5px;
+select::picker(select),
+.choice-menu {
+  @apply tw:rounded-panel tw:bg-surface tw:p-1 tw:text-text-secondary;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  color: var(--text-secondary);
   box-shadow: var(--overlay-shadow);
-  max-height: min(320px, 60dvh);
   max-width: calc(100vw - 24px);
+  max-height: min(320px, 60dvh);
+  margin-block: 4px;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
 }
-select:not([multiple]):not([size]) option {
-  min-height: 32px;
-  padding: 7px 10px;
-  border-radius: 5px;
-  gap: 10px;
-  font: inherit;
-  font-size: 12px;
+.composer-config select::picker(select),
+.composer-config .choice-menu {
+  position: fixed;
+  position-anchor: --composer-config;
+  position-area: top span-right;
+  position-try-fallbacks: flip-block, flip-inline;
+  inset: auto;
+  margin: 4px 0;
+  width: min(288px, anchor-size(width));
+  max-height: min(320px, 60dvh, 100% - 8px);
+}
+.choice-menu:popover-open {
+  @apply tw:flex tw:flex-col tw:gap-1;
+}
+.choice-search {
+  @apply tw:flex tw:items-center tw:gap-1 tw:p-1;
+}
+.choice-search input {
+  min-width: 0;
+}
+.choice-options {
+  @apply tw:min-h-0 tw:overflow-auto;
+  scrollbar-width: thin;
+}
+.choice-options > p {
+  @apply tw:p-2 tw:text-control tw:text-muted;
+}
+select option,
+.choice-row {
+  @apply tw:flex tw:w-full tw:items-center tw:gap-2 tw:rounded-control tw:px-2 tw:py-1 tw:text-control tw:text-text-secondary tw:bg-transparent tw:cursor-pointer;
+  min-height: 36px;
   line-height: 1.5;
-  white-space: normal;
   overflow-wrap: anywhere;
-  color: var(--text-secondary);
-  background: transparent;
-  cursor: pointer;
+  white-space: normal;
 }
-select:not([multiple]):not([size]) option:checked {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-weight: 550;
+.choice-row > span,
+.choice-row small {
+  @apply tw:truncate;
 }
-select:not([multiple]):not([size]) option:hover,
-select:not([multiple]):not([size]) option:focus {
-  background: var(--surface-hover);
-  color: var(--text);
-  outline: none;
+.choice-row small {
+  @apply tw:text-muted;
+  max-width: 40%;
+  margin-left: auto;
 }
-select:not([multiple]):not([size]) option:checked:hover,
-select:not([multiple]):not([size]) option:checked:focus {
-  background: var(--accent-soft);
+select option:checked,
+.choice-row:is([aria-pressed="true"], [aria-selected="true"]) {
+  @apply tw:bg-accent-soft tw:text-accent-ink tw:font-medium;
 }
-select:not([multiple]):not([size]) option::checkmark {
-  color: var(--accent);
-  font-size: 12px;
+select option:enabled:hover,
+.choice-row:hover {
+  @apply tw:bg-surface-hover tw:text-text;
 }
-select:not([multiple]):not([size])::picker-icon {
-  color: var(--muted);
-  font-size: 11px;
+select option:focus-visible,
+.choice-row:focus-visible,
+.choice-row[data-highlighted] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: -2px;
 }
-/* The compact session switch already has a Lucide chevron. */
-.session-switch select::picker-icon {
-  display: none;
+select option::checkmark,
+.choice-row > .lucide-check {
+  @apply tw:order-last tw:ml-auto tw:text-accent;
 }
-select:not([multiple]):not([size]):disabled,
-select:not([multiple]):not([size]) option:disabled {
-  cursor: default;
-  color: var(--muted);
-  opacity: 0.6;
+select:disabled,
+select option:disabled {
+  @apply tw:cursor-default tw:opacity-60 tw:text-muted;
+}
+@media (prefers-reduced-motion: no-preference) {
+  select::picker(select),
+  .choice-menu:popover-open {
+    animation: choice-in var(--popup-transition);
+  }
+  @keyframes choice-in {
+    from {
+      opacity: 0;
+    }
+  }
 }

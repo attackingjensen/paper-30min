@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Save, RotateCcw } from "lucide-react";
+import { Save, RotateCcw, Sparkles } from "lucide-react";
 import type { ProductSkill } from "../shared/product-skills";
 import { Button, IconButton } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { ChoiceOption } from "./ui/Choice";
 import { InlineMessage } from "./ui/Feedback";
 
 export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => void }) {
@@ -97,9 +98,9 @@ export function ProductSkillsForm({ onDirty }: { onDirty: (dirty: boolean) => vo
         }}
       >
         {skills.map((skill) => (
-          <option key={skill.id} value={skill.id}>
+          <ChoiceOption icon={Sparkles} key={skill.id} value={skill.id}>
             {skill.name}
-          </option>
+          </ChoiceOption>
         ))}
       </select>
       <label htmlFor="skill-content">提示词</label>
