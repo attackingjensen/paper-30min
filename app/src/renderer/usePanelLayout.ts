@@ -126,11 +126,11 @@ export function usePanelLayout() {
   return {
     left: leftOpen,
     right: rightOpen,
-    setLeft(open: boolean) {
+    setLeft: (open: boolean) => {
       if (open && compact) setRightOpen(false);
       setLeftOpen(open);
     },
-    setRight(open: boolean) {
+    setRight: (open: boolean) => {
       if (open && compact) setLeftOpen(false);
       setRightOpen(open);
     },
