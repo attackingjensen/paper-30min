@@ -6,7 +6,11 @@
 2. 业务仓库改动走 PR。禁止在 `main` 修改、提交或直推。续做沿用原 PR 分支，未授权不合并、不发布。
 3. 改动前读[质量约束](CONSTRAINTS.md)和对应规格。用[客户端指南](app/README.md)验证实际行为。交付时按[贡献指南](CONTRIBUTING.md)记录证据和限制。
 
-自定义验证产物按[生命周期](app/README.md#验证产物)登记，禁止写入 `.git`。验证结束执行 `finish`，PR 合并后执行 `merged`，正式发布后执行 `released`。
+本仓库的 PR、评审和 CI 操作用本机 `gh`，不使用 GitHub 连接器，不擅自切换账号。
+
+自定义验证产物只放在当前工作树的 `tmp/validation/<PR 代号>/`，按[生命周期](app/README.md#验证产物)登记和清理。禁止写入 `.local/`、`.git/` 或散放到源码目录。验证结束执行 `finish`，PR 合并后执行 `merged`，正式发布后执行 `released`。
+
+真实模型验证先读 `backlog doc view doc-18 --plain` 和[本机授权说明](app/README.md#专项验证)。Windows 从用户级 `PAPER30MIN_REAL_PROFILE` 定位 `validation-scope.md`。已有授权范围内可按需调用，无需逐次询问。禁止从历史产物提取密钥，禁止把凭据写入 Git、聊天或日志。
 
 并行工作隔离写入范围，负责人复核全部差异。沿用用户默认模型配置，不另建覆盖文件。
 
