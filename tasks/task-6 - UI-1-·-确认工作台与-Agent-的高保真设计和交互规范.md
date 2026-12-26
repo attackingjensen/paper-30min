@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:17Z'
-updated_date: '2026-12-26T07:17:31Z'
+updated_date: '2026-12-26T07:24:14Z'
 field_updated_at:
   status: '2026-12-26T07:17:31.670Z'
   assignee: '2026-12-26T07:02:11.607Z'
-  content: '2026-12-26T07:17:31.670Z'
+  content: '2026-12-26T07:24:14.491Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -66,6 +66,8 @@ D2 本地独立评审稿 Paper30Min-D2.html。按 App.tsx 的当前页签和单�
 - 规范提案：亮色蓝靛，背景 #F7F8FB、面板 #FFFFFF、主字 #252735、次字 #62677A、主色 #5951C7、选中 #EEEDFC、边线 #E6E7EE。系统本地字体，控件 13px、消息 14px、正文 15px/1.75、最大宽 860px。间距 4/8/12/16/24/32px，控件与面板圆角 6/10px，焦点 2px，目标至少 24×24。浮层淡入约 100ms，面板约 350ms，拖动即时，减少动态时取消非必要动画。窄窗先收左栏，保留正文与 Agent。错误与状态有文字。原型未逐项验收无障碍、动效或真实 PDF 渲染。
 
 修订 D2。对照 style.css 的 .main、.right 和 .right-slot，在 Chrome 1440、900、390 像素宽度下核查卡片与 Agent 展开收起。两栏并排时间距 8px，圆角 10px，无整页横向溢出。见 evidence/cards.cjs 和 cards*.png。
+
+按反馈统一 D2 输入框三个菜单。Chrome 900 和 1440 宽度检查左缘、36px 选项行高及 Esc 焦点恢复。验证双附件、服务名搜索、切换思考等级及生成时操作栏无溢出。见 evidence/menu.cjs 和 choices.cjs。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
