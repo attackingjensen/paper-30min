@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:16Z'
-updated_date: '2026-12-26T09:31:42Z'
+updated_date: '2026-12-26T09:39:04Z'
 field_updated_at:
   status: '2026-12-26T09:31:42.339Z'
   assignee: '2026-12-26T09:31:42.339Z'
-  content: '2026-12-26T09:31:42.339Z'
+  content: '2026-12-26T09:39:04.725Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -22,6 +22,14 @@ documentation:
   - doc-2
   - doc-9
   - doc-13
+modified_files:
+  - app/src/renderer/App.tsx
+  - app/src/renderer/ArxivProjectDialog.tsx
+  - app/src/renderer/DocumentTabs.tsx
+  - app/src/renderer/style.css
+  - app/src/renderer/ui/Dialog.tsx
+  - app/src/renderer/ui/primitives.css
+  - app/tests/desktop.spec.ts
 priority: high
 type: enhancement
 ordinal: 12000
@@ -51,3 +59,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 保留单活动文档和独立 Agent，修复多页签切换和缩窄时活动项移出视口。统一键盘切换与关闭焦点、工作台工具栏、贴近按钮的更多菜单和文件弹窗反馈。用生产 Electron 验证多文档交替、草稿与附件、改名移动、Esc 及误点遮罩。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+PR #212 · c7db2b6。基线复测正文没有重复叠放，但第 9 个页签超出视口且方向键不切换。当前使用 DocumentTabs 与 Base UI Menu，保留原有活动文档和独立会话。Windows 生产构建、变更文件格式、check:fast、架构及类型感知 lint 均通过。在 app/ 运行 playwright test -g "UI 页签|普通文件与工程论文|UI 未保存 Markdown|UI Field|UI 首页|工作台真实文件树|UI reduced-motion|UI 工作台选中态|UI 创建工程弹窗|Markdown 保存中切换"，11/11。验证键盘关闭、菜单 Esc、重名及移动、遮罩保护和未保存确认。另在 1440/1000/560/390 视口连续切换 10 个页签中的正文、PDF 和 Markdown 并关闭，始终单文档，Agent 草稿与附件不变。390×640 重名后标题、错误与按钮均可见。390 为视口模拟。
+<!-- SECTION:NOTES:END -->
