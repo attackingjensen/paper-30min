@@ -1,15 +1,15 @@
 ---
 id: TASK-19
 title: 排查 Qwen4 Max 在“不思考”模式下将思考内容混入回答正文的问题
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T11:33:37Z'
-updated_date: '2026-12-26T13:31:06Z'
+updated_date: '2026-12-26T13:37:59Z'
 field_updated_at:
-  status: '2026-12-26T13:25:43.955Z'
+  status: '2026-12-26T13:37:59.194Z'
   assignee: '2026-12-26T13:25:43.955Z'
-  content: '2026-12-26T13:31:06.912Z'
+  content: '2026-12-26T13:37:59.194Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -18,6 +18,8 @@ references:
   - app/src/renderer/AgentPanel.tsx
   - app/src/renderer/AgentSettingsForm.tsx
   - app/tests/desktop-agent-model-electron.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/218
+  - app/tests/desktop.spec.ts
 documentation:
   - doc-10
   - doc-13
@@ -34,6 +36,10 @@ workflow_history:
   - at: '2026-12-26T13:25:43Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-26T13:37:59Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -44,9 +50,9 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 对照“不思考”和开启思考两种请求，核对实际协议、模型标识、该轮生效的参数和响应字段边界。给出可复现条件及首个异常环节，无法复现时明确已有证据和缺口。
-- [ ] #2 覆盖独立思考字段、仅正文、两者混入同一字段及正常中英文混排。明确哪些情况可可靠区分，避免按语言或关键词猜测并误删正文。
-- [ ] #3 在 Electron 核对流式输出、回复完成和会话重开三种状态下思考块及正文的表现，记录修复建议与回归判据。用脱敏样例，不记录密钥、真实会话或原始思考文本。
+- [x] #1 对照“不思考”和开启思考两种请求，核对实际协议、模型标识、该轮生效的参数和响应字段边界。给出可复现条件及首个异常环节，无法复现时明确已有证据和缺口。
+- [x] #2 覆盖独立思考字段、仅正文、两者混入同一字段及正常中英文混排。明确哪些情况可可靠区分，避免按语言或关键词猜测并误删正文。
+- [x] #3 在 Electron 核对流式输出、回复完成和会话重开三种状态下思考块及正文的表现，记录修复建议与回归判据。用脱敏样例，不记录密钥、真实会话或原始思考文本。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -61,4 +67,14 @@ workflow_history:
 用户本次明确授权使用已有百炼加密配置对 qwen4-max 进行少量可能计费的思考开关对照。仅合成输入，关闭 trace 和调试日志，记录脱敏参数与字段，不保留原文。此授权不扩展本机长期范围。
 
 复现结果（主干 4f5404f）。按本次授权用隔离 Electron 加载本机加密配置，Pi 1.1.0 streamSimple + 合成短题直连百炼兼容 /chat/completions，stream=true，模型请求与响应均为 qwen4-max。新会话 off（enable_thinking=false，省略 reasoning_effort）、medium（true，medium）、携带上轮独立 reasoning_content 的 off（false，省略）均 HTTP 200、stop。三次 content 都精确命中指定答案，只有 medium 返回非空 reasoning_content，Pi 两类块逐字段一致。未记录原文或凭据，未调用真实工程或工具。没有复现同模型异常，原反馈的异常轮请求、上游字段和是否换过模型仍未知。另在 Windows Electron 用受控服务回显上一轮 assistant.content，跨模型从带独立思考的模型切至 qwen4-max off 后，本应只有合成正文，实际前缀多出合成思考标记。首个异常在 Pi transformMessages 将跨模型旧 thinking 转为 text，Chat Completions 再无分隔拼入请求历史。回显仅证明可触发路径，无法反推原反馈因果。
+
+Windows Electron 实测。app/ 下 npm run build 后运行 npx playwright test tests/desktop.spec.ts -g 百炼 --trace off。用受控代理核对 /compatible-mode/v1/chat/completions，每轮均匹配预期模型、enable_thinking 和 reasoning_effort。测试提交 87b8996 在原构建报错：旧模型思考。旧模型正文。修复 046f6e0 后只收到旧模型正文。两项通过。受控回显也先失败再通过。对比 qwen3.8-max high → qwen4-max off → medium → off → off。流式停帧、完成、重启 Electron 重开工程均可展开和收起独立思考，纯正文没有思考卡，同字段紧邻拼接和正常中英混排完整保留。跨模型请求不再将旧思考当作正文，同模型仍按 reasoning_content 独立回传，重开没有额外模型请求。只按协议字段区分。同字段无法可靠还原边界，禁止按词或语言删除内容。若原场景再次出现，应在用户授权下核对当轮模型、协议、开关、是否切换模型和各字段有无，避免保存正文或思考原文。
+
+另运行 npx playwright test tests/desktop-agent-model-electron.spec.ts tests/desktop-agent-runtime-electron.spec.ts tests/agent-shutdown.spec.ts tests/chat-updates.spec.ts tests/agent-files.spec.ts --trace off，19 项通过。npm run check:fast、check:architecture、check:lint:type-aware、check:dependencies、变更文件 oxfmt 和 git diff --check 通过。临时加密配置的 Electron Local State 曾触发扫描，已执行 npm run validation -- finish task-19 并复扫通过，未提交配置。审计 5 项低中危，高于 M4 基线 1 项，零高危和严重项，本次未改依赖。未本地运行全部回归。PR #218 已正式创建，CI 已触发，未合并。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+修复了跨模型续聊时，旧思考被 Pi 转成历史正文再发送的问题。仅过滤发给其他模型的独立思考块，保留本地历史、正文、工具和同模型字段。百炼同模型开关对照未复现原反馈，现有证据不足以认定当时的原因。
+<!-- SECTION:FINAL_SUMMARY:END -->
