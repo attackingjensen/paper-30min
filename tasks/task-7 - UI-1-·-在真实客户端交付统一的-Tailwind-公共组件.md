@@ -1,12 +1,15 @@
 ---
 id: TASK-7
 title: UI 1 · 在真实客户端交付统一的 Tailwind 公共组件
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:28:11Z'
+updated_date: '2026-12-26T07:31:11Z'
 field_updated_at:
   content: '2026-12-26T07:28:11.355Z'
+  status: '2026-12-26T07:31:11.096Z'
+  assignee: '2026-12-26T07:31:11.096Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -26,6 +29,9 @@ ordinal: 7000
 workflow_history:
   - at: '2026-12-26T06:58:36Z'
     status: To Do
+  - at: '2026-12-26T07:31:11Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
