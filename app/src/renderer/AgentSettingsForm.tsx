@@ -51,7 +51,13 @@ function draftOf(catalog: AgentSettings, serviceId: string, modelId: string): Se
   };
 }
 
-export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "search" }) {
+export function AgentSettingsForm({
+  section,
+  onDirty,
+}: {
+  section: "agent" | "proxy" | "search";
+  onDirty: (dirty: boolean) => void;
+}) {
   const [settings, setSettings] = useState<SettingsDraft>();
   const [catalog, setCatalog] = useState<AgentSettings>();
   const [serviceId, setServiceId] = useState("default");
@@ -68,6 +74,11 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
   >({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
   useEffect(() => {
     let disposed = false;
     void window.desktop
@@ -86,6 +97,7 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
     };
   }, []);
   function load(value: AgentSettings) {
+    setDirty(false);
     const first = value.models.find((item) => item.id === value.selectedModelId) ?? value.models[0];
     const service = value.services.find((item) => item.id === first?.serviceId) ?? value.services[0];
     setCatalog(value);
@@ -213,6 +225,7 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
   if (!settings) return <InlineMessage>{message || "正在读取配置…"}</InlineMessage>;
   const update = (value: Partial<SettingsDraft>) => {
     setSettings({ ...settings, ...value });
+    if (section === "agent") setDirty(true);
     setMessage("");
   };
   const serviceModels = catalog!.models.filter((model) => model.serviceId === serviceId);
@@ -282,7 +295,7 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
                     availableThinking: ["off"],
                     thinking: "off",
                   });
-                  next.selectedModelId = model;
+                  setDirty(true);
                   switchTo(next, id, model);
                   setEditingServiceName(true);
                   setExpandedModelId(model);
@@ -329,8 +342,11 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
                       const next = merged();
                       next.services = next.services.filter((item) => item.id !== serviceId);
                       next.models = next.models.filter((item) => item.serviceId !== serviceId);
-                      next.selectedModelId = next.models[0].id;
-                      switchTo(next, next.models[0].serviceId, next.models[0].id);
+                      const selected = next.models.find((model) => model.id === next.selectedModelId);
+                      next.selectedModelId = selected?.id ?? "";
+                      const target = selected ?? next.models[0];
+                      setDirty(true);
+                      switchTo(next, target.serviceId, target.id);
                       setExpandedModelId(undefined);
                     }}
                   >
@@ -415,7 +431,11 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
                     type="password"
                     autoComplete="off"
                     value={key}
-                    onChange={(e) => setKey(e.target.value)}
+                    onChange={(e) => {
+                      setKey(e.target.value);
+                      setDirty(true);
+                      setMessage("");
+                    }}
                     placeholder={settings.hasKey ? "已保存在本机，留空保留" : "尚未配置"}
                   />
                 </label>
@@ -467,7 +487,8 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
                             onClick={() => {
                               const next = merged();
                               next.models = next.models.filter((item) => item.id !== model.id);
-                              if (next.selectedModelId === model.id) next.selectedModelId = next.models[0].id;
+                              if (next.selectedModelId === model.id) next.selectedModelId = "";
+                              setDirty(true);
                               const target = next.models.find((item) => item.serviceId === serviceId)!;
                               switchTo(next, serviceId, target.id);
                               setExpandedModelId(undefined);
@@ -585,7 +606,7 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
                       availableThinking: ["off"],
                       thinking: "off",
                     });
-                    next.selectedModelId = id;
+                    setDirty(true);
                     switchTo(next, serviceId, id);
                     setExpandedModelId(id);
                   }}
@@ -685,6 +706,7 @@ export function AgentSettingsForm({ section }: { section: "agent" | "proxy" | "s
         <Button variant="primary" type="submit" disabled={busy}>
           <Save /> {busy ? "正在保存…" : "保存配置"}
         </Button>
+        {dirty && !message && !busy && <InlineMessage role="note">修改未保存，保存配置后生效。</InlineMessage>}
         {message && (
           <InlineMessage
             variant={message === "已保存" ? "success" : "error"}

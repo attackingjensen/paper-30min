@@ -105,7 +105,10 @@ export function App() {
   const layout = usePanelLayout();
   const { left, right, setLeft, setRight } = layout;
   const [settings, setSettingsState] = useState<string | null>(null);
-  const skillDirty = useRef(false);
+  const settingsDirty = useRef(false);
+  const setSettingsDirty = useCallback((dirty: boolean) => {
+    settingsDirty.current = dirty;
+  }, []);
   const navigationRequest = useRef(0);
   const [resultTarget, setResultTarget] = useState<{
     request: number;
@@ -133,10 +136,11 @@ export function App() {
     reply?.(confirmed);
   }
   async function setSettings(value: string | null) {
-    if (settings === "skills" && value !== settings && skillDirty.current) {
+    if (value !== settings && settingsDirty.current) {
+      const subject = settings === "skills" ? "提示词" : "模型配置";
       const confirmed = await confirmAction({
-        title: "未保存的提示词",
-        description: "放弃尚未保存的提示词编辑并离开？",
+        title: `未保存的${subject}`,
+        description: `放弃对${subject}的修改并离开？`,
         confirmLabel: "放弃并离开",
       });
       if (!confirmed) return;
@@ -194,7 +198,7 @@ export function App() {
   const correctionTabs = useRef(new Map<string, CorrectionDrafts>());
   useEffect(() => {
     const protect = (event: BeforeUnloadEvent) => {
-      if ([...correctionTabs.current.values()].some((tab) => tab.size)) {
+      if (settingsDirty.current || [...correctionTabs.current.values()].some((tab) => tab.size)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -875,13 +879,9 @@ export function App() {
                   </div>
                 </>
               ) : settings === "agent" || settings === "proxy" || settings === "search" ? (
-                <AgentSettingsForm key={settings} section={settings} />
+                <AgentSettingsForm key={settings} section={settings} onDirty={setSettingsDirty} />
               ) : settings === "skills" ? (
-                <ProductSkillsForm
-                  onDirty={(dirty) => {
-                    skillDirty.current = dirty;
-                  }}
-                />
+                <ProductSkillsForm onDirty={setSettingsDirty} />
               ) : settings === "parsing" ? (
                 <ParsingSettingsForm />
               ) : (
