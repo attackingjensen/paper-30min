@@ -1,16 +1,26 @@
 import type { ChatAttachment } from "../shared/chat-input";
 
+export interface SelectionRange {
+  from: number;
+  to: number;
+}
+
 interface Composer {
   active: string;
   text: string;
   attachments: ChatAttachment[];
+  selections: SelectionRange[];
+}
+
+function emptyDraft(active: string): Composer {
+  return { active, text: "", attachments: [], selections: [] };
 }
 
 export class SessionDrafts {
   private readonly drafts = new Map<string, Composer>();
   private readonly listeners = new Set<() => void>();
   private readonly consumed = new WeakSet<{ text: string }>();
-  private current: Composer = { active: "", text: "", attachments: [] };
+  private current = emptyDraft("");
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -24,25 +34,53 @@ export class SessionDrafts {
   }
 
   select(active: string) {
-    this.show(this.drafts.get(active) ?? { active, text: "", attachments: [] });
+    this.show(this.drafts.get(active) ?? emptyDraft(active));
   }
 
   detached(sessions: readonly { id: string }[]) {
     return Array.from(this.drafts.keys()).filter((id) => !sessions.some((session) => session.id === id));
   }
 
-  edit(change: Partial<Pick<Composer, "text" | "attachments">>) {
-    const view = { ...this.current, ...change };
+  private save(view: Composer) {
     if (view.text || view.attachments.length) this.drafts.set(view.active, view);
     else this.drafts.delete(view.active);
     this.show(view);
   }
 
+  edit(change: Partial<Pick<Composer, "text" | "attachments">>, replaced?: SelectionRange) {
+    const view = { ...this.current, ...change };
+    const { text, selections } = this.current;
+    if (selections.length && view.text !== text) {
+      const delta = view.text.length - text.length;
+      let start = replaced?.from ?? 0;
+      let end = replaced?.to ?? text.length;
+      if (!replaced) {
+        while (start < end && text[start] === view.text[start]) start++;
+        while (end > start && end + delta > start && text[end - 1] === view.text[end + delta - 1]) end--;
+      }
+      view.selections = selections.flatMap((selection) => {
+        const { from, to } = selection;
+        if (to <= start) return [selection];
+        if (from >= end) return [{ from: from + delta, to: to + delta }];
+        return [];
+      });
+    }
+    this.save(view);
+  }
+
   ask(action: { text: string }) {
     if (this.consumed.has(action)) return;
     this.consumed.add(action);
-    const { text } = this.current;
-    this.edit({ text: text ? text + "\n" + action.text : action.text });
+    const { text, selections } = this.current;
+    const next = text ? text + "\n" + action.text : action.text;
+    this.save({ ...this.current, text: next, selections: [...selections, { from: text.length, to: next.length }] });
+  }
+
+  removeSelection(selection: SelectionRange) {
+    const { text, selections } = this.current;
+    if (!selections.includes(selection)) return;
+    const { from, to } = selection;
+    this.edit({ text: text.slice(0, from) + text.slice(to) }, selection);
   }
 
   bind(session: string, submitted: Composer) {

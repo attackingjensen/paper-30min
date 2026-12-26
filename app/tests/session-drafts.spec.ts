@@ -34,3 +34,31 @@ test("首条消息绑定新会话，迟到的发送结果不清除新输入", ()
   sessions.sent(submitted);
   expect(sessions.snapshot().text).toBe("新问题");
 });
+
+test("前置编辑后可逐段移除选区，保留相同的手写文字和补充", () => {
+  const drafts = new SessionDrafts();
+  drafts.edit({ text: "第一段" });
+  drafts.ask({ text: "第一段" });
+  drafts.ask({ text: "第二段" });
+  drafts.edit({ text: "我的问题 " + drafts.snapshot().text });
+  drafts.edit({ text: drafts.snapshot().text + "，请解释" });
+  expect(drafts.snapshot().selections).toHaveLength(2);
+  drafts.removeSelection(drafts.snapshot().selections[0]);
+  expect(drafts.snapshot().text).toBe("我的问题 第一段\n第二段，请解释");
+  drafts.removeSelection(drafts.snapshot().selections[0]);
+  expect(drafts.snapshot().text).toBe("我的问题 第一段，请解释");
+  expect(drafts.snapshot().selections).toHaveLength(0);
+});
+
+test("用户改写过的选区变为普通草稿，旧移除操作不能删除改写", () => {
+  const drafts = new SessionDrafts();
+  drafts.ask({ text: "第一段" });
+  drafts.ask({ text: "第二段" });
+  const first = drafts.snapshot().selections[0];
+  drafts.edit({ text: "改写后的内容\n第二段" });
+  drafts.removeSelection(first);
+  expect(drafts.snapshot().text).toBe("改写后的内容\n第二段");
+  expect(drafts.snapshot().selections).toHaveLength(1);
+  drafts.removeSelection(drafts.snapshot().selections[0]);
+  expect(drafts.snapshot().text).toBe("改写后的内容");
+});
