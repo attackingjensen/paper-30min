@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:13Z'
-updated_date: '2026-12-26T09:39:06Z'
+updated_date: '2026-12-26T15:33:21Z'
 field_updated_at:
   status: '2026-12-26T09:31:37.813Z'
   assignee: '2026-12-26T09:16:37.842Z'
-  content: '2026-12-26T09:39:06.422Z'
+  content: '2026-12-26T15:33:21.201Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -70,5 +70,5 @@ PR #212 · 082c598。Windows 生产构建、变更文件格式和 lint 通过。
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-工作台、导航及文件树迁到 Tailwind，双卡片独立滚动。窄窗按需覆盖 Agent，极窄时首屏收起两栏。专项已通过，PR 保持开放。
+工作台、导航及文件树迁到 Tailwind，双卡片独立滚动。窄窗按需覆盖 Agent，极窄时首屏收起两栏。专项验证通过，PR #212 已合入 main（0aab557）。
 <!-- SECTION:FINAL_SUMMARY:END -->
