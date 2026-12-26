@@ -8,6 +8,7 @@ import {
 import type { TranslationLanguage } from "../../shared/translation/contracts";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { EmptyState, InlineMessage } from "../ui/Feedback";
 
 const reason = {
   "source-changed": "原文已变化",
@@ -115,10 +116,10 @@ export function ReaderAnnotations({
   return (
     <Dialog open title="高亮与批注" onClose={onClose} allowDismiss={!busy}>
       <section aria-label="高亮与批注" className="reader-annotations">
-        {error && <p role="alert">{error}</p>}
-        {entries.length === 0 && <p>暂无高亮或批注。</p>}
+        {error && <InlineMessage variant="error">{error}</InlineMessage>}
+        {entries.length === 0 && <EmptyState>暂无高亮或批注。</EmptyState>}
         {entries.map(({ record, message, slices }) => (
-          <div key={record.id}>
+          <div key={record.id} className="reader-annotation">
             <p className="tw:text-muted">
               {record.kind === "note" ? "批注" : "高亮"} ·{" "}
               {record.selection.view.kind === "translation" ? "译文" : "原文"}

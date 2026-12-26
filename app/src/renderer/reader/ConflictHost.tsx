@@ -284,11 +284,7 @@ export function ConflictHost({
           const choice = state.resolutions[conflict.id];
           const isAsset = conflict.type === "asset";
           return (
-            <li
-              key={conflict.id}
-              className={`conflict-item ${choice ? "resolved" : "unresolved"}`}
-              data-conflict-id={conflict.id}
-            >
+            <li key={conflict.id} className="conflict-item" data-conflict-id={conflict.id}>
               <div className="conflict-item-header">
                 <span className={`conflict-type conflict-type-${conflict.type}`}>
                   {conflictTypeLabels[conflict.type]}
@@ -329,7 +325,6 @@ export function ConflictHost({
                   type="button"
                   disabled={busy || choice === "current"}
                   aria-pressed={choice === "current"}
-                  className={choice === "current" ? "selected" : ""}
                   onClick={() => void resolve(conflict.id, "current")}
                 >
                   保留 current
@@ -338,7 +333,6 @@ export function ConflictHost({
                   type="button"
                   disabled={busy || choice === "candidate"}
                   aria-pressed={choice === "candidate"}
-                  className={choice === "candidate" ? "selected" : ""}
                   onClick={() => void resolve(conflict.id, "candidate")}
                 >
                   采用 candidate
@@ -348,11 +342,7 @@ export function ConflictHost({
           );
         })}
       </ol>
-      {ordered.length === 0 && (
-        <EmptyState className="conflict-empty">
-          候选与 current 无冲突；确认后将按 changeset 发布新 revision。
-        </EmptyState>
-      )}
+      {ordered.length === 0 && <EmptyState>候选与 current 无冲突；确认后将按 changeset 发布新 revision。</EmptyState>}
       <div className="conflict-publish">
         <Button
           type="button"

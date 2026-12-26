@@ -250,7 +250,8 @@ test("reader 内部引用点击定位目标并聚焦；未解析引用保留文�
   await reader.locator(`[data-atom-id="${ids.footnoteRef}"]`).click();
   const footnote = reader.locator(`[data-unit-id="${ids.footnote}"]`);
   await expect(footnote).toBeInViewport();
-  await expect(footnote).toHaveClass(/reader-jump-target/);
+  await expect(footnote).toHaveAttribute("data-reader-jump-target", "true");
+  await expect(footnote).toBeFocused();
   // 交叉引用 → 目标段落。
   await reader.locator(`[data-atom-id="${ids.resolvedRef}"]`).click();
   await expect(reader.locator(`[data-unit-id="${ids.target}"]`)).toBeInViewport();

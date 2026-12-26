@@ -4,6 +4,7 @@ import { createContext, memo, use, useMemo, useState } from "react";
 import katex from "katex";
 import type { ReaderAtom, ReaderInlinePart, ReaderSentence, ReaderUnitContent } from "../../shared/reader/projection";
 import type { TranslationSentenceView, TranslationUnitView } from "../../shared/reader/translation-view";
+import { Button } from "../ui/Button";
 
 const desktop = window.desktop;
 
@@ -91,14 +92,14 @@ function SentenceBody({
             已过期
           </span>
           {translation.sourceParts && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               className="reader-stale-source-toggle"
               aria-expanded={showSource}
               onClick={() => (expansion ? expansion.toggle(sentence.sentenceId) : setLocalExpanded((value) => !value))}
             >
               {showSource ? "收起原文" : "查看最新原文"}
-            </button>
+            </Button>
           )}
           {showSource && translation.sourceParts && (
             <span className="reader-stale-source" data-stale-source={sentence.sentenceId}>

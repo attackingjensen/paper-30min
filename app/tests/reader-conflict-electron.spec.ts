@@ -254,13 +254,24 @@ test("reader 冲突宿主：逐项解决前不能发布，采用 candidate 后�
   // 未解决时发布按钮禁用。
   const publishButton = host.getByRole("button", { name: "发布候选为新 current" });
   await expect(publishButton).toBeDisabled();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await expect.poll(() => host.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect
+    .poll(() => first.locator(".conflict-sides").evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true);
   // 逐项解决：全部采用 candidate。
   for (let index = 0; index < count; index++) {
-    await items.nth(index).getByRole("button", { name: "采用 candidate" }).click();
-    await expect(items.nth(index)).toHaveClass(/resolved/);
+    const item = items.nth(index);
+    await item.getByRole("button", { name: "采用 candidate" }).click();
+    await expect(item.getByRole("button", { name: "采用 candidate", pressed: true })).toBeDisabled();
+    await expect(item.getByRole("button", { name: "保留 current", pressed: false })).toBeEnabled();
+    await expect(item.locator(".conflict-state")).toHaveText("已选择：采用 candidate");
   }
   await expect(host.locator(".conflict-count")).toContainText("未解决 0");
   await expect(publishButton).toBeEnabled();
+  await page.screenshot({ path: "test-results/reader-conflict-narrow.png" });
+  await page.setViewportSize({ width: 1440, height: 960 });
   // 解决期间 current 未被推进。
   const during = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(during.currentRevision?.revisionId).toBe(edited.revisionId);
@@ -288,7 +299,7 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   const first = host.locator(".conflict-item").first();
   const conflictId = await first.getAttribute("data-conflict-id");
   await first.getByRole("button", { name: "保留 current" }).click();
-  await expect(first).toHaveClass(/resolved/);
+  await expect(first.getByRole("button", { name: "保留 current", pressed: true })).toBeDisabled();
   await expect(first.locator(".conflict-state")).toContainText("保留 current");
   // 关闭宿主后重新检查更新：同一候选身份重载，解决状态来自存储。
   await host.getByRole("button", { name: "返回阅读" }).click();
@@ -297,7 +308,7 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   const reopened = reader.locator(".conflict-host");
   await expect(reopened).toBeVisible({ timeout: 30000 });
   const same = reopened.locator(`[data-conflict-id="${conflictId}"]`);
-  await expect(same).toHaveClass(/resolved/);
+  await expect(same.getByRole("button", { name: "保留 current", pressed: true })).toBeDisabled();
   await expect(same.locator(".conflict-state")).toContainText("保留 current");
   // current 仍是本地修正版本。
   const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
@@ -319,7 +330,7 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   // 逐项解决并等待落盘呈现：慢 runner 上不得把未消费的点击当成已解决。
   for (let index = 0; index < count; index++) {
     await items.nth(index).getByRole("button", { name: "保留 current" }).click();
-    await expect(items.nth(index)).toHaveClass(/resolved/);
+    await expect(items.nth(index).getByRole("button", { name: "保留 current", pressed: true })).toBeDisabled();
   }
   await expect(host.getByRole("button", { name: "发布候选为新 current" })).toBeEnabled();
   // 另一操作经 IPC 推进 current。
@@ -363,8 +374,7 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   await host.getByRole("button", { name: "发布候选为新 current" }).click();
   await expect(host.locator(".conflict-error").filter({ hasText: "已被另一操作推进" })).toBeVisible();
   await expect(host.locator(".conflict-error").filter({ hasText: "baseMismatch" })).toBeVisible();
-  // 解决结果保留：全部项仍是 resolved。
-  for (let index = 0; index < count; index++) await expect(items.nth(index)).toHaveClass(/resolved/);
+  await expect(host.getByRole("button", { name: "保留 current", pressed: true })).toHaveCount(count);
   // current 是外部推进结果，正文仍可读。
   const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(current.currentRevision?.revisionId).toBe(advanced.revisionId);

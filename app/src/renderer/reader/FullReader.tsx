@@ -1102,10 +1102,10 @@ export function FullReader({
       ? 0
       : container.scrollTop + target.getBoundingClientRect().top - top - 12;
     viewport.current?.save();
-    target.classList.add("reader-jump-target");
+    target.dataset.readerJumpTarget = "true";
     target.setAttribute("tabindex", "-1");
     target.focus({ preventScroll: true });
-    window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
+    window.setTimeout(() => target.removeAttribute("data-reader-jump-target"), 2000);
     return target;
   }, []);
   const locateResult = useCallback(
@@ -1365,7 +1365,7 @@ export function FullReader({
           </p>
         )}
         {facts.authors.length > 0 && <p className="reader-authors">{facts.authors.join("、")}</p>}
-        {facts.canonicalId && <p className="reader-source muted">arXiv {facts.canonicalId}</p>}
+        {facts.canonicalId && <p className="reader-source">arXiv {facts.canonicalId}</p>}
         {annotationMessage && !annotationDraft && !annotationPanel && (
           <InlineMessage>{annotationMessage}</InlineMessage>
         )}
