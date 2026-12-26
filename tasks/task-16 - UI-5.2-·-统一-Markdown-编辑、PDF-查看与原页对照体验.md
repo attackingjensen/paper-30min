@@ -4,10 +4,10 @@ title: UI 5.2 · 统一 Markdown 编辑、PDF 查看与原页对照体验
 status: In Progress
 assignee: []
 created_date: '2026-12-26T09:12:37Z'
-updated_date: '2026-12-26T13:45:44Z'
+updated_date: '2026-12-26T13:46:47Z'
 field_updated_at:
   status: '2026-12-26T13:45:44.214Z'
-  content: '2026-12-26T13:45:44.214Z'
+  content: '2026-12-26T13:46:47.329Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -48,5 +48,5 @@ workflow_history:
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-基于 TASK-15 验收提交。分开改 Markdown、PDF 查看和正文定位；主工作树统一接入页签，来源使用已保存快照和真实页码，恢复阅读、窄窗与错误行为用 Electron 验收。"2026-12-26T13:45:39.297Z	15	区分重试和原任务恢复	受理结果不明时须避免重复收费。重开测试改用新窗口定位按钮	evidence/15-recovery-before.log, evidence/15-confirm.log, evidence/15-fast.log	受控服务复测通过
+基于 TASK-15 验收提交。分开改 Markdown、PDF 查看和正文定位。主工作树统一接入页签，来源使用已保存快照和真实页码，恢复阅读、窄窗与错误行为用 Electron 验收。
 <!-- SECTION:PLAN:END -->
