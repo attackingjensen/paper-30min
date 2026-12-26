@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T06:58:34Z'
-updated_date: '2026-12-26T07:38:48Z'
+updated_date: '2026-12-26T07:39:22Z'
 field_updated_at:
   status: '2026-12-26T07:31:11.096Z'
   assignee: '2026-12-26T07:31:11.096Z'
-  content: '2026-12-26T07:38:48.613Z'
+  content: '2026-12-26T07:39:22.953Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -36,6 +36,7 @@ modified_files:
   - app/src/renderer/style.css
   - app/src/renderer/ui/Dialog.tsx
   - app/src/renderer/ui/primitives.css
+  - app/knip.jsonc
 priority: high
 type: enhancement
 ordinal: 7000
