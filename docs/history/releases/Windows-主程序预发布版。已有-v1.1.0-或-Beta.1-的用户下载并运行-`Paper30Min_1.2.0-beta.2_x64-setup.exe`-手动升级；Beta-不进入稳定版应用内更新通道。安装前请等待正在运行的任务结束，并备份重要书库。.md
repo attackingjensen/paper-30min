@@ -1,15 +1,15 @@
 ---
 id: doc-24
-title: >-
-  Windows 主程序预发布版。已有 v1.1.0 或 Beta.1 的用户下载并运行
-  `Paper30Min_1.2.0-beta.2_x64-setup.exe` 手动升级；Beta
-  不进入稳定版应用内更新通道。安装前请等待正在运行的任务结束，并备份重要书库。
+title: Paper30Min v1.2.0-beta.2
 created_date: '2026-12-26T04:38:31Z'
+updated_date: '2026-12-26T04:40:04Z'
 labels:
   - history
   - releases
 ---
 > 历史资料，仅适用于当时的版本和样本。[原文](https://github.com/attackingjensen/paper-30min/blob/527dc6b723078fb7dd02ffa836ff18767a48a972/docs/releases/v1.2.0-beta.2.md)
+
+这是 Windows 主程序预发布版。已有 v1.1.0 或 Beta.1 的用户下载并运行 `Paper30Min_1.2.0-beta.2_x64-setup.exe` 手动升级；Beta 不进入稳定版应用内更新通道。安装前请等待正在运行的任务结束，并备份重要书库。
 
 ## 本次修复
 
