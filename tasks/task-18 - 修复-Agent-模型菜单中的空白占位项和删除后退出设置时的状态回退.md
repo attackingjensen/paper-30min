@@ -4,10 +4,10 @@ title: 修复 Agent 模型菜单中的空白占位项和删除后退出设置时
 status: Done
 assignee: []
 created_date: '2026-12-26T11:27:54Z'
-updated_date: '2026-12-26T13:30:09Z'
+updated_date: '2026-12-26T13:46:48Z'
 field_updated_at:
   status: '2026-12-26T13:30:09.114Z'
-  content: '2026-12-26T13:30:09.114Z'
+  content: '2026-12-26T13:46:48.623Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -62,10 +62,12 @@ npm run test:fast 通过 721 项。隔离配置和受控服务下，以下 Elect
 npx playwright test --config=playwright.electron.config.ts -g 'desktop-agent-model-electron|Agent 模型菜单|Agent 模型删除|百炼思考配置|Exa 密钥设置|旧单模型配置|单服务密钥|模型设置在服务|Pi 原生对话|UI 未保存提示词|Responses 与 Anthropic|Agent 回复排版|窗口关闭保护'
 
 仅 Agent 模型页新增保护。编辑后即使手动改回原值仍提示，直到保存或明确放弃。未调用真实付费模型。全量 Electron 交由 CI 运行。已执行 validation finish task-18，PR 尚未合并或发布。
+
+2026-12-26 合并验收。PR #217 的 head a2d2057 通过 Electron CI 的 Windows、Ubuntu 两项检查，运行记录 https://github.com/attackingjensen/paper-30min/actions/runs/51954377151 。独立验证在 Windows 隔离配置上对比 4f5404f 加回归测试与 a2d2057，旧版两项失败，修复版两项通过，另复现旧版删除服务后返回无提示。合并提交 2fe8fa8 的文件树与验收版本完全一致。已登记 validation finish 和 merged，验证资料归档，临时工作树已移除，未发布。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR https://github.com/attackingjensen/paper-30min/pull/217 已提交。空白行仅供编辑，菜单与发送目标只接受已填写 ID 的模型。保留有效选择，删除后提示待保存，返回或切页时可继续编辑或放弃。
+PR https://github.com/attackingjensen/paper-30min/pull/217 已合入 main，提交 2fe8fa8。空白行仅供编辑，菜单与发送目标只接受已填写 ID 的模型。保留有效选择，删除后提示待保存，返回或切页时可继续编辑或放弃。
 <!-- SECTION:FINAL_SUMMARY:END -->
