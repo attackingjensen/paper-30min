@@ -1,13 +1,13 @@
 ---
 id: TASK-15
 title: UI 5.1 · 统一设置、导入解析与异常恢复界面
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T09:12:33Z'
-updated_date: '2026-12-26T13:45:41Z'
+updated_date: '2026-12-26T14:01:35Z'
 field_updated_at:
-  status: '2026-12-26T13:31:31.031Z'
-  content: '2026-12-26T13:45:41.947Z'
+  status: '2026-12-26T14:01:35.045Z'
+  content: '2026-12-26T14:01:35.045Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -35,6 +35,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-26T13:45:41Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-26T14:01:35Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -62,4 +65,12 @@ workflow_history:
 设置表单 9b42ed6。旧版 Electron 已复现离开丢草稿；模型多服务、代理错误、搜索密钥、解析 Token 和 Skill 重载确认复验通过。来源更新受控 404 后重试、停止及核验损坏重读通过。现行格式 1 工作台测试仍要求读写旧开发工程，本任务保留兼容并标注旧格式，未执行 doc-12 中停用旧开发工程的变更。
 
 Windows 构建、check:fast 与 Electron 通过。desktop、reader-source、reader-conflict、pdf-import、arxiv-import、arxiv-pdf-fallback 覆盖窄窗、旧书库不写入、旧工程标识、未就绪、核验损坏、更新中断。修正测试在重开后仍引用旧窗口的问题后，复跑回执缺失、拒绝上传后重开、远端失败后窄窗重开，三项通过。取消重试不新增上传，补号继续沿用原服务任务。
+
+同步主干 #217 后新增与删除模型、空白模型过滤、保留选择及密钥重启等 6 个 Electron 测试通过。共同验收于 feat/settings-reader-15-16，PR https://github.com/attackingjensen/paper-30min/pull/219，head 14f5dde。Windows Node 24 生产构建、npm run check:fast、架构、类型感知 lint 通过，依赖检查 0 high/critical，5 low/moderate。当前检出有历史 CRLF，改动文件格式检查和全新 LF 检出全仓 271 文件格式检查通过。npm run test:fast 首轮 720 通过，1 项 worker 在 0ms 退出，单独复跑 arxiv-transport.spec.ts 全部 21 项通过。桌面使用隔离配置和受控服务，未调用真实付费服务，完整 Windows 桌面回归和 Linux 检查在 CI 运行中。未合并或发布。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Task 15 与 Task 16 已合提 PR #219。表单统一保护草稿，PDF 与 arXiv 失败恢复按受理状态区分操作并保留原件，核验失败可重读。旧开发工程沿用现有兼容行为。
+<!-- SECTION:FINAL_SUMMARY:END -->
