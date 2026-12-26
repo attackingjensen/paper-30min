@@ -85,7 +85,7 @@
 }
 .chat-message.user .message-head,
 .chat-message.assistant + .chat-message.assistant .message-head {
-  @apply tw:mb-0 tw:justify-end;
+  @apply tw:relative tw:mb-0 tw:justify-end;
 }
 .chat-message.user .message-head > span,
 .chat-message.assistant + .chat-message.assistant .message-head > span {
