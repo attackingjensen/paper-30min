@@ -1,9 +1,14 @@
 ---
 id: TASK-10
 title: UI 2.1 · 统一首页、最近工程与新建入口
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-26T09:12:10Z'
+updated_date: '2026-12-26T09:16:34Z'
+field_updated_at:
+  status: '2026-12-26T09:16:34.156Z'
+  assignee: '2026-12-26T09:16:34.156Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -22,6 +27,9 @@ ordinal: 10000
 workflow_history:
   - at: '2026-12-26T09:12:11Z'
     status: To Do
+  - at: '2026-12-26T09:16:34Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
