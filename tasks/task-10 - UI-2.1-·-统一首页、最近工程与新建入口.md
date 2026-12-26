@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:10Z'
-updated_date: '2026-12-26T09:17:19Z'
+updated_date: '2026-12-26T09:27:40Z'
 field_updated_at:
   status: '2026-12-26T09:16:34.156Z'
   assignee: '2026-12-26T09:16:34.156Z'
-  content: '2026-12-26T09:17:19.769Z'
+  content: '2026-12-26T09:27:40.477Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -22,6 +22,13 @@ documentation:
   - doc-4
   - doc-5
   - doc-12
+modified_files:
+  - app/src/renderer/App.tsx
+  - app/src/renderer/ArxivProjectDialog.tsx
+  - app/src/renderer/ProjectLocation.tsx
+  - app/src/renderer/home.css
+  - app/src/renderer/style.css
+  - app/tests/desktop.spec.ts
 priority: high
 type: enhancement
 ordinal: 10000
@@ -51,3 +58,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 保留现有创建流程与工程归属。复用 Tailwind 控件整理首页和两种创建表单，移除替代的首页样式。在 Electron 检查窄窗键盘、取消还焦、重名及无法访问时的恢复、新建与重开。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+独立工作树 cdcae20。复现创建错误只在遮罩后显示，改为表单内报告。生产构建、类型感知 lint、Knip 和 Electron 专项 11 项通过。两种入口共用位置和路径预览，窄窗已核对长名称、同名、重新选择及取消还焦。待主分支工作树集成复验。
+<!-- SECTION:NOTES:END -->
