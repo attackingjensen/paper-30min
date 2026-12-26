@@ -55,8 +55,19 @@ async function readSource(
   }
 }
 
-/** 每次只读取并解析一个成果文件。候选链接仍须根据论文与 revision 校验。 */
-export async function* scanResultMarkdown(root: string, signal?: AbortSignal): AsyncGenerator<ScanResult> {
+function readDraft(source: string, budget: { remaining: number }) {
+  const bytes = Buffer.byteLength(source);
+  if (bytes > resultFileByteLimit) return { reason: "file-budget" } as const;
+  if (bytes > budget.remaining) return { reason: "scan-budget" } as const;
+  budget.remaining -= bytes;
+  return { source };
+}
+
+export async function* scanResultMarkdown(
+  root: string,
+  signal?: AbortSignal,
+  drafts?: ReadonlyMap<string, string>,
+): AsyncGenerator<ScanResult> {
   signal?.throwIfAborted();
   const canonicalRoot = await fs.realpath(root);
   const files = await listProjectFiles(canonicalRoot, "result-markdown", signal);
@@ -64,9 +75,13 @@ export async function* scanResultMarkdown(root: string, signal?: AbortSignal): A
   for (const entry of files) {
     signal?.throwIfAborted();
     const relative = entry.path;
-    const read = await readSource(path.join(canonicalRoot, relative), budget, signal).catch(() => ({
-      reason: "read-failed" as const,
-    }));
+    const draft = drafts?.get(relative);
+    const read =
+      draft !== undefined
+        ? readDraft(draft, budget)
+        : await readSource(path.join(canonicalRoot, relative), budget, signal).catch(() => ({
+            reason: "read-failed" as const,
+          }));
     signal?.throwIfAborted();
     if ("reason" in read) {
       yield { path: relative, status: "skipped", reason: read.reason };

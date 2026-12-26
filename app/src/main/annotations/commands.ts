@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Schema from "typebox/schema";
-import { ReaderSelectionSchema, type ReaderSelection } from "../../shared/reader/reader-selection.js";
+import { ReaderSelectionSchema } from "../../shared/reader/reader-selection.js";
 import { documentAnchorDependencies } from "../../shared/document/anchor.js";
 import { editAnnotationComment } from "../../shared/annotations/records.js";
 import type { AnnotationMutation } from "../../shared/annotations/commands.js";
@@ -15,7 +15,7 @@ import { readAnnotationStore, writeAnnotationStore } from "./store.js";
 const selectionSchema = Schema.Compile(ReaderSelectionSchema);
 
 /** Validate renderer selections against the current document and translation. */
-async function validateSelection(root: string, value: unknown): Promise<ReaderSelection> {
+export async function validateSelection(root: string, value: unknown) {
   if (!selectionSchema.Check(value)) throw new Error("批注选区结构无效。");
   const opened = await openProject(root);
   if (opened.currentRevision?.revisionId !== value.baseRevision) throw new Error("批注选区 revision 已变化。");
@@ -42,8 +42,9 @@ async function validateSelection(root: string, value: unknown): Promise<ReaderSe
       throw new Error("译文选区 quote 不匹配。");
     if (view.ranges.some((range) => index.sentences.get(range.sentenceId)?.status !== "ready"))
       throw new Error("译文选区已过期。");
+    return { selection: value, tree, translation: { language: view.language, index } };
   }
-  return value;
+  return { selection: value, tree };
 }
 
 /** The sidecar hash protects the complete read/modify/write against concurrent edits. */
@@ -60,7 +61,7 @@ export async function mutateAnnotation(root: string, revisionId: string, mutatio
       (mutation.kind === "note" && !mutation.comment.trim())
     )
       throw new Error("批注内容无效。");
-    const selection = await validateSelection(opened.root, mutation.selection);
+    const { selection } = await validateSelection(opened.root, mutation.selection);
     sidecar.records.push({
       id: randomUUID(),
       kind: mutation.kind,

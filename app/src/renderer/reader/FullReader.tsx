@@ -1,3 +1,7 @@
+import { Fragment } from "react";
+import type { ResultCard } from "../../shared/results";
+import type { MarkdownDraft } from "../useMarkdownDocuments";
+import { ReaderResults, resultAnchor, ResultIssues, useReaderResults, type OpenResult } from "./ReaderResults";
 import type { CorrectionDrafts } from "./correction-draft";
 // Full 全文阅读器（SPEC-reader §1–2，paper-30min-qa3.1）。
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
@@ -388,12 +392,18 @@ const ReaderBlocks = memo(function ReaderBlocks({
   state,
   view,
   drafts,
+  results,
+  onLocate,
+  onOpenResult,
   onNavigate,
   onRetranslate,
 }: {
   state: ReaderState;
   view: { projection: TranslationProjection; units: TranslationUnitView[] } | null;
   drafts: CorrectionDrafts;
+  results: Map<string, ResultCard[]>;
+  onLocate: (card: ResultCard) => void;
+  onOpenResult: OpenResult;
   onNavigate: (unitId: string) => void;
   onRetranslate?: (unitId: string) => void;
 }) {
@@ -403,7 +413,7 @@ const ReaderBlocks = memo(function ReaderBlocks({
   const sections = view?.projection.sections;
   const rawBlocks = view?.projection.rawBlocks;
   const onCorrect = onRetranslate ? undefined : (unitId: string) => drafts.select(unitId);
-  return projection.items.map((item) => {
+  function renderBlock(item: ReaderItem) {
     switch (item.kind) {
       case "section": {
         if (!item.title) return null;
@@ -467,7 +477,29 @@ const ReaderBlocks = memo(function ReaderBlocks({
           />
         );
     }
-  });
+  }
+  return (
+    <div className="tw:@container">
+      <div
+        className={
+          results.size
+            ? "tw:@min-[680px]:grid tw:@min-[680px]:grid-cols-[minmax(0,1fr)_200px] tw:gap-x-4 tw:@min-[680px]:[&>:not(aside)]:col-start-1"
+            : undefined
+        }
+      >
+        {projection.items.map((item) => {
+          const id = item.kind === "section" ? item.sectionId : item.blockId;
+          const cards = results.get(id);
+          return (
+            <Fragment key={id}>
+              {renderBlock(item)}
+              {cards && <ReaderResults cards={cards} onLocate={onLocate} onOpen={onOpenResult} />}
+            </Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
 });
 
 /** 选区工具条状态：逻辑映射结果和原生选区；revision/代际切换即失效。
@@ -486,6 +518,8 @@ export function FullReader({
   toolbarHost,
   root,
   epoch = 0,
+  markdownDrafts,
+  onOpenResult,
   onAsk,
   savedPosition = null,
   onPosition,
@@ -494,6 +528,8 @@ export function FullReader({
   drafts: CorrectionDrafts;
   toolbarHost: HTMLDivElement | null;
   epoch?: number;
+  markdownDrafts: ReadonlyMap<string, MarkdownDraft>;
+  onOpenResult: OpenResult;
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
   onAsk?: (action: { text: string }) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
@@ -502,6 +538,9 @@ export function FullReader({
   onPosition?: (position: ReadingPosition) => void;
 }) {
   const [state, setState] = useState<ReaderState | null>(null);
+  const [copyError, setCopyError] = useState("");
+  const [resultEpoch, setResultEpoch] = useState(0);
+  const results = useReaderResults(root, state, markdownDrafts, epoch + resultEpoch);
   const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
@@ -647,6 +686,16 @@ export function FullReader({
 
   useEffect(() => {
     const stop = desktop.watchProject(root, (changes) => {
+      if (
+        changes.some(
+          (change) =>
+            change.kind === "directory" ||
+            change.kind === "document" ||
+            change.kind === "translation" ||
+            change.kind === "recover",
+        )
+      )
+        setResultEpoch((value) => value + 1);
       if (changes.some((change) => change.kind === "recover" || change.kind === "current")) {
         setLocalEpoch((value) => value + 1);
       } else refreshSidecars(changes);
@@ -818,6 +867,7 @@ export function FullReader({
         degraded = true;
       }
     }
+    setCopyError("");
     setToolbar({
       range,
       quote,
@@ -1020,6 +1070,30 @@ export function FullReader({
     window.setTimeout(() => target.classList.remove("reader-jump-target"), 2000);
     return target;
   }, []);
+  const locateResult = useCallback(
+    (card: ResultCard) => {
+      void desktop
+        .query({ type: "coreResolveAnchorLink", root, url: card.occurrences[0].url })
+        .then((target) => {
+          if (target.revisionId !== stateRef.current?.revisionId) throw new Error("正文已更新，请重新定位。");
+          jumpTo(positionAnchorSelector(resultAnchor(target.anchor)));
+        })
+        .catch((error: Error) => setAnnotationMessage(error.message));
+    },
+    [jumpTo, root],
+  );
+
+  async function copyLink(selection: ReaderSelection) {
+    try {
+      const url = await desktop.query({ type: "coreCreateAnchorLink", root, selection });
+      if (!articleRef.current || stateRef.current !== state) return;
+      await navigator.clipboard.writeText(url);
+      setToolbar(null);
+    } catch (error) {
+      setCopyError((error as Error).message);
+    }
+  }
+
   const navigateUnit = useCallback((unitId: string) => jumpTo(`[data-unit-id="${unitId}"]`), [jumpTo]);
 
   // 来源更新入口（SPEC-reader §9.1）：显式检查新版本并构建候选；
@@ -1306,7 +1380,11 @@ export function FullReader({
             <Button onClick={() => setNotice(null)}>知道了</Button>
           </InlineMessage>
         )}
+        <ResultIssues issues={results.issues} error={results.error} />
         <ReaderBlocks
+          results={results.groups}
+          onLocate={locateResult}
+          onOpenResult={onOpenResult}
           state={state}
           view={view}
           drafts={drafts}
@@ -1340,6 +1418,12 @@ export function FullReader({
                 <Button disabled={annotationBusy} onClick={() => draftAnnotation(toolbar.selection!)}>
                   批注
                 </Button>
+                <Button onClick={() => void copyLink(toolbar.selection!)}>复制链接</Button>
+                {copyError && (
+                  <InlineMessage variant="error" role="alert">
+                    {copyError}
+                  </InlineMessage>
+                )}
               </>
             )}
           </SelectionToolbar>

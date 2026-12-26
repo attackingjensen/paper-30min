@@ -59,6 +59,7 @@ import type { ModelConfig } from "./agent-settings.js";
 import { readTranslationProjection } from "./translation/store.js";
 import { hasActiveTranslationTask, runProjectTranslation, stopTranslationTasks } from "./translation/run.js";
 import { mutateAnnotation } from "./annotations/commands.js";
+import { createAnchorLink, resultCards, resolveAnchorLink } from "./results/queries.js";
 import { readAnnotationStore } from "./annotations/store.js";
 
 import { tasks, isTask, type TaskContext } from "./task-registry.js";
@@ -127,6 +128,12 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       return tasks.list(await canonicalRoot(command.root));
     case "coreTaskStatus":
       return tasks.status(command.operationId);
+    case "coreCreateAnchorLink":
+      return createAnchorLink(command);
+    case "coreResultCards":
+      return resultCards(command);
+    case "coreResolveAnchorLink":
+      return resolveAnchorLink(command);
     case "coreAnnotationRead":
       return readAnnotationStore(command.root, command.revisionId);
     case "coreTranslationRead": {

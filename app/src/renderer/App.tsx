@@ -31,6 +31,8 @@ import type {
   DocumentTab,
   PdfPosition,
 } from "../shared/contracts";
+import type { ResultLocation } from "../shared/results";
+import { resultAnchor } from "./reader/ReaderResults";
 import { FullReader } from "./reader/FullReader";
 import { usePanelLayout } from "./usePanelLayout";
 import { DocumentActions, DocumentTabs } from "./DocumentTabs";
@@ -105,6 +107,12 @@ export function App() {
   const [settings, setSettingsState] = useState<string | null>(null);
   const skillDirty = useRef(false);
   const navigationRequest = useRef(0);
+  const [resultTarget, setResultTarget] = useState<{
+    request: number;
+    root: string;
+    path: string;
+    location: ResultLocation;
+  } | null>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
   const confirmationReply = useRef<((confirmed: boolean) => void) | null>(null);
   const directoryRequest = useRef(0);
@@ -361,6 +369,29 @@ export function App() {
       request,
     );
   }
+  async function openPaperLink(url: string) {
+    if (!root) return;
+    const request = ++navigationRequest.current;
+    const target = await desktop.query({ type: "coreResolveAnchorLink", root, url });
+    await openTab(
+      originalTab(""),
+      () => {
+        readerPositions.current[root] = {
+          revisionId: target.revisionId,
+          view: target.view ? "translation" : "source",
+          ...(target.view && { language: target.view.language }),
+          anchor: resultAnchor(target.anchor),
+          parentSectionId: null,
+          excerpt: "",
+          offsetWithinAnchor: -24,
+          scrollTop: 0,
+          capturedAt: new Date().toISOString(),
+        };
+      },
+      request,
+    );
+  }
+
   function enter(p: OpenedProject, pending: PdfRecovery | null = null) {
     directoryRequest.current++;
     setProject(p);
@@ -600,6 +631,20 @@ export function App() {
           toolbarHost={readerToolbar}
           root={root}
           epoch={readerRefresh}
+          markdownDrafts={documents.drafts}
+          onOpenResult={(path, location) => {
+            const request = ++navigationRequest.current;
+            void openPath(
+              path,
+              () => {
+                const tab = tabs.find((tab) => tab.path === path);
+                const view = tab && documents.views.get(tab.key);
+                if (view?.mode === "edit") view.mode = "read";
+                setResultTarget({ root, request, path, location });
+              },
+              request,
+            );
+          }}
           savedPosition={readerPositions.current[root] ?? null}
           onPosition={(position) => saveReaderPosition(root, position)}
           onAsk={(action) => {
@@ -624,6 +669,15 @@ export function App() {
           onChange={() => documents.changed(draft)}
           onSave={() => void documents.save(draft)}
           onOpen={openPath}
+          onPaperLink={openPaperLink}
+          target={
+            resultTarget &&
+            resultTarget.root === root &&
+            resultTarget.path === draft.path &&
+            resultTarget.request === navigationRequest.current
+              ? resultTarget.location
+              : undefined
+          }
           onPosition={(position) => {
             const updatePosition = (items: Tab[]) =>
               items.map((t) =>

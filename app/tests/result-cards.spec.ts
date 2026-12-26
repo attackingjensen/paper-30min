@@ -55,6 +55,16 @@ test("成果卡片逐文件核对正文，保留重复引用位置并隔离无�
       "source-changed",
     ]);
     expect(copy.cards[0]).toMatchObject({ title: "other.md", kind: "markdown", excerpt: "copy" });
+    const drafts = new Map([
+      ["notes/a.md", "Draft [result](" + first + ")"],
+      ["other.md", "No links"],
+    ]);
+    const updated = [];
+    for await (const row of scanResultCards(root, { tree }, undefined, drafts)) updated.push(row);
+    expect(updated).toMatchObject([
+      { path: "notes/a.md", cards: [{ excerpt: "Draft result", occurrences: [{ line: 1 }] }], diagnostics: [] },
+      { path: "other.md", cards: [] },
+    ]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -124,6 +134,7 @@ test("译文卡片按语言和精确选区分组，跨译文版本仍须核对�
       encodeAnchorLink({ tree }, randomUUID(), anchor),
     ];
     await fs.writeFile(path.join(root, "views.md"), urls.map((url) => `[ref](${url})`).join("\n\n"));
+    index.baseRevision = randomUUID();
     const scan = scanResultCards(root, { tree, translations: { zh: index } });
     const file = (await scan.next()).value;
     if (!file || file.status !== "checked") throw new Error("未读取译文卡片");

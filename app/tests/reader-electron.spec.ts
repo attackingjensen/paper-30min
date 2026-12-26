@@ -539,3 +539,66 @@ test("reader current 为空显示导入恢复状态；重开后正文与阅读�
   await expect(page.locator(".full-reader")).toBeVisible();
   await expect(page.locator(".full-reader").getByRole("heading", { name: "2 方法" })).toBeVisible();
 });
+
+test("reader 长文跨段选区复制成果回链，双向定位同一引用并隔离失效项", async () => {
+  const { created } = await complexProject("长文成果", 80);
+  await fs.mkdir(path.join(created.root, "notes"), { recursive: true });
+  await openFolder(created.root);
+  const reader = page.locator(".full-reader");
+  const target = reader.locator(".reader-unit-paragraph").filter({ hasText: /^Sample 40\./ });
+  await target.scrollIntoViewIfNeeded();
+  await target.evaluate((element) => {
+    const range = document.createRange();
+    range.setStart(element.querySelector("[data-start]")!.firstChild!, 0);
+    range.setEnd(element.nextElementSibling!.querySelector("[data-start]")!.firstChild!, 10);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  const copyLink = reader.getByRole("button", { name: "复制链接", exact: true });
+  await copyLink.click();
+  await expect(copyLink).toBeHidden();
+  const clipboard = () => desktop.evaluate(({ clipboard }) => clipboard.readText());
+  await expect.poll(clipboard).toMatch(/^paper:\/\/anchor\/v1\//);
+  const link = await clipboard();
+  await fs.writeFile(
+    path.join(created.root, "notes", "evidence.md"),
+    [
+      "# Evidence",
+      "",
+      "[错误](paper://anchor/v9/invalid)",
+      "",
+      `第一处 [甲](${link})`,
+      "",
+      "第二处 [乙][ref]",
+      "",
+      `[ref]: ${link}`,
+    ].join("\n"),
+  );
+  await page.getByRole("button", { name: "刷新工程", exact: true }).click();
+  const card = reader.getByRole("complementary", { name: "关联成果" });
+  await expect(card).toContainText("第一处 甲");
+  await expect(card).toContainText("notes/evidence.md");
+  const besideParagraph = () =>
+    target.evaluate((el) => {
+      const paragraph = el.getBoundingClientRect();
+      const result = el.nextElementSibling!.getBoundingClientRect();
+      return result.left >= paragraph.right && Math.abs(result.top - paragraph.top) < 2;
+    });
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await expect.poll(besideParagraph).toBe(true);
+  await page.setViewportSize({ width: 680, height: 760 });
+  await expect.poll(besideParagraph).toBe(false);
+  await reader.getByText("无法定位的成果引用（1）").click();
+  await expect(reader).toContainText("链接格式或版本无效");
+  await card.getByRole("button", { name: /Evidence/ }).click();
+  await expect(target.locator("[data-sentence-id]").first()).toBeFocused();
+  await card.getByRole("button", { name: "打开成果 2/2" }).click();
+  const preview = page.getByRole("article", { name: "Markdown 阅读" });
+  await expect(preview.getByRole("link", { name: "乙" })).toBeFocused();
+  await preview.getByRole("link", { name: "错误" }).click();
+  await expect(page.locator(".markdown-document")).toContainText("链接格式或版本无效");
+  await preview.getByRole("link", { name: "乙" }).click();
+  await expect(target).toBeInViewport();
+  await expect(card).toBeVisible();
+  expect(remoteRequests).toEqual([]);
+});
