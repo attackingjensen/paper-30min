@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-26T09:12:16Z'
-updated_date: '2026-12-26T10:01:25Z'
+updated_date: '2026-12-26T10:09:46Z'
 field_updated_at:
   status: '2026-12-26T09:44:22.707Z'
   assignee: '2026-12-26T09:31:42.339Z'
-  content: '2026-12-26T10:01:25.417Z'
+  content: '2026-12-26T10:09:46.245Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -73,6 +73,8 @@ PR #212 · c7db2b6。基线复测正文没有重复叠放，但第 9 个页签�
 全量 Electron 发现双实例用例仍按 note 查找工程占用错误。快照确认弹窗内为 alert。将定位限定在新建笔记弹窗内的 alert，并新增可见断言，保留原占用文字、输入、磁盘及重试检查。
 
 UI 2 最终联验覆盖 TASK-10、11、12。Windows 本机 npm run test:fast 716 项通过。首轮 Electron 195 通过、3 项 W2 跳过、1 条旧定位失败。696613a 更新定位后与页签用例联测 2/2，使用 --last-failed 复跑 1/1。最新 CI https://github.com/attackingjensen/paper-30min/actions/runs/51930444502 两平台通过，Windows Electron 全量 196 通过、3 项 W2 跳过、0 失败。check:fast、架构、类型感知 lint 以及 11 个改动文件格式通过。依赖审计 5 个既有低中危、0 高危或严重项。未做付费服务与安装包验收。PR #212 保持开放。
+
+用户确认后，2026-12-26 PR #212 已压缩合入 main，提交 0aab557。合并前独立复验在两个隔离工作树完成生产构建，主干 19a9d12 工作台用例 1/1，PR 696613a 工作台、页签、面板和窄窗首页 4/4。合并后回读 GitHub 确认 MERGED，主干与验收版本的产品代码和测试一致。已登记验证产物合并时间，未发布。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
