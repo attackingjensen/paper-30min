@@ -1,9 +1,15 @@
 ---
 id: TASK-33
 title: C3 · 读者按实际对照范围登记并复查 PDF 核验
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:25Z'
+updated_date: '2026-12-27T06:57:50Z'
+field_updated_at:
+  status: '2026-12-27T06:57:50.626Z'
+  assignee: '2026-12-27T06:57:50.626Z'
+  content: '2026-12-27T06:57:50.626Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -25,6 +31,9 @@ ordinal: 17000
 workflow_history:
   - at: '2026-12-27T06:37:26Z'
     status: To Do
+  - at: '2026-12-27T06:57:50Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -40,3 +49,9 @@ workflow_history:
 - [ ] #3 核验失败或损坏提供诊断与重试，不误报无记录或全文已核验。普通阅读、讨论和翻译不受门槛限制。
 - [ ] #4 在 Windows Electron 验证确认、取消、基线竞争、修订后重开，核对界面和持久记录。Agent 不能借读者入口绕过证据校验。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在 feat/task-33-reader-check 分支复用主进程的核验范围解析。读者先查看来源、实际范围和页级限制，再按预览确认。验证旧基线拒绝、阅读与 Agent 入口隔离、重开与修订后范围。
+<!-- SECTION:PLAN:END -->
