@@ -1,9 +1,15 @@
 ---
 id: TASK-26
 title: B3 · 双开同篇正文或同一 PDF，独立阅读原译文和不同页
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T04:21:46Z'
+updated_date: '2026-12-27T08:29:02Z'
+field_updated_at:
+  status: '2026-12-27T08:29:02.712Z'
+  assignee: '2026-12-27T08:29:02.712Z'
+  content: '2026-12-27T08:29:02.712Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -29,6 +35,9 @@ ordinal: 10000
 workflow_history:
   - at: '2026-12-27T04:21:49Z'
     status: To Do
+  - at: '2026-12-27T08:29:02Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -44,3 +53,9 @@ workflow_history:
 - [ ] #3 同一 PDF 的页码、缩放、旋转和滚动各自独立。快速切换页签、手动翻页后迟到的位置更新不抢回视口，原始文件不变。
 - [ ] #4 在 Windows Electron 用同一格式 2 工程双开正文与双开 PDF，验证两侧同时显示高亮、切换语言、关闭一侧、切到笔记再返回第 2 页，核对实际页码、请求数和位置。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+复用双栏工作区，引入显式新视图动作。按实例隔离正文和 PDF 位置、缩放与标记，避免重复查询和翻译。用同一工程验证同时高亮与双 PDF 返回页码。
+<!-- SECTION:PLAN:END -->
