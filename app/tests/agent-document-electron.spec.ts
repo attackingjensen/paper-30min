@@ -203,7 +203,15 @@ test("Agent 选区保留块级降级位置，切到笔记和增删选区不触�
     await expect(preview).toContainText("Quoted source line.");
     await expect(preview).toContainText("复杂排版按白名单投影");
     await page.getByRole("button", { name: "移除选区" }).first().click();
+    await button("在右侧打开 笔记").click();
+    const left = page.getByRole("region", { name: "左侧窗格" });
+    const right = page.getByRole("region", { name: "右侧窗格" });
+    await expect(right.getByRole("tab", { selected: true })).toHaveText("笔记");
+    await left.getByRole("tab", { name: "原始论文" }).click();
+    await expect(left).toHaveAttribute("data-focused", "true");
     await button("笔记").click();
+    await expect(right).toHaveAttribute("data-focused", "true");
+    await expect(left.locator(".full-reader")).toBeVisible();
     await expect(composer).toHaveValue(/^请比较[\s\S]*附整块内容/);
     expect(requests).toHaveLength(0);
     await button("发送消息").click();
