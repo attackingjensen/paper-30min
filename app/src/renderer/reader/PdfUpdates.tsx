@@ -34,9 +34,7 @@ function reason(error: unknown) {
 
 export function usePdfUpdate(source: Source | null, onPreview: (preview: SourcePreview) => void) {
   const sourceSnapshotId =
-    source?.snapshot.kind === "pdf-parse" &&
-    !source.facts.pdfMissing &&
-    typeof source.snapshot.parentSourceSnapshotId === "string"
+    source?.snapshot.kind === "pdf-parse" && typeof source.snapshot.parentSourceSnapshotId === "string"
       ? source.snapshot.parentSourceSnapshotId
       : null;
   const [records, setRecords] = useState<PdfParseTaskRecord[]>([]);
@@ -79,6 +77,7 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
   const { root, revisionId: baseRevision, facts } = source;
   const file = facts.pdfFileName ?? "原始 PDF";
   const blocked = records.some(pending);
+  const unavailable = facts.pdfMissing || !!running;
 
   function history() {
     setError("");
@@ -87,7 +86,7 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
   }
 
   async function run(request: Request) {
-    if (current.current || !sourceSnapshotId) return;
+    if (current.current || !sourceSnapshotId || facts.pdfMissing) return;
     const operation = { id: crypto.randomUUID(), stopping: false };
     query.current = null;
     current.current = operation;
@@ -207,7 +206,7 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
       <Menu.Item className="choice-row" disabled={!!running} onClick={history}>
         <ArchiveRestore /> PDF 解析记录与离线重转
       </Menu.Item>
-      <Menu.Item className="choice-row" disabled={!!running || blocked} onClick={() => void run({ kind: "upload" })}>
+      <Menu.Item className="choice-row" disabled={unavailable || blocked} onClick={() => void run({ kind: "upload" })}>
         <FileUp /> 重新上传 PDF 解析
       </Menu.Item>
     </>
@@ -224,6 +223,9 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
       }}
     >
       <div className="pdf-parse-records">
+        {facts.pdfMissing && (
+          <InlineMessage variant="warning">当前只能查看解析记录。请恢复原始 PDF 并刷新工程后再继续。</InlineMessage>
+        )}
         {error && <InlineMessage variant="error">{error}</InlineMessage>}
         {records.length === 0 && !error && <p>未找到这份 PDF 的解析记录。</p>}
         {records.map((task) => {
@@ -245,7 +247,7 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
                 <PdfTaskStatus
                   task={task}
                   arxiv={!!facts.canonicalId}
-                  busy={!!running || (action === "retry" && blocked)}
+                  busy={unavailable || (action === "retry" && blocked)}
                   actionLabel={
                     action === "retry" ? "再次确认上传" : action === "convert" ? "继续本地转换" : "继续查询原任务"
                   }
@@ -263,12 +265,14 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
               {pending(task) && <p>停止本机等待不会取消云端任务或退款。请先核对原服务的受理状态，避免重复付费。</p>}
               <div className="tw:flex tw:flex-wrap tw:gap-2">
                 {open && (
-                  <Button variant="primary" onClick={() => void reopen(task)}>
+                  <Button variant="primary" disabled={unavailable} onClick={() => void reopen(task)}>
                     继续处理候选
                   </Button>
                 )}
                 {task.parseSourceSnapshotId && (!task.baseRevision || task.phase === "candidate-complete") && (
-                  <Button onClick={() => void run({ kind: "convert", task })}>离线重转此批次</Button>
+                  <Button disabled={unavailable} onClick={() => void run({ kind: "convert", task })}>
+                    离线重转此批次
+                  </Button>
                 )}
               </div>
             </section>

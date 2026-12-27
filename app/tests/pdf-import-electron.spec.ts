@@ -902,6 +902,37 @@ test("pdf-import 读者重解析先确认文件与费用，拒绝零上传，离
   expect(await fs.readFile(path.join(root, files[0]))).toEqual(await fs.readFile(SAMPLE));
 });
 
+test("pdf-import 读者重解析结果不明且原件丢失时仍可查记录，找回原件才可继续", async () => {
+  const { root, initial, current, revision, tasks } = await publishedPdf();
+  failReceipt = true;
+  await confirmReparse();
+  await expect(pdfHistory()).toContainText("提交结果不明");
+  const file = path.join(root, "sources", initial.parentSourceSnapshotId, "paper.pdf");
+  const bytes = await fs.readFile(file);
+  await fs.unlink(file);
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  await expect(page.locator(".reader-update-status")).toContainText("重开不会重新上传");
+  await page.getByRole("toolbar", { name: "内容操作" }).getByRole("button", { name: "更多操作" }).click();
+  await expect(page.getByRole("menuitem", { name: "重新上传 PDF 解析" })).toBeDisabled();
+  await page.getByRole("menuitem", { name: "PDF 解析记录与离线重转" }).click();
+  await expect(pdfHistory()).toContainText("提交结果不明");
+  await expect(pdfHistory()).toContainText("避免重复付费");
+  await expect(pdfHistory()).toContainText("恢复原始 PDF");
+  await expect(pdfHistory().getByLabel("原任务号")).toBeDisabled();
+  await expect(pdfHistory().getByRole("button", { name: "离线重转此批次" })).toBeDisabled();
+  await expect(pdfHistory().getByRole("button", { name: "继续查询原任务" })).toBeDisabled();
+  expect((await tasks()).find((task) => task.baseRevision)).toMatchObject({ phase: "unknown" });
+  await fs.writeFile(file, bytes);
+  await reopenFromHome();
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await pdfHistory().getByLabel("原任务号").fill("job-electron-1");
+  await expect(pdfHistory().getByRole("button", { name: "继续查询原任务" })).toBeEnabled();
+  await expect(pdfHistory().getByRole("button", { name: "离线重转此批次" })).toBeEnabled();
+  expect(await current()).toEqual(revision);
+  expect(counts).toEqual({ posts: 2, queries: 1, downloads: 1 });
+});
+
 test("pdf-import 读者重解析提交不明，重开关联原任务号，停止等待后只查询原任务", async () => {
   const { revision, current, tasks } = await publishedPdf();
   failReceipt = true;
