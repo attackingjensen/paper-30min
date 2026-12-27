@@ -245,6 +245,7 @@ test("arxiv-import 更新候选：三方合并保留本地修正，确认发布�
   // 候选未发布：current 仍是本地修正版，新版快照已不可变落盘。
   expect((await openProject(imported.root)).manifest.paper.currentRevision).toBe(edited.revisionId);
   expect(await listSourceSnapshots(imported.root)).toHaveLength(2);
+  expect(calls.filter((url) => url.includes("/abs/"))).toEqual([absUrl(2)]);
   expect(calls.some((url) => url === htmlUrl(2))).toBe(true);
   expect(calls.some((url) => url.includes("/pdf/"))).toBe(false);
   // 合并文档同时保留本地修正与来源 v2 修正；source-base 只含来源内容。
@@ -398,6 +399,27 @@ test("arxiv-import 同版重取：字节不同新建快照与候选，规范正�
   const after = await readRevisionDocument(imported.root, published.revision.revisionId, "document");
   expect(after).toEqual(refetched.candidate.document);
   expect(orderedTexts(after)).toEqual(orderedTexts(before));
+});
+
+test("arxiv-import 离线转换结束时收到停止，保留快照且不写入候选", async () => {
+  const { root, revision } = await importedProject("停止重转");
+  const { convertLatexml } = await import("../src/main/arxiv/convert");
+  const controller = new AbortController();
+  const result = await reconvertArxivCandidate({
+    root,
+    baseRevision: revision.revisionId,
+    sourceSnapshotId: revision.sourceSnapshotId,
+    signal: controller.signal,
+    converter: (input) => {
+      const converted = convertLatexml(input);
+      controller.abort();
+      return converted;
+    },
+  });
+  expect(result).toMatchObject({ ok: false, diagnostic: { code: "arxiv-update-cancelled" } });
+  expect(await fs.readdir(path.join(root, ".paper30min"))).not.toContain("update-candidates");
+  expect(await listSourceSnapshots(root)).toHaveLength(1);
+  expect((await openProject(root)).manifest.paper.currentRevision).toBe(revision.revisionId);
 });
 
 test("arxiv-import 离线重新转换：不触网、不伪造 source-base，确认前 current 不变", async () => {

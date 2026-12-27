@@ -1455,6 +1455,7 @@ export type ConvertArxivSnapshotTreeResult =
  * 不发布 revision、不修改快照、不访问网络。首次导入与更新候选共用此入口。 */
 export async function convertArxivSnapshotTree(input: {
   root: string;
+  signal?: AbortSignal;
   sourceSnapshotId: string;
   converter?: typeof convertLatexml;
 }): Promise<ConvertArxivSnapshotTreeResult> {
@@ -1476,7 +1477,7 @@ export async function convertArxivSnapshotTree(input: {
   const readAsset = async (relative: string): Promise<Uint8Array> => {
     const record = snapshot.files.find((file) => file.path === relative);
     if (!record) throw new Error(`快照文件缺失：${relative}`);
-    const bytes = await fs.readFile(path.join(input.root, snapshot.path, relative));
+    const bytes = await fs.readFile(path.join(input.root, snapshot.path, relative), { signal: input.signal });
     if (createHash("sha256").update(bytes).digest("hex") !== record.sha256)
       throw new Error(`快照摘要不符：${relative}`);
     return bytes;
@@ -1497,6 +1498,7 @@ export async function convertArxivSnapshotTree(input: {
   }
 
   const opened = await openProject(input.root);
+  if (input.signal?.aborted) return fatal("arxiv-update-cancelled", "arxiv.update.cancelled", "convert");
   const result = (input.converter ?? convertLatexml)({
     html,
     paperId: opened.manifest.paper.id,

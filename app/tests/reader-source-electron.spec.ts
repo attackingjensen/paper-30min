@@ -222,6 +222,20 @@ test("reader 正文诊断按代码筛选并定位受影响块；阅读与选区�
     document.dispatchEvent(new Event("selectionchange"));
   });
   await expect(reader.locator(".reader-selection-toolbar")).toBeVisible();
+  const sample = await abstract.evaluate((el) => {
+    const selection = window.getSelection();
+    return {
+      text: selection?.toString(),
+      inAbstract: !!selection?.anchorNode && el.contains(selection.anchorNode),
+      jumpFocused: document.activeElement?.getAttribute("data-block-id"),
+    };
+  });
+  expect(sample.text).toContain("We study reading.");
+  expect(sample.inAbstract).toBe(true);
+  console.log(
+    "reader-diagnostic-selection",
+    JSON.stringify({ focused: sample.jumpFocused === ids.missingFigure, selected: sample.text?.length, toolbar: true }),
+  );
 });
 
 test("reader 无核验记录时面板如实显示无记录，不伪造已验证状态", async () => {

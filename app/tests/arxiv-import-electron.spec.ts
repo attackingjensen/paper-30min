@@ -690,6 +690,30 @@ test("arxiv-import 真实 Electron 同版重取相同字节复用，离线重转
   // 断网后离线重转换：候选摘要经 IPC 返回，全程零网络请求。
   const requestsBefore = requests.length;
   await stopServer();
+  const { cancellation, status } = await page.evaluate(
+    async ({ root, baseRevision, sourceSnapshotId }) => {
+      const operationId = crypto.randomUUID();
+      const [, response] = await Promise.allSettled([
+        window.desktop.invoke({ type: "coreArxivReconvert", root, baseRevision, sourceSnapshotId, operationId }),
+        window.desktop.invoke({ type: "coreArxivCancel", operationId }),
+      ]);
+      if (response.status === "rejected") throw response.reason;
+      return {
+        cancellation: response.value,
+        status: await window.desktop.query({ type: "coreTaskStatus", operationId }),
+      };
+    },
+    {
+      root: imported.root,
+      baseRevision: imported.revision.revisionId,
+      sourceSnapshotId: imported.revision.sourceSnapshotId,
+    },
+  );
+  expect(cancellation).toEqual({ cancelled: true });
+  expect(status).toMatchObject({ command: "coreArxivReconvert", phase: "cancelled" });
+  expect(await fs.readdir(path.join(imported.root, ".paper30min"))).not.toContain("update-candidates");
+  expect(requests.length).toBe(requestsBefore);
+  expect((await open(imported.root)).manifest.paper.currentRevision).toBe(imported.revision.revisionId);
   const offline = await reconvert(imported.root, imported.revision.sourceSnapshotId, imported.revision.revisionId);
   expect(offline.ok, JSON.stringify(offline)).toBe(true);
   if (!offline.ok || offline.outcome !== "candidate") return;

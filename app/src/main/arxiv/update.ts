@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import type { ArxivReference, ImportDiagnostic } from "../../shared/arxiv.js";
 import type { ProjectRevisionRecord } from "../../shared/contracts.js";
-import { openProject, readRevision, readSourceSnapshot } from "../project-core.js";
+import { listSourceSnapshots, openProject, readRevision, readSourceSnapshot } from "../project-core.js";
 import {
   createDocumentMergeCandidate,
   publishDocumentMergeCandidate,
@@ -15,9 +15,9 @@ import {
 import { loadUpdateCandidate, storeUpdateCandidate } from "../document/candidate-store.js";
 import { convertArxivSnapshotTree, convertLatexml } from "./convert.js";
 import { fetchDiagnostic, type ArxivTransport } from "./fetch.js";
-import { arxivLineageReference } from "./lineage.js";
+import { arxivLineageReference, arxivReferenceOf } from "./lineage.js";
 import { fetchArxivSnapshot } from "./snapshot.js";
-import { arxivVersionStatus, assertArxivVersionAvailable } from "./version.js";
+import { arxivVersionStatus } from "./version.js";
 
 const ABS_BUDGET_BYTES = 8 * 1024 * 1024;
 
@@ -37,7 +37,7 @@ function fatal(
 async function currentReference(
   root: string,
 ): Promise<
-  | { ok: true; reference: ArxivReference & { version: number }; currentRevision: string }
+  | { ok: true; reference: ArxivReference & { version: number }; currentRevision: string; sourceSnapshotId: string }
   | { ok: false; diagnostic: ImportDiagnostic }
 > {
   const opened = await openProject(root);
@@ -52,7 +52,26 @@ async function currentReference(
   }
   if (reference === null || reference.version === null)
     return fatal("arxiv-update-source-invalid", "arxiv.update.sourceInvalid", "resolve");
-  return { ok: true, reference: { ...reference, version: reference.version }, currentRevision: current };
+  return {
+    ok: true,
+    reference: { ...reference, version: reference.version },
+    currentRevision: current,
+    sourceSnapshotId: revision.sourceSnapshotId,
+  };
+}
+
+export async function arxivSnapshotChoices(root: string, baseRevision: string) {
+  const lineage = await currentReference(root);
+  if (!lineage.ok) throw new Error("无法确认当前正文的 arXiv 来源。");
+  if (lineage.currentRevision !== baseRevision) throw new Error("当前正文版本已变化，请刷新后重新选择快照。");
+  const snapshots = await listSourceSnapshots(root);
+  return snapshots.reverse().flatMap((snapshot) => {
+    if (snapshot.kind !== "arxiv") return [];
+    const reference = arxivReferenceOf(snapshot);
+    if (reference?.baseId !== lineage.reference.baseId) return [];
+    const { sourceSnapshotId, createdAt } = snapshot;
+    return [{ sourceSnapshotId, createdAt, canonicalId: reference.canonicalId }];
+  });
 }
 
 interface UpdateNetworkInput {
@@ -159,6 +178,7 @@ async function assertCandidateBaseline(input: {
  * 发布重载同一份字节，不重新转换（新增节点 UUID 不可重放）。不推进 current。 */
 async function mergeCandidateFromSnapshot(input: {
   root: string;
+  signal?: AbortSignal;
   sourceSnapshotId: string;
   baseRevision: string;
   /** 获取阶段警告（外部资产未抓取等），随候选持久化供发布结果回显。 */
@@ -168,11 +188,15 @@ async function mergeCandidateFromSnapshot(input: {
 }): Promise<ArxivUpdateCandidateResult> {
   const guard = await assertCandidateBaseline(input);
   if (!guard.ok) return guard;
+  const cancelled = () => fatal("arxiv-update-cancelled", "arxiv.update.cancelled", "convert");
+  if (input.signal?.aborted) return cancelled();
   const converted = await convertArxivSnapshotTree({
     root: input.root,
+    signal: input.signal,
     sourceSnapshotId: input.sourceSnapshotId,
     ...(input.converter === undefined ? {} : { converter: input.converter }),
   });
+  if (input.signal?.aborted) return cancelled();
   if (!converted.ok) return converted;
   const warnings = [...(input.fetchWarnings ?? []), ...converted.warnings];
   try {
@@ -193,7 +217,7 @@ async function mergeCandidateFromSnapshot(input: {
         arxiv: { converterVersion: converted.converterVersion, warnings },
       },
     };
-    const stored = await storeUpdateCandidate(candidate);
+    const stored = await storeUpdateCandidate(candidate, input.signal);
     const storedMeta = stored.metadata?.arxiv;
     const storedWarnings =
       storedMeta !== null &&
@@ -204,6 +228,7 @@ async function mergeCandidateFromSnapshot(input: {
         : warnings;
     return { ok: true, outcome: "candidate", candidate: stored, warnings: storedWarnings };
   } catch (error) {
+    if (input.signal?.aborted) return cancelled();
     return fatal(
       "arxiv-update-merge-failed",
       `arxiv.update.mergeFailed:${error instanceof Error ? error.message : String(error)}`,
@@ -234,15 +259,10 @@ export async function fetchArxivUpdateCandidate(
       "resolve",
     );
   const pinned = { ...target, version: target.version, canonicalId: `${target.baseId}v${target.version}` };
-  // 获取 HTML 前只读目标版本 abs：撤稿/不存在版本不产生候选（§8.2、错误恢复契约）。
-  const absUrl = endpoint(input.baseUrl, `/abs/${pinned.canonicalId}`);
-  const abs = await fetchAbs(input, absUrl);
-  if (!abs.ok) return abs;
-  const available = assertArxivVersionAvailable(abs.html, pinned, absUrl);
-  if (!available.ok) return available;
   const snapshot = await fetchArxivSnapshot({
     root: input.root,
     reference: pinned,
+    requireAvailableVersion: true,
     transport: input.transport,
     ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
@@ -253,6 +273,7 @@ export async function fetchArxivUpdateCandidate(
     root: input.root,
     sourceSnapshotId: snapshot.snapshot.sourceSnapshotId,
     baseRevision: input.baseRevision,
+    signal: input.signal,
     fetchWarnings: snapshot.warnings,
   });
 }
@@ -260,7 +281,6 @@ export async function fetchArxivUpdateCandidate(
 export type ArxivRefetchResult =
   | {
       ok: true;
-      /** reused：字节与已验证快照相同，不制造重复快照或候选（§8.4）。 */
       outcome: "reused";
       sourceSnapshotId: string;
       warnings: ImportDiagnostic[];
@@ -290,7 +310,7 @@ export async function refetchArxivSnapshot(
     ...(input.allowFixtureLoopback ? { allowFixtureLoopback: true } : {}),
   });
   if (!snapshot.ok) return snapshot;
-  if (snapshot.reused)
+  if (snapshot.reused && snapshot.snapshot.sourceSnapshotId === lineage.sourceSnapshotId)
     return {
       ok: true,
       outcome: "reused",
@@ -301,6 +321,7 @@ export async function refetchArxivSnapshot(
     root: input.root,
     sourceSnapshotId: snapshot.snapshot.sourceSnapshotId,
     baseRevision: input.baseRevision,
+    signal: input.signal,
     fetchWarnings: snapshot.warnings,
   });
 }
@@ -309,18 +330,14 @@ export async function refetchArxivSnapshot(
  * 使用快照原始内容与当前转换器生成候选；不伪造旧 source-base，不改写快照。 */
 export async function reconvertArxivCandidate(input: {
   root: string;
+  signal?: AbortSignal;
   sourceSnapshotId: string;
   baseRevision: string;
   /** 转换器升级注入（SPEC §8.5）：未来转换器修复后重转换同一快照；
    * 生产命令不注入，默认当前转换器。版本纳入候选身份，升级产生新候选。 */
   converter?: typeof convertLatexml;
 }): Promise<ArxivUpdateCandidateResult> {
-  return mergeCandidateFromSnapshot({
-    root: input.root,
-    sourceSnapshotId: input.sourceSnapshotId,
-    baseRevision: input.baseRevision,
-    ...(input.converter === undefined ? {} : { converter: input.converter }),
-  });
+  return mergeCandidateFromSnapshot(input);
 }
 
 export type ArxivUpdatePublishResult =

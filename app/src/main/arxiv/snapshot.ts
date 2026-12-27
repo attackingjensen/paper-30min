@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ImportDiagnostic } from "../../shared/arxiv.js";
 import type { ManagedFileContent } from "../../shared/contracts.js";
 import { listSourceSnapshots, publishSourceSnapshot } from "../project-core.js";
-import { assertArxivVersionConsistent } from "./version.js";
+import { assertArxivVersionAvailable, assertArxivVersionConsistent } from "./version.js";
 import {
   ArxivFetchError,
   fetchDiagnostic,
@@ -162,11 +162,15 @@ export async function fetchArxivSnapshot(input: FetchArxivSnapshotInput): Promis
   } catch (error) {
     return { ok: false, diagnostic: fetchDiagnostic(error, absUrl, "abs") };
   }
+  const absText = Buffer.from(absResponse.bytes).toString("utf8");
+  if (input.requireAvailableVersion) {
+    const available = assertArxivVersionAvailable(absText, pinned, absResponse.url);
+    if (!available.ok) return available;
+  }
   const absGuard = assertArxivVersionConsistent(pinned, absResponse.url, {
-    citationId: metaContent(Buffer.from(absResponse.bytes).toString("utf8"), "citation_arxiv_id") ?? undefined,
+    citationId: metaContent(absText, "citation_arxiv_id") ?? undefined,
   });
   if (!absGuard.ok) return absGuard;
-  const absText = Buffer.from(absResponse.bytes).toString("utf8");
 
   let htmlResponse: ArxivFetchResponse;
   try {

@@ -455,8 +455,11 @@ span.reader-warning {
 .correction-status-added {
   @apply tw:bg-success-soft tw:text-success;
 }
+.source-candidate-dialog.modal {
+  @apply tw:w-[860px];
+}
 .conflict-host {
-  @apply tw:my-4 tw:rounded-control tw:border tw:border-solid tw:border-warning-border tw:bg-warning-bg tw:p-3 tw:wrap-anywhere tw:text-control;
+  @apply tw:px-5 tw:pb-4 tw:wrap-anywhere tw:text-control;
 }
 .conflict-baseline,
 .conflict-state,

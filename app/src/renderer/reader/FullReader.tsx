@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine, RefreshCw } from "lucide-react";
+import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine } from "lucide-react";
 import { DocumentActions } from "../DocumentTabs";
 import type { ResultCard } from "../../shared/results";
 import type { ResultDrafts } from "../useMarkdownDocuments";
@@ -27,8 +27,6 @@ import { ReaderNavigation } from "./ReaderNavigation";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { ProjectChange, ProjectRevisionContext } from "../../shared/contracts";
-import type { ImportDiagnostic } from "../../shared/arxiv";
-import { diagnosticMessage } from "../arxivDiagnostic";
 import "./reader.css";
 import type { DocumentTree } from "../../shared/document/tree";
 import { createRangeAnchor, type DocumentAnchor } from "../../shared/document/anchor";
@@ -57,8 +55,7 @@ import { Dialog } from "../ui/Dialog";
 import { ReaderAnnotations, selectionExcerpt } from "./ReaderAnnotations";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
-import type { ArxivUpdateCandidateCommandResult, ArxivUpdateCheckCommandResult } from "../../shared/contracts";
-import type { DocumentMergeResult } from "../../shared/document/merge";
+import { useArxivUpdate, type ArxivPreview } from "./ArxivUpdates";
 import type { TranslationProjection, TranslationRawProjection } from "../../shared/translation/contracts";
 import { readerProjectionUnits, type TranslationUnitView } from "../../shared/reader/translation-view";
 import type { TranslationStartCommandResult } from "../../shared/contracts";
@@ -107,10 +104,6 @@ function sanitizeRawHtml(html: string): string {
   walk(template.content);
   return template.innerHTML;
 }
-
-type SourceUpdate =
-  | { phase: "running"; message: string; operationId: string }
-  | { phase: "done" | "error" | "stopping"; message: string };
 
 interface PreparedBlocks {
   formulas: Map<string, string>;
@@ -171,24 +164,6 @@ function originalPages(tree: DocumentTree, anchors: DocumentAnchor[], pageCount:
     }
   }
   return [...pages].sort((a, b) => a - b);
-}
-
-function updateFailure(diagnostic: ImportDiagnostic) {
-  switch (diagnostic.code) {
-    case "arxiv-update-current-missing":
-    case "arxiv-update-base-mismatch":
-    case "arxiv-update-version-not-newer":
-      return "当前正文版本已变化，请重新打开工程后再检查。";
-    case "arxiv-update-source-invalid":
-    case "arxiv-update-snapshot-missing":
-      return "无法读取当前正文对应的 arXiv 来源，请检查工程文件。";
-    case "arxiv-update-identity-mismatch":
-      return "新版本与当前论文的 arXiv 编号不同。";
-    case "arxiv-update-merge-failed":
-      return "无法合并新版本与本地修正，请检查工程文件。";
-    default:
-      return diagnosticMessage(diagnostic, "更新");
-  }
 }
 
 function prepareBlocks(projection: ReaderProjection): PreparedBlocks {
@@ -575,12 +550,8 @@ export function FullReader({
   const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedUnit);
   const units = useMemo(() => (state ? readerProjectionUnits(state.projection) : []), [state]);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
-  const [candidate, setCandidate] = useState<(DocumentMergeResult & { root: string; sourceSnapshotId: string }) | null>(
-    null,
-  );
-  const [update, setUpdate] = useState<SourceUpdate | null>(null);
-  const updateBusy = update?.phase === "running" || update?.phase === "stopping";
-  const updateOperation = useRef<string | null>(null);
+  const [preview, setPreview] = useState<ArxivPreview | null>(null);
+  const update = useArxivUpdate(state, setPreview);
   const [localEpoch, setLocalEpoch] = useState(0);
   const [translations] = useState(() => {
     const session = new TranslationSession();
@@ -741,7 +712,6 @@ export function FullReader({
       setToolbar(null);
       setAnnotations([]);
       setVerification(null);
-      setUpdate(null);
       setPagePrompt(null);
       if (!revision) {
         setStatus("empty");
@@ -1145,104 +1115,6 @@ export function FullReader({
 
   const navigateUnit = useCallback((unitId: string) => jumpTo(`[data-unit-id="${unitId}"]`), [jumpTo]);
 
-  useEffect(
-    () => () => {
-      const operationId = updateOperation.current;
-      if (operationId) {
-        updateOperation.current = null;
-        void desktop.invoke({ type: "coreArxivCancel", operationId }).catch(console.error);
-      }
-    },
-    [state],
-  );
-
-  async function stopSourceUpdate(operationId: string) {
-    if (updateOperation.current !== operationId) return;
-    updateOperation.current = null;
-    setUpdate({ phase: "stopping", message: "正在停止来源更新…" });
-    try {
-      const { cancelled } = await desktop.invoke<{ cancelled: boolean }>({ type: "coreArxivCancel", operationId });
-      if (stateRef.current === state)
-        setUpdate({
-          phase: "done",
-          message: cancelled ? "已停止来源更新，保留当前正文。" : "本轮请求已结束，未替换当前正文。",
-        });
-    } catch (error) {
-      if (stateRef.current === state)
-        setUpdate({ phase: "error", message: `无法确认更新已停止。当前正文未替换。${(error as Error).message}` });
-    }
-  }
-
-  async function checkSourceUpdate() {
-    if (!state || updateBusy || !state.facts.canonicalId || state.root !== root) return;
-    let operationId = crypto.randomUUID();
-    const current = () => stateRef.current === state && updateOperation.current === operationId;
-    updateOperation.current = operationId;
-    setUpdate({ phase: "running", message: `正在检查 arXiv ${state.facts.canonicalId} 的新版本…`, operationId });
-    let stage = "检查来源更新";
-    const fail = (reason: string) =>
-      setUpdate({ phase: "error", message: `${stage}失败。${reason}仍可阅读当前正文。` });
-    // 更新检查沿用来源谱系的受控端点：快照记录的 absUrl origin 即获取来源；
-    // 生产为 https://arxiv.org，测试回环端点仅在主进程测试门控下生效。
-    let baseUrl: string | undefined;
-    const absUrl = state.snapshot.absUrl;
-    if (typeof absUrl === "string") {
-      try {
-        baseUrl = new URL(absUrl).origin;
-      } catch {
-        baseUrl = undefined;
-      }
-    }
-    try {
-      const check = await desktop.invoke<ArxivUpdateCheckCommandResult>({
-        type: "coreArxivCheckUpdate",
-        root,
-        operationId,
-        ...(baseUrl === undefined ? {} : { baseUrl }),
-      });
-      if (!current()) return;
-      if (!check.ok) {
-        fail(updateFailure(check.diagnostic));
-        return;
-      }
-      if (check.status === "up-to-date") {
-        setUpdate({ phase: "done", message: `arXiv ${check.current.canonicalId} 已是最新版本。` });
-        return;
-      }
-      if (check.status === "withdrawn") {
-        setUpdate({ phase: "done", message: `arXiv ${check.latest.canonicalId} 已撤稿，保留当前正文。` });
-        return;
-      }
-      stage = `获取 arXiv ${check.latest.canonicalId} 并准备合并`;
-      operationId = crypto.randomUUID();
-      updateOperation.current = operationId;
-      setUpdate({ phase: "running", message: `正在${stage}，确认发布前保留当前正文。`, operationId });
-      const built = await desktop.invoke<ArxivUpdateCandidateCommandResult>({
-        type: "coreArxivUpdateCandidate",
-        root,
-        reference: check.latest,
-        baseRevision: state.revisionId,
-        operationId,
-        ...(baseUrl === undefined ? {} : { baseUrl }),
-      });
-      if (!current()) return;
-      if (!built.ok) {
-        fail(updateFailure(built.diagnostic));
-        return;
-      }
-      if (built.outcome === "reused") {
-        setUpdate({ phase: "done", message: "来源内容未变化，保留当前正文。" });
-        return;
-      }
-      setUpdate(null);
-      setCandidate(built.candidate);
-    } catch (e) {
-      if (current()) fail((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
-    } finally {
-      if (current()) updateOperation.current = null;
-    }
-  }
-
   if (status === "loading") return <EmptyState>正在读取正文…</EmptyState>;
   if (status === "empty")
     return (
@@ -1341,13 +1213,7 @@ export function FullReader({
         <Menu.Item className="choice-row" onClick={() => setPanelOpen(true)}>
           <FileSearch /> 来源与诊断
         </Menu.Item>
-        <Menu.Item
-          className="choice-row"
-          disabled={!facts.canonicalId || updateBusy}
-          onClick={() => void checkSourceUpdate()}
-        >
-          <RefreshCw /> 检查来源更新
-        </Menu.Item>
+        {update.menu}
       </DocumentActions>
     </>
   );
@@ -1508,15 +1374,18 @@ export function FullReader({
           />
         </Dialog>
       )}
-      {candidate && (
+      {update.picker}
+      {preview && (
         <ConflictHost
           root={root}
-          candidate={candidate}
+          candidate={preview.candidate}
+          sourceLabel={"arXiv " + preview.canonicalId}
+          warnings={preview.warnings}
           currentTree={state.tree}
-          onCandidateChange={setCandidate}
-          onClose={() => setCandidate(null)}
+          onCandidateChange={(candidate) => setPreview({ ...preview, candidate })}
+          onClose={() => setPreview(null)}
           onPublished={() => {
-            setCandidate(null);
+            setPreview(null);
             setLocalEpoch((value) => value + 1);
           }}
         />
@@ -1540,16 +1409,7 @@ export function FullReader({
         onRetranslate={language ? retranslateUnit : undefined}
       />
       <footer className="reader-feedback">
-        {update && (
-          <InlineMessage className="reader-update-status" variant={update.phase === "error" ? "error" : "info"}>
-            <span>{update.message}</span>
-            {update.phase === "running" && (
-              <Button onClick={() => void stopSourceUpdate(update.operationId)}>停止更新</Button>
-            )}
-            {update.phase === "error" && <Button onClick={() => void checkSourceUpdate()}>重试更新</Button>}
-            {!updateBusy && <Button onClick={() => setUpdate(null)}>知道了</Button>}
-          </InlineMessage>
-        )}
+        {update.feedback}
         {language && (translationState.status || translationBusy) && (
           <InlineMessage className="reader-translation-status">
             {translationState.status}
