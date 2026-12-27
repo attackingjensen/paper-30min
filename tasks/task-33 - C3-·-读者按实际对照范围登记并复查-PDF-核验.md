@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:25Z'
-updated_date: '2026-12-27T06:57:50Z'
+updated_date: '2026-12-27T07:07:10Z'
 field_updated_at:
   status: '2026-12-27T06:57:50.626Z'
   assignee: '2026-12-27T06:57:50.626Z'
-  content: '2026-12-27T06:57:50.626Z'
+  content: '2026-12-27T07:07:10.986Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -55,3 +55,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 在 feat/task-33-reader-check 分支复用主进程的核验范围解析。读者先查看来源、实际范围和页级限制，再按预览确认。验证旧基线拒绝、阅读与 Agent 入口隔离、重开与修订后范围。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+f22bae1 增加核验预览查询，主进程按原文锚点和来源页级信息复算，在工程写锁内重新检查版本及 PDF。原版针对新查询失败；修改后 npm run typecheck 及 pdf-core-commands、pdf-verification、pdf-reparse、revision-publication 合计 61 项通过。
+<!-- SECTION:NOTES:END -->
