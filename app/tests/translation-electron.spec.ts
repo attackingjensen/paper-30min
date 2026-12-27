@@ -24,7 +24,7 @@ import type {
   TranslationReadCommandResult,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
-import { unitEditText } from "../src/shared/document/correction";
+import { unitEditText, type CorrectionPreview } from "../src/shared/document/correction";
 import { withProjectWriteLock } from "../src/main/project-writer";
 import { readTranslationProjection } from "../src/main/translation/store";
 
@@ -2638,15 +2638,14 @@ test("project-changes 笔记、批注和译文局部刷新，外部 current 更�
   } = await englishProject("按对象更新", { long: true, extraParagraph: true });
   const manifest = path.join(root, "paper30min.json");
   const initial = await fs.readFile(manifest);
-  const next = randomUUID();
   const updated = "The external revision is now visible.";
-  await invoke({
-    type: "coreCorrectionPublish",
+  const request = {
     root,
     baseRevision: revisionId,
-    revisionId: next,
     corrections: [{ type: "unit-text", unitId: ids.body, expected: unitEditText(tree, ids.body), text: updated }],
-  });
+  };
+  const { revisionId: next, impact } = await query<CorrectionPreview>({ type: "coreCorrectionPreview", ...request });
+  await invoke({ type: "coreCorrectionPublish", ...request, revisionId: next, expectedImpact: impact });
   const advanced = await fs.readFile(manifest);
   await fs.writeFile(manifest, initial);
   await fs.mkdir(path.join(root, "notes"), { recursive: true });

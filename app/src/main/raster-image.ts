@@ -1,7 +1,7 @@
-/** JPEG 结构校验：解析 SOF 尺寸并核验段结构与扫描边界（SPEC-pdf-import §4.3）。
- * 损坏或不受支持的编码按 parse-asset-missing 降级；超像素声明在解码前拒绝。 */
+import { PNG } from "pngjs";
 
 const PIXEL_BUDGET = 16_000_000;
+const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 /** SOF0–SOF15 中受支持的基线／渐进编码；差分、算术与无损编码不受支持。 */
 const SUPPORTED_SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc9, 0xca, 0xcb]);
@@ -17,10 +17,27 @@ function unsupportedSof(marker: number): boolean {
   );
 }
 
-export type JpegValidation = { status: "ok" } | { status: "invalid" } | { status: "pixel-budget-exceeded" };
+type ImageError = { status: "invalid" } | { status: "pixel-budget-exceeded" };
+
+export function inspectRasterImage(bytes: Buffer): ImageError | { status: "ok"; ext: string; mime: string } {
+  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_MAGIC)) {
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    if (!width || !height) return { status: "invalid" };
+    if (width * height > PIXEL_BUDGET) return { status: "pixel-budget-exceeded" };
+    try {
+      PNG.sync.read(bytes);
+    } catch {
+      return { status: "invalid" };
+    }
+    return { status: "ok", ext: "png", mime: "image/png" };
+  }
+  const jpeg = validateJpeg(bytes);
+  return jpeg.status === "ok" ? { status: "ok", ext: "jpg", mime: "image/jpeg" } : jpeg;
+}
 
 /** 校验实际 JPEG 字节：段边界完整、SOF 尺寸受预算约束、扫描以 EOI 结束。 */
-export function validateJpeg(bytes: Buffer): JpegValidation {
+function validateJpeg(bytes: Buffer): { status: "ok" } | ImageError {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return { status: "invalid" };
   let offset = 2;
   let width = 0;

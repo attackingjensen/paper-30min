@@ -16,7 +16,7 @@ import {
   publishDocumentMergeCandidate,
   resolveDocumentMergeCandidateConflict,
 } from "./document/merge.js";
-import { previewDocumentCorrections } from "./correction-preview.js";
+import { previewDocumentCorrections, verifyCorrectionImpact } from "./correction-preview.js";
 import { publishDocumentCorrections } from "./document/correction.js";
 import { loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
 import { createVerification, previewVerification, readVerificationRecords } from "./pdf/verification.js";
@@ -256,6 +256,7 @@ export async function dispatchCoreCommand(
         baseRevision: command.baseRevision,
         revisionId: command.revisionId,
         corrections: command.corrections,
+        hooks: { verifyTransition: verifyCorrectionImpact(command.expectedImpact) },
       });
     case "coreCandidateResolve":
       return candidateSummary(

@@ -8,21 +8,11 @@ import type { DocumentTree } from "../document/tree.js";
 import { classifyTranslationSelection, type TranslationSelectionIndex } from "../reader/translation-selection.js";
 import type { AnnotationSidecar, TextAnnotation } from "./records.js";
 
-/** 只沿稳定节点身份迁移。已失效记录保留原选区和基线，等待用户处理。 */
-export function migrateAnnotations(input: {
-  sidecar: AnnotationSidecar;
-  base: DocumentTree;
-  current: DocumentTree;
-  changeset: DocumentChangeset;
-  translations?: Partial<Record<"zh" | "en", { index: TranslationSelectionIndex; revision: string | null }>>;
-}): AnnotationSidecar {
-  const { sidecar, base, current, changeset } = input;
-  if (sidecar.revisionId !== changeset.baseRevision || base.paperId !== current.paperId)
-    throw new Error("批注迁移基线不匹配。");
+export function annotationAnchorMigration(base: DocumentTree, current: DocumentTree, changeset: DocumentChangeset) {
   const removed = new Set(
     changeset.changes.filter((change) => change.status === "removed").map((c) => `${c.nodeType}:${c.nodeId}`),
   );
-  const migrateAnchor = (original: DocumentAnchor): DocumentAnchor | "removed" | "source-changed" => {
+  return (original: DocumentAnchor): DocumentAnchor | "removed" | "source-changed" => {
     let dependencies;
     try {
       dependencies = documentAnchorDependencies(base, original);
@@ -64,6 +54,20 @@ export function migrateAnnotations(input: {
       return "source-changed";
     }
   };
+}
+
+/** 只沿稳定节点身份迁移。已失效记录保留原选区和基线，等待用户处理。 */
+export function migrateAnnotations(input: {
+  sidecar: AnnotationSidecar;
+  base: DocumentTree;
+  current: DocumentTree;
+  changeset: DocumentChangeset;
+  translations?: Partial<Record<"zh" | "en", { index: TranslationSelectionIndex; revision: string | null }>>;
+}): AnnotationSidecar {
+  const { sidecar, base, current, changeset } = input;
+  if (sidecar.revisionId !== changeset.baseRevision || base.paperId !== current.paperId)
+    throw new Error("批注迁移基线不匹配。");
+  const migrateAnchor = annotationAnchorMigration(base, current, changeset);
   const migrate = (record: TextAnnotation): TextAnnotation => {
     if (record.staleReason) return record;
     if (record.selection.baseRevision !== sidecar.revisionId) return { ...record, staleReason: "source-changed" };

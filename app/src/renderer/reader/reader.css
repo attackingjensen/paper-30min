@@ -412,6 +412,47 @@ span.reader-warning {
 .correction-actions {
   @apply tw:my-3;
 }
+.correction-structure .choice-trigger {
+  @apply tw:rounded-control tw:px-2 tw:py-1;
+  anchor-name: --move-target;
+  border: 1px solid var(--border-strong);
+}
+.correction-structure .choice-menu {
+  position: fixed;
+  position-anchor: --move-target;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block, flip-inline;
+  inset: auto;
+  width: min(360px, 100%);
+  margin: 4px 0;
+}
+.correction-structure .choice-row small {
+  @apply tw:shrink-0;
+}
+.correction-structure .button[aria-pressed="true"] {
+  @apply tw:bg-accent-soft tw:text-accent-ink;
+}
+.correction-images {
+  @apply tw:my-2 tw:grid tw:gap-3;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+.correction-images figure {
+  @apply tw:m-0 tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:text-text-secondary;
+}
+.correction-images img {
+  @apply tw:w-full tw:rounded-control tw:bg-surface tw:object-contain;
+  height: clamp(124px, 25vh, 256px);
+  border: 1px solid var(--border);
+}
+.correction-order {
+  @apply tw:my-2 tw:grid tw:list-none tw:gap-1 tw:p-0 tw:text-text-secondary;
+}
+.correction-order li {
+  @apply tw:grid tw:grid-cols-[3.5em_1fr] tw:rounded-control tw:px-2 tw:py-1 tw:whitespace-pre-wrap;
+}
+.correction-order [aria-current="true"] {
+  @apply tw:bg-accent-soft tw:text-accent-ink;
+}
 .correction-atom-placeholder {
   @apply tw:min-w-0 tw:flex-1 tw:rounded-control tw:bg-info-soft tw:px-2 tw:py-1 tw:text-[12px];
 }
