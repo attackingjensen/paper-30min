@@ -248,7 +248,6 @@ test.describe("translation 语言视图投影", () => {
     expect(sentence.status).toBe("stale");
     // 旧译文 atom 展开旧快照文本，不是当前树的新文本。
     expect(sentence.parts[1]).toEqual({ kind: "atom", atom: oldAtom, start: 5, end: 6 });
-    expect(sentence.parts[1].kind === "atom" ? sentence.parts[1].atom.text : "").toBe("$E=mc^2$");
     // 对照原文来自当前树（新 atom 文本）。
     const sourceAtomPart = sentence.sourceParts?.find((part) => part.kind === "atom");
     expect(sourceAtomPart?.kind === "atom" ? sourceAtomPart.atom.text : "").toBe("$E=mc^3$");

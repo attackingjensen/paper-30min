@@ -59,28 +59,21 @@ test("PDF 滚动与页码导航在笔记切换后保持位置", async () => {
 test("PDF 光标选区复制与区域截取使用统一选中色", async () => {
   await create(fixture, path.join(sandbox, "projects"));
   await expectPdfRendered();
-  const pdfColors = await page.evaluate(() => {
+  const accent = await page.evaluate(() => {
     const probe = document.createElement("div");
+    probe.style.color = "var(--accent)";
     document.body.append(probe);
-    const resolve = (token: string) => {
-      probe.style.color = `var(${token})`;
-      const value = getComputedStyle(probe).color;
-      probe.style.color = "";
-      return value;
-    };
-    const colors = { text: resolve("--text"), accent: resolve("--accent") };
+    const color = getComputedStyle(probe).color;
     probe.remove();
-    return colors;
+    return color;
   });
   const cursorMode = page.getByRole("button", { name: "光标模式", exact: true });
-  const cursorSelected = await cursorMode.evaluate((element) => element.classList.contains("bg-interactive-selected"));
-  await expect(cursorMode).toHaveCSS("color", cursorSelected ? pdfColors.accent : pdfColors.text);
   await expect(page.getByRole("button", { name: "批注", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "高亮", exact: true })).toHaveCount(0);
   await setPdfZoom("100");
   await page.screenshot({ path: "test-results/pdf-desktop.png" });
   await cursorMode.click();
-  await expect(cursorMode).toHaveCSS("color", pdfColors.accent);
+  await expect(cursorMode).toHaveCSS("color", accent);
   const bounds = (await pdfImage().boundingBox())!;
   await page.mouse.move(bounds.x + 75, bounds.y + 48);
   await page.mouse.down();

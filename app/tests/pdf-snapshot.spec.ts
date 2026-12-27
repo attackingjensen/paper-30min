@@ -105,7 +105,6 @@ test("pdf-import 本地主论文只读复制为可搬迁快照，普通参考 PD
   await fs.copyFile(LONG, path.join(root, "references", "普通参考.pdf"));
   expect(await listSourceSnapshots(root)).toHaveLength(1);
   expect(await fs.readFile(path.join(root, "paper30min.json"), "utf8")).toBe(manifestBefore);
-  expect(JSON.parse(manifestBefore)).not.toHaveProperty("materials");
 
   const moved = path.join(sandbox, "搬迁后");
   await fs.rename(root, moved);

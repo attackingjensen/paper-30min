@@ -767,7 +767,7 @@ test("arxiv-import 真实 Electron 同版异字节新快照候选，撤稿新版
   expect((await open(imported.root)).manifest.paper.currentRevision).toBe(imported.revision.revisionId);
 });
 
-test("arxiv-import R3 close 下载中退出，重开保留未完成记录且不重试", async () => {
+test("arxiv-import R3 close 下载中退出，重开保留未完成记录且不重试", { tag: "@good" }, async () => {
   const name = "下载中退出";
   const root = path.join(sandbox, name);
   routes.set(HTML_PATH, { ...routes.get(HTML_PATH)!, partial: true });

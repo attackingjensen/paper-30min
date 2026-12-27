@@ -3,6 +3,7 @@
 // 不写入侧车、任务记录或模型输入；凭据变更不影响既有译文可读；
 // 未实现的模型响应缓存目录损坏/缺失不阻塞读取，也不被猜测发布。
 import { expect, test } from "@playwright/test";
+import { mock } from "node:test";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -412,7 +413,6 @@ test.describe("translation 缓存、凭据与机器配置边界", () => {
   });
 
   test("请求超时分类为 timeout：挂起服务不无限等待，诊断可恢复", async () => {
-    test.setTimeout(180_000);
     const { unit } = await committedProject("超时分类");
     const input = createTranslationModelInput({
       baseRevision: randomUUID(),
@@ -421,15 +421,16 @@ test.describe("translation 缓存、凭据与机器配置边界", () => {
       targetLanguage: "zh",
       unit,
     });
-    // 接受连接但永不响应：请求级超时必须触发并分类为 timeout。
-    const server: Server = createServer(() => {});
+    const server = createServer(() => mock.timers.tick(120_000));
     const endpoint = await startServer(server);
     process.env.PAPER30MIN_TEST_WINDOW = "hidden";
     try {
       const session = createTranslationModelSession(modelConfig(endpoint));
       try {
+        mock.timers.enable({ apis: ["setTimeout"] });
         await expect(session.generate(input)).rejects.toMatchObject({ kind: "timeout" });
       } finally {
+        mock.timers.reset();
         await session.close();
       }
     } finally {

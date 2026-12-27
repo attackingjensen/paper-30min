@@ -110,7 +110,7 @@ function nodeAliases(tree: DocumentTree, nodeType: VerificationNodeType, nodeId:
 
 /** 创建时固定 coverage（SPEC-pdf-import §9）：展开锚点当时实际包含的节点，
  * 记录内容摘要与 quote；section 不覆盖未来新增节点。 */
-export function resolveVerificationCoverage(tree: DocumentTree, anchor: DocumentAnchor): VerificationCoverageEntry[] {
+function resolveVerificationCoverage(tree: DocumentTree, anchor: DocumentAnchor): VerificationCoverageEntry[] {
   const ranges = anchor.kind === "range" ? anchor.ranges : [];
   const rangeBySentence = new Map(ranges.map((range) => [range.sentenceId, range]));
   return documentAnchorDependencies(tree, anchor).map((dependency) => {

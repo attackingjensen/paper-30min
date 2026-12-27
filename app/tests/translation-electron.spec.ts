@@ -376,7 +376,7 @@ async function waitTranslationIdle(root: string, revisionId: string) {
     .toBe(false);
 }
 
-test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、离线重开与不重复请求", async () => {
+test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、离线重开与不重复请求", { tag: "@good" }, async () => {
   const { created, ids } = await englishProject("翻译工程", { long: true });
   const abstractHold = Promise.withResolvers<void>();
   const bodyHold = Promise.withResolvers<void>();
@@ -534,6 +534,7 @@ test("translation 正文修正后局部 stale：旧译文可对照最新原文�
     const bodySentence = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await expect(bodySentence).toHaveAttribute("data-translation-status", "ready");
+    await waitTranslationIdle(created.root, revision.revisionId);
     expect(calls.sort()).toEqual([ids.abstract, ids.body].sort());
     expect(metaCalls).toHaveLength(1);
 
@@ -554,6 +555,10 @@ test("translation 正文修正后局部 stale：旧译文可对照最新原文�
     await expect(host).toHaveCount(0);
     const unit = reader.locator(`[data-unit-id="${ids.abstract}"]`);
     await expect(unit).toContainText("progressive close reading", { timeout: 15000 });
+    const current = (await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!
+      .revisionId;
+    expect(current).not.toBe(revision.revisionId);
+    await expect(reader).toHaveAttribute("data-revision-id", current);
 
     // 语言视图保持：迁移后仅 abstract 句 stale，body 仍 ready；不自动重译。
     await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
@@ -575,11 +580,12 @@ test("translation 正文修正后局部 stale：旧译文可对照最新原文�
     await expect(comparison).toHaveCount(0);
 
     // 显式更新过期译文：只请求 stale 句，body 不重发。
-    await waitTranslationIdle(created.root, revision.revisionId);
+    await waitTranslationIdle(created.root, current);
     await reader.getByRole("button", { name: /更新过期译文/ }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await expect(abstractSentence).toContainText("译文：We study progressive close reading");
     await expect(bodySentence).toContainText("译文：Translations appear unit by unit");
+    await waitTranslationIdle(created.root, current);
     expect(calls.length).toBe(beforeUpdate + 1);
     expect(calls[calls.length - 1]).toBe(ids.abstract);
 
@@ -599,7 +605,6 @@ test("translation 正文修正后局部 stale：旧译文可对照最新原文�
       "data-translation-status",
       "ready",
     );
-    expect(revision.revisionId).toBeTruthy();
   } finally {
     await stopServer(server).catch(() => undefined);
   }
@@ -866,8 +871,8 @@ test("translation 纯 stale 无 gap：切回语言不空转重发，零新增模
 });
 
 test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可读，gap 不触发恢复请求", async () => {
-  const { created, ids, tree, revision } = await englishProject("混合离线工程");
-  const { server } = controlledServer({ failUnit: ids.body });
+  const { created, ids, tree, revision } = await englishProject("混合离线工程", { extraParagraph: true });
+  const { server, calls, metaCalls } = controlledServer({ failUnit: ids.body });
   const endpoint = await startServer(server);
   try {
     await configureModel(endpoint);
@@ -880,7 +885,9 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await expect(bodySentence).toHaveAttribute("data-translation-status", "gap", { timeout: 30000 });
     // 等首轮＋自动补试落定（task finished）：避免关闭应用与在途补试的计数竞态。
-    await expect(reader.locator(".reader-translation-status")).toContainText("缺口", { timeout: 30000 });
+    await expect(reader.locator(".reader-translation-status")).toContainText("个单元暂为缺口", { timeout: 30000 });
+    await waitTranslationIdle(created.root, revision.revisionId);
+    expect(calls.filter((id) => id === ids.body)).toHaveLength(2);
 
     // 修正 abstract 原文：迁移后 abstract stale、body 仍 gap。
     await reader.getByRole("button", { name: "原文", exact: true }).click();
@@ -892,29 +899,37 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
     await expect(host.locator(".correction-preview")).toBeVisible();
     await host.getByRole("button", { name: "确认发布" }).click();
     await expect(host).toHaveCount(0);
+    const current = (await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision!
+      .revisionId;
+    expect(current).not.toBe(revision.revisionId);
+    await expect(reader.locator(".full-reader")).toHaveAttribute("data-revision-id", current);
+    const beforeGenerate = calls.length;
     await reader.getByRole("button", { name: "中文", exact: true }).click();
     await expect(abstractSentence).toHaveAttribute("data-translation-status", "stale", { timeout: 15000 });
     await expect(bodySentence).toHaveAttribute("data-translation-status", "gap");
-    await expect(reader.getByRole("button", { name: "中文", exact: true })).toBeEnabled({ timeout: 30000 });
-    // 等当前 revision 的首次 generate（含自动补试）落定并持久化指纹。
-    await waitTranslationIdle(created.root, revision.revisionId);
+    await expect(reader.locator(".reader-translation-status")).toContainText("个单元暂为缺口", { timeout: 30000 });
+    await waitTranslationIdle(created.root, current);
+    expect(calls.slice(beforeGenerate)).toEqual([ids.body, ids.body]);
 
-    // 第一次重开：消费该 revision 的首次自动尝试（指纹落盘）。
-    const endpointPort = (server.address() as { port: number }).port;
+    const beforeReopen = calls.length;
+    const metaBeforeReopen = metaCalls.length;
     await closeDesktopForCleanup();
     await launch();
     await openFolder(created.root);
     await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
-    await waitTranslationIdle(created.root, revision.revisionId);
+    await expect(readerPanel().locator(".reader-translation-status")).toContainText("个单元暂为缺口", {
+      timeout: 30000,
+    });
+    await waitTranslationIdle(created.root, current);
+    expect(calls.length).toBe(beforeReopen);
+    expect(metaCalls.length - metaBeforeReopen).toBeLessThanOrEqual(1);
+
     await closeDesktopForCleanup();
     await stopServer(server);
-
-    // 第二次重开（指纹已落盘）：断开受控服务后 stale 旧译文与 gap 原文仍可读，
-    // 且不得对正文 gap 发起恢复请求。
     await launch();
     await openFolder(created.root);
     const reopened = page.locator(".full-reader");
-    await expect(reopened).toBeVisible();
+    await expect(reopened).toHaveAttribute("data-revision-id", current);
     await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
     const reopenedAbstract = reopened.locator(`[data-sentence-id="${ids.abstractSentence}"]`);
     await expect(reopenedAbstract).toHaveAttribute("data-translation-status", "stale", { timeout: 30000 });
@@ -923,19 +938,14 @@ test("translation 离线重开 ready＋stale＋gap 混合投影：各状态可�
     const reopenedBody = reopened.locator(`[data-sentence-id="${ids.bodySentence}"]`);
     await expect(reopenedBody).toHaveAttribute("data-translation-status", "gap");
     await expect(reopenedBody).toContainText("Translations appear unit by unit");
-    // 重开后新进程不得对正文 gap 发起恢复请求（单元指纹限次跨重启生效）；
-    // 标题 stale 属新 revision 的首次显式语言选择，至多一次 meta 尝试，不计正文恢复。
-    const { server: probeServer, calls: probeCalls } = controlledServer({});
-    const listening = Promise.withResolvers<void>();
-    probeServer.listen(endpointPort, "127.0.0.1", listening.resolve);
-    await listening.promise;
-    await page.waitForTimeout(1500);
-    // 标题 stale 至多触发一次 meta 尝试（新 revision 首次语言选择），正文恢复必须为零。
-    const metaAttempts = probeCalls.filter((id) => id === "meta").length;
-    expect(metaAttempts).toBeLessThanOrEqual(1);
-    probeCalls.splice(0, probeCalls.length, ...probeCalls.filter((id) => id !== "meta"));
-    expect(probeCalls.length).toBe(0);
-    await stopServer(probeServer);
+    const reopenedReady = reopened
+      .locator("[data-sentence-id]")
+      .filter({ hasText: "译文：This paragraph is still queued." });
+    await expect(reopenedReady).toHaveAttribute("data-translation-status", "ready");
+    await expect(readerPanel().locator(".reader-translation-status")).toContainText("个单元暂为缺口", {
+      timeout: 30000,
+    });
+    await waitTranslationIdle(created.root, current);
   } finally {
     await stopServer(server).catch(() => undefined);
   }
@@ -974,7 +984,6 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
           accepted: initial.phase,
           phase,
           startResolved: await run,
-          pending: Number(!["cancelled", "completed", "failed", "skipped", "recovery-required"].includes(phase)),
         };
       },
       { root, operationId: randomUUID(), revisionId: revision.revisionId },
@@ -993,7 +1002,7 @@ test("R3 close 翻译准备期关工程，重开不自动发送", async () => {
       "R3_CLOSE",
       JSON.stringify({ kind: "translation", ...sample, released, before, added: posts - before }),
     );
-    expect(sample).toMatchObject({ accepted: "preparing", phase: "cancelled", pending: 0 });
+    expect(sample).toMatchObject({ accepted: "preparing", phase: "cancelled" });
     expect(released).toBe(true);
     expect(before).toBe(0);
     expect(posts).toBe(0);
@@ -2255,7 +2264,7 @@ test("translation 按操作身份停止一个工程，另一个工程继续生�
   }
 });
 
-test("project-changes 笔记、批注和译文局部刷新，外部 current 更新正文", async () => {
+test("project-changes 笔记、批注和译文局部刷新，外部 current 更新正文", { tag: "@good" }, async () => {
   await page.addInitScript(() => {
     let commits = 0;
     Object.assign(window, {

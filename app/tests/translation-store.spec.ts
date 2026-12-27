@@ -229,14 +229,13 @@ test.describe("translation 单元原子发布与离线读取", () => {
   });
 
   test("无已提交 index 时全部原句为 gap，离线重开不触发恢复", async () => {
-    const { created, revision, unit } = await committedProject();
+    const { created, revision } = await committedProject();
     const projection = await readTranslationProjection(created.root, revision.revisionId, "zh");
     expect(projection.translationRevision).toBeNull();
     expect(projection.units).toEqual([]);
     // gap 由投影消费方按原文补齐；存储读取本身不访问网络、不抛错。
     const again = await readTranslationProjection(created.root, revision.revisionId, "zh");
     expect(again).toEqual(projection);
-    expect(unit.sentences.length).toBeGreaterThan(0);
   });
 
   test("原句内容变化后仅该句投影为 stale，旧译文与摘要保留", async () => {

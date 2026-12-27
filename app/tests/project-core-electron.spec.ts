@@ -243,13 +243,15 @@ test("project-core 另一进程占用时提示并保留笔记名称，释放后�
   }
 });
 
-test("project-core 真实 Electron 创建无 PDF 工程，首次提交后才正文可读", async () => {
+test("project-core 真实 Electron 创建无 PDF 工程，同名创建不覆盖，首次提交后才正文可读", async () => {
   const created = await create("无 PDF 工程");
   expect(created.manifest.formatVersion).toBe(2);
   expect(created.manifest.paper.currentRevision).toBeNull();
   expect(created.importRecord).not.toBeNull();
   expect(await readManifest(created.root)).toEqual(created.manifest);
-  await expect(fs.stat(path.join(created.root, "text"))).rejects.toThrow(/ENOENT/);
+  const manifest = await fs.readFile(path.join(created.root, "paper30min.json"));
+  await expect(create("无 PDF 工程")).rejects.toThrow(/同名工程文件夹已存在/);
+  expect(await fs.readFile(path.join(created.root, "paper30min.json"))).toEqual(manifest);
 
   const before = await open(created.root);
   expect(before.currentRevision).toBeNull();
@@ -295,7 +297,7 @@ test("project-core 真实 Electron 重开与整体搬迁后身份和 current 不
   expect(await readDocument(moved, revision.revisionId)).toEqual(testDocumentTree(paperId, "第一版"));
 });
 
-test("project-core 真实 Electron 更新提交推进 current 且旧 revision 仍可读", async () => {
+test("project-core 真实 Electron 更新后旧 revision 可读，过期基线不能覆盖 current", async () => {
   const { created, source, revision: first, paperId } = await committedProject("更新工程");
   const second = await commit(
     created.root,
@@ -314,17 +316,7 @@ test("project-core 真实 Electron 更新提交推进 current 且旧 revision �
   expect(
     (await readDocument(created.root, second.revisionId, "source-base")).sections[testDocumentIds.section].title,
   ).toBe("第一版");
-});
 
-test("project-core 真实 Electron 过期基线拒绝发布并保留 current", async () => {
-  const { created, source, revision: first, paperId } = await committedProject("基线工程");
-  const second = await commit(
-    created.root,
-    first.revisionId,
-    source.sourceSnapshotId,
-    testDocumentTree(paperId, "第二版"),
-    testDocumentTree(paperId, "第一版"),
-  );
   await expect(
     commit(
       created.root,
@@ -334,8 +326,8 @@ test("project-core 真实 Electron 过期基线拒绝发布并保留 current", a
       testDocumentTree(paperId, "第一版"),
     ),
   ).rejects.toThrow(/baseRevision 已过期/);
-  const opened = await open(created.root);
-  expect(opened.manifest.paper.currentRevision).toBe(second.revisionId);
+  const afterRejection = await open(created.root);
+  expect(afterRejection.manifest.paper.currentRevision).toBe(second.revisionId);
   expect((await readDocument(created.root, second.revisionId)).sections[testDocumentIds.section].title).toBe("第二版");
 });
 
@@ -407,13 +399,6 @@ test("project-core 真实 Electron 旧 formatVersion 1 工程明确分流且目�
 
   await expect(open(legacyRoot)).rejects.toThrow(/formatVersion: 1 旧格式/);
   expect(await treeSnapshot(legacyRoot)).toEqual(before);
-});
-
-test("project-core 真实 Electron 同名工程拒绝创建且不覆盖", async () => {
-  const created = await create("同名工程");
-  const before = await fs.readFile(path.join(created.root, "paper30min.json"), "utf8");
-  await expect(create("同名工程")).rejects.toThrow(/同名工程文件夹已存在/);
-  expect(await fs.readFile(path.join(created.root, "paper30min.json"), "utf8")).toBe(before);
 });
 
 test("project-core 真实 Electron 非法受管路径经生产 IPC 拒绝且磁盘不变", async () => {

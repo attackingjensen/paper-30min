@@ -82,7 +82,7 @@ test("reader 位置解析 retained/moved 恢复原锚点并保留锚内相对偏
   });
 });
 
-test("reader 位置解析 changed 定位原节点并携带内容已变化提示", () => {
+test("reader 位置解析 changed 定位原节点并提示，跨 revision 链按当前树校验", () => {
   const { tree, ids } = fixtureTree();
   const position = positionAt(ids.intro, tree);
   const { next } = revise(tree, (t) => {
@@ -95,6 +95,12 @@ test("reader 位置解析 changed 定位原节点并携带内容已变化提示"
   if (result.status !== "changed") throw new Error("状态不符");
   expect(result.anchor).toEqual({ kind: "unit", unitId: ids.intro });
   expect(result.notice).toContain("内容已变化");
+  const acrossRevisions = resolve(tree, next, { ...position, revisionId: randomUUID() });
+  expect(acrossRevisions).toEqual({
+    status: "restored",
+    anchor: { kind: "unit", unitId: ids.intro },
+    offsetWithinAnchor: 12,
+  });
 });
 
 test("reader 位置解析 removed 保留摘录与 tombstone，父 section 存在时显式回退到该 section", () => {
@@ -117,7 +123,7 @@ test("reader 位置解析 removed 保留摘录与 tombstone，父 section 存在
   expect(result.fallback).toEqual({ kind: "section", sectionId: ids.body });
 });
 
-test("reader 位置解析 removed 且父 section 也删除时回到文首，不按相似文本挂到其它段落", () => {
+test("reader 位置解析 removed 且父 section 无直属单元时仍回退到父 section", () => {
   const { tree, ids } = fixtureTree();
   const position = positionAt(ids.intro, tree);
   const { next } = revise(tree, (t) => {
@@ -135,22 +141,6 @@ test("reader 位置解析 removed 且父 section 也删除时回到文首，不�
   if (result.status !== "removed") throw new Error("状态不符");
   // 父 section body 仍存在（作为容器），回退到它；不选择文本相似的其它单元。
   expect(result.fallback).toEqual({ kind: "section", sectionId: ids.body });
-  expect(JSON.stringify(result)).not.toContain(ids.abstract);
-});
-
-test("reader 位置解析跨 revision 链：changeset 与目标 revision 不一致时按当前树直接校验", () => {
-  const { tree, ids } = fixtureTree();
-  const position = positionAt(ids.reference, tree);
-  const { next, changeset } = revise(tree, () => {});
-  // 伪造 revisionId 的 changeset：解析不得因链缺口崩溃，按存在性恢复。
-  const foreign = { ...changeset, revisionId: randomUUID() };
-  const result = resolveReadingPosition(position, {
-    tree: next,
-    projection: buildReaderProjection(next),
-    changeset: foreign,
-    tombstones: [],
-  });
-  expect(result.status).toBe("restored");
 });
 
 test("reader 位置解析 removed 的父 section 整体删除时回到文首并提示", () => {

@@ -384,7 +384,7 @@ test("pdf-import 重解析：baseRevision 已过期时不发起上传", async ()
   expect(await currentRevisionId()).toBe(newer.revisionId);
 });
 
-test("pdf-import 重解析：任务记录持久化基线与解析快照，供恢复与重新合并使用", async () => {
+test("pdf-import 重解析恢复：持久化候选身份，离线重建合并，不重复下载不推进 current", async () => {
   const counts: ControlledCounts = { posts: 0, queries: 0, downloads: 0 };
   const endpoint = await controlledParseService(
     [() => parseResponse("Second page text"), () => parseResponse("Second page text v2")],
@@ -398,7 +398,6 @@ test("pdf-import 重解析：任务记录持久化基线与解析快照，供恢
   });
   expect(first.outcome).toBe("published");
   if (first.outcome !== "published") throw new Error("import did not publish");
-
   const reparse = await reparsePdfToCandidate({
     root,
     sourceSnapshotId,
@@ -412,31 +411,6 @@ test("pdf-import 重解析：任务记录持久化基线与解析快照，供恢
   expect(task.phase).toBe("candidate-complete");
   expect(task.baseRevision).toBe(first.revision.revisionId);
   expect(task.parseSourceSnapshotId).toBe(reparse.candidate.sourceSnapshotId);
-});
-
-test("pdf-import 重解析恢复：已完成候选离线重建合并，不重复下载不推进 current", async () => {
-  const counts: ControlledCounts = { posts: 0, queries: 0, downloads: 0 };
-  const endpoint = await controlledParseService(
-    [() => parseResponse("Second page text"), () => parseResponse("Second page text v2")],
-    counts,
-  );
-  const first = await importPdfToCurrent({
-    root,
-    sourceSnapshotId,
-    config: config(endpoint),
-    confirmUpload: async () => true,
-  });
-  expect(first.outcome).toBe("published");
-  if (first.outcome !== "published") throw new Error("import did not publish");
-  const reparse = await reparsePdfToCandidate({
-    root,
-    sourceSnapshotId,
-    baseRevision: first.revision.revisionId,
-    config: config(endpoint),
-    confirmUpload: async () => true,
-  });
-  expect(reparse.outcome).toBe("candidate");
-  if (reparse.outcome !== "candidate") throw new Error("reparse did not form candidate");
 
   const resumed = await resumePdfReparse({ root, parseBatchId: reparse.task.parseBatchId });
   expect(resumed.outcome).toBe("candidate");

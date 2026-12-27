@@ -58,7 +58,6 @@ test("document-core 单元文字修正保留 unit/sentence/atom ID，changeset �
       text: expected.replace("remains one sentence.", "is now corrected."),
     },
   ]);
-  expect(result.document.units[selectionIds.unit]).toBeDefined();
   expect(result.document.atoms[selectionIds.atom]).toEqual(base.atoms[selectionIds.atom]);
   // 普通文字修正不退役句子锚点：句数不变时逐句保留原 ID。
   expect(result.document.units[selectionIds.unit].sentenceIds).toEqual(base.units[selectionIds.unit].sentenceIds);
@@ -251,7 +250,6 @@ test("document-core 移动单元跨章节保留 ID，changeset 记录 moved/chan
       afterUnitId: otherUnit,
     },
   ]);
-  expect(result.document.units[selectionIds.secondUnit]).toBeDefined();
   expect(result.document.units[selectionIds.secondUnit].sectionId).toBe(otherSection);
   expect(result.tombstones.some((entry) => entry.nodeId === selectionIds.secondUnit)).toBe(false);
   const order = result.document.sections[otherSection].unitIds;

@@ -46,7 +46,7 @@ test("工程变更按正文版本和语言区分侧车，只通知已提交的�
   ]);
 });
 
-test("工程通知按译文索引内容合并提交与监听，保留交叠的外部覆盖、回切和任务结束", async () => {
+test("工程通知按译文索引内容合并提交与监听，保留交叠的外部覆盖、回切和任务结束", { tag: "@good" }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-translation-watch-"));
   const directory = path.join(root, ".paper30min/revisions/a/translations/zh");
   await fs.mkdir(directory, { recursive: true });

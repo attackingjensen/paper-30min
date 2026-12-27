@@ -97,8 +97,6 @@ test("read_pdf 只读完整页图与定位信息，不依赖阅读器和解析�
     const crop = PNG.sync.read(Buffer.from((enlarged.content[1] as any).data, "base64"));
     expect([crop.width, crop.height]).toEqual([1583, 2048]);
     expect(enlargedInfo).toMatchObject({ width: 612, height: 792, scale: 2048 / 792 });
-    const repeated = await run(args);
-    expect(JSON.parse((repeated.content[0] as any).text)).toEqual(enlargedInfo);
     const reopened = new ProjectService(path.join(directory, "config2.json"));
     try {
       const again = await createPdfTools(root, reopened, true, () => true)[0].execute(

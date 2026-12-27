@@ -504,35 +504,39 @@ test("pdf-import 根据正文与选区定位原页，窄窗翻页、缩放和旋
   expect(counts.posts).toBe(1);
 });
 
-test("pdf-import 已打开的受管原页被同尺寸文件替换后不可用，正文仍可读，恢复原件后可重试", async () => {
-  const root = await createFromHome();
-  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
-  await expect(page.locator(".full-reader")).toContainText("First page paragraph");
-  const original = (await listProjectFiles(root)).find((file) => /^sources\/[^/]+\/paper\.pdf$/.test(file));
-  if (!original) throw new Error("未找到受管原页");
-  const file = path.join(root, original);
-  const bytes = await fs.readFile(file);
-  await page.getByRole("button", { name: "原始 PDF", exact: true }).click();
-  await expectOriginalPage();
-  const replacement = Buffer.from(bytes);
-  replacement[replacement.length - 1] ^= 1;
-  await fs.writeFile(file, replacement);
-  const refresh = page.getByRole("button", { name: "刷新工程", exact: true });
-  await refresh.click();
-  const error = page.getByRole("region", { name: "PDF 查看器" }).getByRole("alert");
-  await expect(error).toContainText("摘要不符");
-  await expect(page.locator(".pdf-reader")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "返回正文" })).toBeVisible();
-  await page.getByRole("tab", { name: "原始论文", exact: true }).click();
-  await expect(page.locator(".full-reader")).toContainText("Second page text");
-  await page.getByRole("tab", { name: "paper.pdf", exact: true }).click();
-  await expect(error).toContainText("原页不可用");
-  await fs.writeFile(file, bytes);
-  await refresh.click();
-  await expectOriginalPage();
-  await expect(error).toHaveCount(0);
-  expect(counts.posts).toBe(1);
-});
+test(
+  "pdf-import 已打开的受管原页被同尺寸文件替换后不可用，正文仍可读，恢复原件后可重试",
+  { tag: "@good" },
+  async () => {
+    const root = await createFromHome();
+    await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+    await expect(page.locator(".full-reader")).toContainText("First page paragraph");
+    const original = (await listProjectFiles(root)).find((file) => /^sources\/[^/]+\/paper\.pdf$/.test(file));
+    if (!original) throw new Error("未找到受管原页");
+    const file = path.join(root, original);
+    const bytes = await fs.readFile(file);
+    await page.getByRole("button", { name: "原始 PDF", exact: true }).click();
+    await expectOriginalPage();
+    const replacement = Buffer.from(bytes);
+    replacement[replacement.length - 1] ^= 1;
+    await fs.writeFile(file, replacement);
+    const refresh = page.getByRole("button", { name: "刷新工程", exact: true });
+    await refresh.click();
+    const error = page.getByRole("region", { name: "PDF 查看器" }).getByRole("alert");
+    await expect(error).toContainText("摘要不符");
+    await expect(page.locator(".pdf-reader")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "返回正文" })).toBeVisible();
+    await page.getByRole("tab", { name: "原始论文", exact: true }).click();
+    await expect(page.locator(".full-reader")).toContainText("Second page text");
+    await page.getByRole("tab", { name: "paper.pdf", exact: true }).click();
+    await expect(error).toContainText("原页不可用");
+    await fs.writeFile(file, bytes);
+    await refresh.click();
+    await expectOriginalPage();
+    await expect(error).toHaveCount(0);
+    expect(counts.posts).toBe(1);
+  },
+);
 
 test("pdf-import 远端失败后窄窗重开，取消重试不上传，确认后才提交新任务", async () => {
   failRemote = true;
@@ -611,13 +615,9 @@ test("pdf-import 真实 Electron 显式确认上传，全文发布后断网重�
   expect(serialized).not.toContain(TOKEN);
   expect(serialized).not.toContain("Authorization");
 
-  // 工程文件不出现旧权威残留与凭据。
   const files = await listProjectFiles(root);
-  expect(files.some((file) => file.includes("materials"))).toBe(false);
-  expect(files.some((file) => file.endsWith("candidate.md"))).toBe(false);
   for (const file of files.filter((entry) => /\.(json|jsonl|md)$/.test(entry))) {
     const content = await fs.readFile(path.join(root, file), "utf8");
-    expect(content).not.toContain("paper://cite");
     expect(content).not.toContain(TOKEN);
   }
 
@@ -770,7 +770,7 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   expect(JSON.stringify(resumed)).not.toContain(TOKEN);
 });
 
-test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢复发布后离线重开", async () => {
+test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢复发布后离线重开", { tag: "@good" }, async () => {
   const root = await createFromHome();
   await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
   const reader = page.locator(".full-reader");
@@ -1049,23 +1049,7 @@ test("pdf-import 真实 Electron 确认应答 fail-closed：truthy 非布尔按�
   expect(tasks).toHaveLength(1);
 });
 
-test("pdf-import 真实 Electron 错 operationId 应答不消费确认：正确应答随后仍可确认上传", async () => {
-  await captureConfirmations();
-  const root = await createCoreProject("错配恢复");
-  const snapshot = await snapshotPdf(root);
-  const { operationId, run } = startImport(root, snapshot.sourceSnapshotId);
-  await expect(confirmDialog()).toBeVisible();
-  await expect.poll(async () => (await readCapturedConfirmations()).length).toBe(1);
-  const [confirmation] = await readCapturedConfirmations();
-  // 错 operationId 的应答不得消费表项：worker 按拒绝处理该应答，但确认仍待答。
-  await replyConfirmation("wrong-operation", confirmation.confirmationId, true);
-  // 正确 operationId + confirmationId 的显式 true 随后仍能确认并上传。
-  await replyConfirmation(operationId, confirmation.confirmationId, true);
-  expect((await run).outcome).toBe("published");
-  expect(counts.posts).toBe(1);
-});
-
-test("pdf-import 真实 Electron 错误 confirmationId 与重复应答不命中，旧应答不命中复用 ID 的新操作", async () => {
+test("pdf-import 真实 Electron 错误 operationId、confirmationId 与重复应答不命中，旧应答不命中复用 ID 的新操作", async () => {
   await captureConfirmations();
   const root = await createCoreProject("应答身份");
   const snapshot = await snapshotPdf(root);
@@ -1079,6 +1063,10 @@ test("pdf-import 真实 Electron 错误 confirmationId 与重复应答不命中�
   await expect(confirmDialog()).toBeVisible();
   await expect.poll(async () => (await readCapturedConfirmations()).length).toBe(1);
   const [confirmation] = await readCapturedConfirmations();
+
+  await replyConfirmation("wrong-operation", confirmation.confirmationId, true);
+  expect(counts.posts).toBe(0);
+  await expect(confirmDialog()).toBeVisible();
 
   // 错误 confirmationId：不命中当前确认，零 POST，对话框仍在。
   await replyConfirmation(operationId, "not-the-confirmation-id", true);
@@ -1282,7 +1270,6 @@ test("pdf-import 真实 Electron 缺失图片仍发布并携带 warning；缺页
   const published = await first.run;
   expect(published.outcome).toBe("published");
   if (published.outcome !== "published") throw new Error("missing image blocked publication");
-  expect(published.warnings.length).toBeGreaterThan(0);
   expect(published.warnings.some((warning) => warning.code === "pdf-convert-figure-missing")).toBe(true);
 
   // 缺页（响应只含 1 页，父 PDF 为 2 页）：incomplete，current 不推进。

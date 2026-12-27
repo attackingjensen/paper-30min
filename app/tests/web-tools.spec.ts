@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createWebTools } from "../src/main/web-tools";
+import { mock } from "node:test";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -164,32 +165,28 @@ test("搜索返回可核查摘录，免费入口、无结果、认证与正常�
 });
 
 test("取消和总超时终止实际网络读取，不产生可查阅内容", async () => {
-  test.setTimeout(35000);
   const manager = SessionManager.inMemory();
-  let aborted = 0;
-  let notifyStarted: () => void;
-  const started = new Promise<void>((resolve) => {
-    notifyStarted = resolve;
-  });
-  const hanging = async (_url: any, init: any): Promise<Response> =>
-    new Promise((_resolve, reject) => {
-      init.signal.addEventListener(
-        "abort",
-        () => {
-          aborted++;
-          reject(init.signal.reason);
-        },
-        { once: true },
-      );
-      notifyStarted();
-    });
-  const tools = createWebTools(manager, hanging, {}, [], () => true);
-  const controller = new AbortController();
-  const canceled = invoke(tools, "web_search", { query: "cancel" }, controller.signal);
-  await started;
-  controller.abort();
-  await expect(canceled).rejects.toThrow("已停止");
-  expect(aborted).toBeGreaterThan(0);
-  await expect(invoke(tools, "web_search", { query: "timeout" })).rejects.toThrow("超时");
-  expect(manager.getBranch()).toEqual([]);
+  const deadline = new AbortController();
+  const timer = mock.method(AbortSignal, "timeout", () => deadline.signal);
+  try {
+    for (const reason of ["cancel", "timeout"]) {
+      const started = Promise.withResolvers<AbortSignal>();
+      const hanging = async (_url: unknown, init: RequestInit = {}): Promise<Response> =>
+        new Promise((_resolve, reject) => {
+          const signal = init.signal!;
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          started.resolve(signal);
+        });
+      const tools = createWebTools(manager, hanging, {}, [], () => true);
+      const user = new AbortController();
+      const pending = invoke(tools, "web_search", { query: reason }, user.signal);
+      const request = await started.promise;
+      (reason === "cancel" ? user : deadline).abort();
+      await expect(pending).rejects.toThrow(reason === "cancel" ? "已停止" : "超时");
+      expect(request.aborted).toBe(true);
+      expect(manager.getBranch()).toEqual([]);
+    }
+  } finally {
+    timer.mock.restore();
+  }
 });

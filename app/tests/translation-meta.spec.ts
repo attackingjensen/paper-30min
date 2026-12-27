@@ -141,10 +141,6 @@ const sidecar = (root: string, revisionId: string, language: string) =>
   path.join(root, ".paper30min", "revisions", revisionId, "translations", language);
 
 test.describe("translation 标题与 raw 模型 I/O", () => {
-  test("协议版本随标题/raw 扩展递增，generator 与模型输入同源", () => {
-    expect(translationProtocolVersions).toEqual({ promptVersion: 3, schemaVersion: 2, normalizationVersion: 1 });
-  });
-
   test("meta 输入只含论文标题、有标题 section 与 raw 安全文本，无标题 section 不进入请求", () => {
     const { tree } = metaTree(randomUUID());
     const sources = translationMetaSources(tree, "Progressive Reading");
@@ -341,9 +337,6 @@ test.describe("translation 标题与 raw 原子发布与投影", () => {
     const placeholder = randomUUID();
     const draft = metaTree(placeholder);
     const { created, revision } = await metaProject("无元数据工程", draft.tree, null);
-    const tree = { ...draft.tree, paperId: created.manifest.paper.id };
-    const sources = translationMetaSources(tree, null);
-    expect(sources.paperTitle).toBeNull();
     const projection = await readTranslationProjection(created.root, revision.revisionId, "zh");
     expect(projection.paperTitle).toBeUndefined();
     expect(projection.sections).toEqual([

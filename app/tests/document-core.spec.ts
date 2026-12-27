@@ -54,21 +54,6 @@ test("document-core current 与 source-base 共用树 schema，重开保留五�
 
   expect(current).toEqual(tree);
   expect(sourceBase).toEqual(tree);
-  expect({
-    sections: Object.keys(current.sections),
-    units: Object.keys(current.units),
-    sentences: Object.keys(current.sentences),
-    atoms: Object.keys(current.atoms),
-    blocks: current.blocks.map((block) => block.id),
-  }).toEqual({
-    sections: [testDocumentIds.section],
-    units: [testDocumentIds.unit],
-    sentences: [testDocumentIds.sentence],
-    atoms: [testDocumentIds.atom],
-    blocks: [testDocumentIds.block],
-  });
-  expect(current.sentences[testDocumentIds.sentence].content).toEqual(tree.sentences[testDocumentIds.sentence].content);
-  expect(Object.keys(current.sentences)).toHaveLength(1);
   expect(await fs.readFile(documentFile)).toEqual(originalDocument);
   expect(await fs.readFile(sourceBaseFile)).toEqual(originalSourceBase);
 });

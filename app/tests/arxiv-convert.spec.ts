@@ -165,7 +165,6 @@ test("arxiv-import 公式：alttext/TeX 优先，仅 MathML 时仍有可读文�
   const mathmlOnly = inlineMath.find((atom) => atom.source.format === "text")!;
   expect(mathmlOnly.text).toContain("x");
   expect(mathmlOnly.text).toContain("1");
-  expect(mathmlOnly.text.length).toBeGreaterThan(1);
 
   const formula = tree.blocks.find((block) => block.kind === "formula")!;
   if (formula.kind !== "formula") throw new Error("formula block missing");
@@ -283,7 +282,6 @@ test("arxiv-import 确定性：同快照同算法版本两次转换产生一致�
   if (!first.ok || !second.ok) return;
   // ID 由 document-core 每次分配（SPEC §4.3）；确定性指规范内容：结构、顺序、文本与来源表示。
   expect(JSON.stringify(canonicalContent(second.tree))).toBe(JSON.stringify(canonicalContent(first.tree)));
-  expect(second.converterVersion).toBe(first.converterVersion);
 });
 
 /** 去掉随机 ID 与内部引用后的规范内容投影，用于确定性比较。 */

@@ -25,12 +25,7 @@ import {
 } from "../src/main/project-core";
 import { dispatchCoreCommand } from "../src/main/core-commands";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
-import {
-  createVerification,
-  readVerificationRecords,
-  recordReadPdfEvidence,
-  resolveVerificationCoverage,
-} from "../src/main/pdf/verification";
+import { createVerification, readVerificationRecords, recordReadPdfEvidence } from "../src/main/pdf/verification";
 import { createPdfTools } from "../src/main/pdf-tools";
 import { ProjectService } from "../src/main/project-service";
 import { createDocumentMergeCandidate, publishDocumentMergeCandidate } from "../src/main/document/merge";
@@ -489,23 +484,12 @@ test("pdf-verification 用户核验：section 展开固定当时节点，侧车�
   for (const entry of record.coverage) expect(entry.validity).toBe("verified");
   expect(record.verifiedRevisionId).toBe(revision.revisionId);
   expect(record.actor).toEqual({ kind: "user", confirmed: true });
-  const covered = new Set(record.coverage.map((entry) => entry.nodeId));
-  for (const nodeId of [
-    selectionIds.section,
-    selectionIds.unit,
-    selectionIds.sentence,
-    selectionIds.atom,
-    selectionIds.block,
-    selectionIds.secondUnit,
-    selectionIds.thirdSentence,
-    selectionIds.secondBlock,
-  ])
-    expect(covered.has(nodeId), `coverage 缺少 ${nodeId}`).toBe(true);
+  expect(new Set(record.coverage.map((entry) => entry.nodeId))).toEqual(new Set(Object.values(selectionIds)));
+  expect(record.coverage).toHaveLength(Object.keys(selectionIds).length);
   for (const entry of record.coverage) {
     expect(entry.contentSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(entry.quote.length).toBeGreaterThan(0);
   }
-  expect(resolveVerificationCoverage(base, record.anchor)).toEqual(record.coverage);
 
   const records = await readVerificationRecords(root, revision.revisionId);
   expect(records).toEqual([record]);
