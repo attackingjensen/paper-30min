@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:22Z'
-updated_date: '2026-12-27T08:13:51Z'
+updated_date: '2026-12-27T08:45:50Z'
 field_updated_at:
   status: '2026-12-27T08:13:51.455Z'
   assignee: '2026-12-27T08:13:51.455Z'
-  content: '2026-12-27T08:13:51.455Z'
+  content: '2026-12-27T08:45:50.338Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -54,3 +54,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 在读者正文菜单区分复用已下载结果、逐次确认重新上传和恢复原任务。复用已有任务号与发布候选，受控 Windows 服务实际核对零请求、拒绝、冲突、并发基线变化和重开。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+解析任务与候选身份、快照、拒绝过期基线等 70 条测试通过。Windows 读者首轮实测拒绝上传、断网重转及冲突重开通过。捕获正文重读会重建对话框、过期候选发布按钮再次可点，已将失败状态与候选一起保留。正在复测重开、关联任务号、停止和本地新修订。
+<!-- SECTION:NOTES:END -->
