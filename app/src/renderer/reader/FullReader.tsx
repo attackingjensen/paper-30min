@@ -2,7 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine, RefreshCw } from "lucide-react";
 import { DocumentActions } from "../DocumentTabs";
 import type { ResultCard } from "../../shared/results";
-import type { MarkdownDraft } from "../useMarkdownDocuments";
+import type { ResultDrafts } from "../useMarkdownDocuments";
 import { ReaderResults, resultAnchor, ResultIssues, useReaderResults, type OpenResult } from "./ReaderResults";
 import type { CorrectionDrafts } from "./correction-draft";
 // Full 全文阅读器（SPEC-reader §1–2，paper-30min-qa3.1）。
@@ -532,7 +532,7 @@ export function FullReader({
   onClose,
   root,
   epoch = 0,
-  markdownDrafts,
+  unsavedDrafts,
   onOpenResult,
   originalPdf,
   onAsk,
@@ -544,7 +544,7 @@ export function FullReader({
   toolbarHost: HTMLDivElement | null;
   onClose: () => void;
   epoch?: number;
-  markdownDrafts: ReadonlyMap<string, MarkdownDraft>;
+  unsavedDrafts: ResultDrafts;
   onOpenResult: OpenResult;
   originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
@@ -557,7 +557,7 @@ export function FullReader({
   const [state, setState] = useState<ReaderState | null>(null);
   const [copyError, setCopyError] = useState("");
   const [resultEpoch, setResultEpoch] = useState(0);
-  const results = useReaderResults(root, state, markdownDrafts, epoch + resultEpoch);
+  const results = useReaderResults(root, state, unsavedDrafts, epoch + resultEpoch);
   const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);

@@ -1,7 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { EditorState } from "@codemirror/state";
-import type { DocumentTab, MarkdownFile, MarkdownSave } from "../shared/contracts";
+import type { DocumentTab, MarkdownFile, MarkdownSave, ProjectQuery } from "../shared/contracts";
 
 export interface MarkdownDraft {
   path: string;
@@ -30,6 +30,9 @@ export interface MarkdownView {
 export const isMarkdown = (path?: string) => !!path && /\.(md|markdown)$/i.test(path);
 export const isDirty = (draft: MarkdownDraft) => !!draft.file && draft.text !== draft.file.text;
 
+export type ResultDrafts = Extract<ProjectQuery, { type: "coreResultCards" }>["drafts"];
+const noUnsavedDrafts: ResultDrafts = [];
+
 export function useMarkdownDocuments(
   root: string | undefined,
   tabs: DocumentTab[],
@@ -40,6 +43,7 @@ export function useMarkdownDocuments(
   const store = useRef<{
     root?: string;
     drafts: Map<string, MarkdownDraft>;
+    unsavedDrafts?: ResultDrafts;
     views: Map<string, MarkdownView>;
   }>({
     drafts: new Map(),
@@ -49,8 +53,11 @@ export function useMarkdownDocuments(
   const { drafts, views } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
-    if (alive()) render();
-  }, [alive]);
+    if (!alive()) return;
+    const sources = [...drafts.values()].filter(isDirty).map(({ path, text }) => ({ path, text }));
+    store.current.unsavedDrafts = sources.length ? sources : noUnsavedDrafts;
+    render();
+  }, [alive, drafts]);
 
   const sync = useCallback(
     async (draft: MarkdownDraft) => {
@@ -207,6 +214,7 @@ export function useMarkdownDocuments(
   }
   return {
     drafts,
+    unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
     views,
     reload: (paths?: ReadonlySet<string>) => {
       for (const draft of drafts.values()) {
@@ -221,8 +229,10 @@ export function useMarkdownDocuments(
     forget: (key: string, path: string) => {
       views.delete(key);
       if (tabs.some((tab) => tab.key !== key && tab.path === path)) return;
-      clearTimeout(drafts.get(path)?.saveTimer);
+      const draft = drafts.get(path);
+      clearTimeout(draft?.saveTimer);
       drafts.delete(path);
+      if (draft && isDirty(draft)) notify();
     },
     retarget: (from: string, to: string) => {
       const draft = drafts.get(from);
