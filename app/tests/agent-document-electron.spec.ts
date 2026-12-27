@@ -95,7 +95,7 @@ async function model(answers: (ToolCall | undefined)[] = [], hold?: Promise<void
   };
 }
 
-async function paper(kind: "html" | "pdf" | "bilingual") {
+async function paper(kind: "html" | "pdf" | "bilingual", withFormula = false) {
   const { root, manifest } = await createProject({ parent: sandbox, name: "讨论" + kind });
   const built = complexReaderTree(manifest.paper.id);
   const { ids } = built;
@@ -107,6 +107,14 @@ async function paper(kind: "html" | "pdf" | "bilingual") {
   }
   if (kind === "bilingual") {
     tree.atoms = {};
+    if (withFormula)
+      tree.blocks.splice(1, 0, {
+        id: ids.displayFormula,
+        sectionId: selectionIds.section,
+        kind: "formula",
+        source: { format: "latex", value: "x^2" },
+        text: "x²",
+      });
     tree.sections[selectionIds.section].title = "Study results";
     tree.sentences[selectionIds.sentence].content = [{ kind: "text", text: "Reading papers requires context." }];
     tree.sentences[selectionIds.secondSentence].content = [
@@ -224,6 +232,75 @@ test("Agent 选区保留块级降级位置，切到笔记和增删选区不触�
     expect(snapshot.selections[0].selection.originalAnchors).toEqual([{ kind: "block", blockId: ids.rawBlock }]);
     expect(snapshot.selections[0].excerpt).toContain("Quoted source line.");
     expect(JSON.stringify(requests[0])).not.toContain("Energy stays");
+  } finally {
+    close();
+  }
+});
+
+test("Agent 跨独立公式的译文选区保留两侧整块原译文，重译后拒绝旧版本", async () => {
+  const { root, revisionId } = await paper("bilingual", true);
+  const { requests, close } = await model();
+  const from = sentence(selectionIds.secondSentence);
+  const to = sentence(selectionIds.thirdSentence);
+  const read = () =>
+    page.evaluate(
+      ({ root, revisionId }) => window.desktop.query({ type: "coreTranslationRead", root, revisionId, language: "zh" }),
+      { root, revisionId },
+    );
+  try {
+    await open(root);
+    await button("中文").click();
+    await expect(page.locator(`.full-reader ${from}`)).toContainText("受控译文The second", { timeout: 30000 });
+    await expect(page.locator(`.full-reader ${to}`)).toContainText("受控译文The third", { timeout: 30000 });
+    await expect.poll(async () => (await read()).running).toBe(false);
+    const { translationRevision } = await read();
+    async function select() {
+      await page.evaluate(
+        ({ from, to }) => {
+          const start = document.querySelector(`.full-reader ${from}`)!.firstChild!;
+          const end = document.querySelector(`.full-reader ${to}`)!.firstChild!;
+          window.getSelection()!.setBaseAndExtent(start, 0, end, 9);
+        },
+        { from, to },
+      );
+      await page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "提问" }).click();
+    }
+    await select();
+    await button("预览选区").click();
+    const preview = page.getByRole("region", { name: "选区预览" });
+    const facts = ["按整块", "公式", "受控译文The second", "受控译文The third", translationRevision!];
+    for (const fact of facts) await expect(preview).toContainText(fact);
+    expect(requests).toHaveLength(0);
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toContainText("已完成讨论");
+    const [sent] = context(requests[0]).selections;
+    expect(sent.blockTranslation).toEqual({ language: "zh", translationRevision });
+    expect(sent.selection.originalAnchors.map((anchor: { kind: string }) => anchor.kind)).toEqual([
+      "block",
+      "block",
+      "block",
+    ]);
+    for (const fact of [...facts, "原句", "The third result confirms our hypothesis."])
+      expect(sent.excerpt).toContain(fact);
+    await select();
+    const input = page.getByLabel("Agent 消息");
+    const saved = await input.inputValue();
+    await page.evaluate(async () => {
+      const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
+      settings.models[0].model = "controlled-new";
+      await window.desktop.agent({ type: "saveSettings", settings });
+    });
+    await page
+      .locator(`.full-reader [data-unit-id="${selectionIds.unit}"]`)
+      .getByRole("button", { name: /重译单元/ })
+      .click();
+    await expect(page.locator(`.full-reader ${from}`)).toContainText("修订译文", { timeout: 30000 });
+    await expect.poll(async () => (await read()).running).toBe(false);
+    expect((await read()).translationRevision).not.toBe(translationRevision);
+    await button("发送消息").click();
+    await expect(page.locator(".agent-error")).toContainText("重新选取");
+    await expect(input).toHaveValue(saved);
+    expect(requests).toHaveLength(1);
   } finally {
     close();
   }

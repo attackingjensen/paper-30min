@@ -1017,10 +1017,13 @@ export function FullReader({
       };
       if (
         translation?.translationRevision &&
-        blocks.some((block) => {
-          const translated = block.querySelector("[data-raw-translation-status]");
-          return translated && toolbar.range.intersectsNode(translated);
-        })
+        blocks.some((block) =>
+          Array.from(
+            block.querySelectorAll(
+              '[data-translation-status]:not([data-translation-status="gap"]), [data-raw-translation-status]',
+            ),
+          ).some((node) => toolbar.range.intersectsNode(node)),
+        )
       )
         translatedBlock = translation;
     }

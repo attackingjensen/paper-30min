@@ -1,4 +1,4 @@
-import { projectSentenceText } from "./document/anchor.js";
+import { documentAnchorDependencies, projectSentenceText } from "./document/anchor.js";
 import { blockText } from "./document-text.js";
 import type { DocumentTree } from "./document/tree.js";
 import type { ReaderSelection } from "./reader/reader-selection.js";
@@ -49,14 +49,30 @@ export function selectionContext(
   if (first.kind === "block") {
     lines.push("无法精确定位，按整块提供内容。");
     if (translated) lines.push(`译文版本  ${translated.translationRevision}`);
+    const sentences = new Map(
+      translated?.units.flatMap((unit) => unit.sentences.map((sentence) => [sentence.sentenceId, sentence] as const)),
+    );
     for (const anchor of originalAnchors) {
       if (anchor.kind !== "block" || view.kind !== "source") throw new Error("块选区无效。");
       const block = tree.blocks.find((item) => item.id === anchor.blockId)!;
       lines.push(sectionPath(tree, block.sectionId), Array.from(blockText(tree, block)).join("").trimEnd());
-      if (translated && block.kind === "raw") {
+      if (!translated) continue;
+      if (block.kind === "raw") {
         const raw = translated.rawBlocks?.find((item) => item.blockId === block.id);
+        if (raw?.status === "gap") continue;
         if (raw?.status !== "ready" || !raw.content) throw new Error("译文内容已过期。");
         lines.push(`整块译文  ${raw.content}`);
+        continue;
+      }
+      for (const { nodeId, nodeType } of documentAnchorDependencies(tree, anchor)) {
+        if (nodeType !== "sentence") continue;
+        const sentence = sentences.get(nodeId);
+        if (!sentence || sentence.status === "gap") continue;
+        if (sentence.status !== "ready" || !sentence.content) throw new Error("译文内容已过期。");
+        const text = sentence.content
+          .map((part) => (part.kind === "text" ? part.text : tree.atoms[part.atomId].text))
+          .join("");
+        lines.push(`译句 ${nodeId}  ${text}`);
       }
     }
   } else {
