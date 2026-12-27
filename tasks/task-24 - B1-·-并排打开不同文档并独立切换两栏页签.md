@@ -1,0 +1,41 @@
+---
+id: TASK-24
+title: B1 · 并排打开不同文档并独立切换两栏页签
+status: To Do
+assignee: []
+created_date: '2026-12-27T04:21:11Z'
+labels: []
+milestone: m-2
+dependencies: []
+references:
+  - app/src/renderer/App.tsx
+  - app/src/renderer/DocumentTabs.tsx
+  - app/src/renderer/usePanelLayout.ts
+  - app/tests/desktop.spec.ts
+documentation:
+  - doc-9
+  - doc-6
+  - doc-13
+  - doc-14
+decisions:
+  - decision-10
+type: feature
+ordinal: 8000
+workflow_history:
+  - at: '2026-12-27T04:21:12Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+现有工作台一次只显示一个中栏文档。读者需要在论文旁查看笔记、精解或 PDF，保留两边各自的阅读位置和右侧 Agent 输入。沿用现有单栏体验，本项覆盖不同文档的打开与聚焦。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 正文、PDF、笔记或精解可任选不同页面左右并排，最多两个正文窗格。每栏独立管理页签、活动页和焦点，只展示自己的活动文档。分隔条可调宽，窗口变窄再拉宽仍保留两栏。
+- [ ] #2 普通打开优先复用当前栏已有视图，其次激活最近使用的实例，否则在当前栏打开。侧边打开以发起栏的另一侧为目标，按需分栏，优先复用已有页面，不擅自移动或复制。失败保留原布局和输入。
+- [ ] #3 切栏和切页不重置另一侧的阅读位置或输入，选区操作只作用于活动视图。右侧 Agent 的会话、附件、未发消息和进行中的回复不受影响。
+- [ ] #4 在 Windows Electron 用格式 2 工程实测单栏到双栏、左向与右向侧开、重复打开、打开失败、键盘焦点及窄窗，记录可见结果。
+<!-- AC:END -->
