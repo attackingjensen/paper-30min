@@ -1,9 +1,15 @@
 ---
 id: TASK-35
 title: C5 · 新建时选择译文、纠正语言误判并查看翻译来源与费用
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:31Z'
+updated_date: '2026-12-27T07:49:48Z'
+field_updated_at:
+  status: '2026-12-27T07:49:48.716Z'
+  assignee: '2026-12-27T07:49:48.716Z'
+  content: '2026-12-27T07:49:48.716Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -24,6 +30,9 @@ ordinal: 19000
 workflow_history:
   - at: '2026-12-27T06:37:32Z'
     status: To Do
+  - at: '2026-12-27T07:49:48Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -39,3 +48,9 @@ workflow_history:
 - [ ] #3 同版本同目标不重复调度，自动补缺遵守配置、提示、停止和次数约束。离线重开和完整缓存回切不新增请求，失败保留旧结果和手动补译路径。
 - [ ] #4 Windows Electron 受控服务覆盖两种导入、纠错及切换语言与刷新交叠。分别复核 TASK-4 的卡在生成中和缺口未消失，核对请求、落盘与界面终态。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+新建 PDF 与 arXiv 统一显式翻译选择，原文可读后才启动，语言纠错与翻译来源保留到单元。通过受控 Windows 桌面核对实际请求与缓存、费用提示，并分别重放 TASK-4 生成中和缺口残留。
+<!-- SECTION:PLAN:END -->
