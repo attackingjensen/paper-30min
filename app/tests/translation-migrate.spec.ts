@@ -613,7 +613,7 @@ test("raw 跨 section moved 且旧 section 删除：译文按新归属继承保�
   const projection = await readTranslationProjection(created.root, published.revisionId, "zh");
   // raw 译文按新 section 归属继承，保持 ready；旧 section 标题译文随 section 删除丢弃。
   expect(projection.rawBlocks).toEqual([
-    { blockId: ids.rawBlock, status: "ready", source: "Quoted source line.", content: "引用的来源行。" },
+    { blockId: ids.rawBlock, status: "ready", source: "Quoted source line.", content: "引用的来源行。", generator },
   ]);
   expect(projection.sections).toEqual([{ sectionId: ids.sectionB, status: "gap", source: "2 New", content: null }]);
 });

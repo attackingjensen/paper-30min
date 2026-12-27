@@ -220,6 +220,7 @@ export async function dispatchCoreCommand(
         {
           root: command.root,
           language: command.language,
+          sourceLanguage: command.sourceLanguage,
           config: translation.config,
           mode:
             command.type === "coreTranslationFillGaps"

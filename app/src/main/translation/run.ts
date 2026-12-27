@@ -14,6 +14,7 @@ import * as fs from "node:fs/promises";
 import type { TranslationRetranslateScope, TranslationStartCommandResult } from "../../shared/contracts.js";
 import {
   detectSourceLanguage,
+  isTranslationLanguage,
   type TranslationLanguage,
   type TranslationProjection,
   type TranslationUnitContent,
@@ -47,6 +48,7 @@ type TranslationRunMode = "generate" | "fill-gaps" | "update-stale" | "retransla
 export interface TranslationRunInput {
   root: string;
   language: TranslationLanguage;
+  sourceLanguage?: TranslationLanguage;
   config: ModelConfig;
   /** generate：按需生成（只处理 gap）；fill-gaps：手动补译；update-stale：显式更新过期译文；
    * retranslate：强制重译（ready/stale/gap 全部目标句，逐单元原子替换）。 */
@@ -57,7 +59,6 @@ export interface TranslationRunInput {
   expectedBaseRevision?: string;
   signal?: AbortSignal;
   onPhase?: (phase: "running" | "committing") => void;
-  /** 索引提交和运行状态落定后通知当前视图重读。 */
   onChanged?: (revisionId: string, indexDigest?: string) => void;
 }
 
@@ -73,7 +74,7 @@ function committedSentenceMap(projection: TranslationProjection): Map<string, Se
   return map;
 }
 
-const running = new Map<string, TaskContext>();
+const running = new Map<string, Pick<TranslationProjection, "activeModel">>();
 function translationKey(root: string, revision: string, language: TranslationLanguage) {
   return JSON.stringify([root, revision, language]);
 }
@@ -88,7 +89,7 @@ export async function readCurrentTranslation(
   for (;;) {
     const task = running.get(key);
     const projection = await readTranslationProjection(canonical, baseRevision, language);
-    if (task === running.get(key)) return { ...projection, running: !!task };
+    if (task === running.get(key)) return { ...projection, ...task, running: !!task };
   }
 }
 
@@ -127,6 +128,8 @@ export async function runProjectTranslation(
     );
   }
   const { config, ...options } = input;
+  if (input.sourceLanguage !== undefined && !isTranslationLanguage(input.sourceLanguage))
+    throw new Error("翻译只支持中文和英文原文。");
   const model = modelSnapshot(config);
   const opened = await openProject(input.root);
   if (!opened.currentRevision) return { status: "skipped", reason: "no-current", projection: null };
@@ -145,7 +148,10 @@ export async function runProjectTranslation(
     return { status: "skipped", reason: "busy", projection };
   }
 
-  running.set(key, task);
+  running.set(key, {
+    activeModel:
+      model.selected && model.service ? { model: model.selected.model, service: model.service.name } : undefined,
+  });
   try {
     return await execute({ ...options, model }, task, opened.root, baseRevision);
   } finally {
@@ -174,7 +180,7 @@ async function execute(
   )
     throw new Error("强制重译必须指定 unit 或 full 范围。");
   const tree = await readRevisionDocument(root, baseRevision, "document");
-  const sourceLanguage = detectSourceLanguage(tree);
+  const sourceLanguage = input.sourceLanguage ?? detectSourceLanguage(tree);
   const before = await readTranslationProjection(root, baseRevision, input.language);
   const projectionWithSource = { ...before, sourceLanguage };
   if (!sourceLanguage) return { status: "skipped", reason: "unknown-language", projection: projectionWithSource };
@@ -310,7 +316,10 @@ async function execute(
       // 在实际开始自动网络尝试时登记指纹：全失败（无 index）与用户停止同样受限。
       autoFillFingerprints.add(fingerprint);
     }
-    if (!signal.aborted) report("running");
+    if (!signal.aborted) {
+      report("running");
+      input.onChanged?.(baseRevision);
+    }
     const options = {
       baseRevision,
       modelBudget,

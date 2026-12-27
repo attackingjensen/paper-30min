@@ -45,6 +45,7 @@ const InlinePartSchema = Type.Union([
 const GeneratorSchema = Type.Object(
   {
     provider: Type.String({ minLength: 1 }),
+    service: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
     model: Type.String({ minLength: 1 }),
     promptVersion: Type.Integer({ minimum: 1 }),
     schemaVersion: Type.Integer({ minimum: 1 }),
@@ -929,13 +930,22 @@ export async function commitTranslationMeta(
 
 /** 元数据三态推导：摘要一致 ready；来源变化 stale（保留旧译文）；未提交 gap。 */
 function metaProjection(
-  stored: { sourceSha256: string; content: string; translationSha256: string } | null | undefined,
+  stored:
+    | Pick<TranslationPaperTitleEntry, "sourceSha256" | "content" | "translationSha256" | "generator">
+    | null
+    | undefined,
   source: string,
-): { status: "ready" | "stale" | "gap"; source: string; content: string | null; staleReason?: "source-changed" } {
+): NonNullable<TranslationProjection["paperTitle"]> {
   if (!stored) return { status: "gap", source, content: null };
   // 与单元同口径：译文内容摘要不符即损坏，明确拒绝而非冒充 ready。
   if (digest(stored.content) !== stored.translationSha256) throw new Error(`元数据译文内容摘要不符：${source}。`);
   if (stored.sourceSha256 !== digest(source))
-    return { status: "stale", staleReason: "source-changed", source, content: stored.content };
-  return { status: "ready", source, content: stored.content };
+    return {
+      status: "stale",
+      staleReason: "source-changed",
+      source,
+      content: stored.content,
+      generator: stored.generator,
+    };
+  return { status: "ready", source, content: stored.content, generator: stored.generator };
 }

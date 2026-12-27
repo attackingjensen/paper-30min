@@ -1,6 +1,11 @@
 import type { DocumentTree } from "../document/tree.js";
 
 export type TranslationLanguage = "en" | "zh";
+export type TranslationSource = TranslationLanguage | "other";
+
+export function isTranslationLanguage(value: unknown): value is TranslationLanguage {
+  return value === "en" || value === "zh";
+}
 
 type InlinePart = DocumentTree["sentences"][string]["content"][number];
 
@@ -22,6 +27,7 @@ export type TranslationSentenceStatus = "ready" | "gap" | "stale";
 /** 已提交译文的 generator 事实；不含 API key、代理或机器配置。 */
 export interface TranslationGenerator {
   provider: string;
+  service?: string;
   model: string;
   promptVersion: number;
   schemaVersion: number;
@@ -93,6 +99,7 @@ export interface TranslationRetiredEntry {
 /** 标题/raw 元数据译文状态（SPEC §3.4/§3.7/§7）：与句子同口径的三态。 */
 interface TranslationMetaProjection {
   status: TranslationSentenceStatus;
+  generator?: TranslationGenerator;
   /** 当前原文标题或 raw 安全文本（stale 时是最新原文，可对照旧译文）。 */
   source: string;
   /** 已提交译文文本；gap 为 null。 */
@@ -184,27 +191,32 @@ export interface TranslationProjection {
   /** 该 root＋baseRevision＋language 是否有在途任务（主进程 activeTasks 权威）；
    * renderer 以此落定 busy，不依赖 invoke 生命周期。缺省（旧格式/离线）为 false。 */
   running?: boolean;
+  activeModel?: { service: string; model: string };
 }
 
-/** 确定性源语言判断：按正文逻辑文本的 CJK 与 ASCII 字母占比。
- * 混合语言论文仍归入占比更高的一侧；无法确定时返回 null，不创建任务。
- * 进程中立：主进程任务启动与 renderer 语言入口共用同一口径。 */
 export function detectSourceLanguage(tree: DocumentTree): TranslationLanguage | null {
   let cjk = 0;
   let latin = 0;
+  let other = 0;
+  let english = false;
   for (const sentence of Object.values(tree.sentences)) {
     for (const part of sentence.content) {
       if (part.kind !== "text") continue;
+      english ||=
+        /\b(?:the|and|of|with|for|this|that|are|was|were|we|our|from|which|their|has|have|one|first|english)\b/i.test(
+          part.text,
+        );
       for (const character of part.text) {
         const code = character.codePointAt(0)!;
         if (code >= 0x4e00 && code <= 0x9fff) cjk++;
         else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) latin++;
+        else if (/\p{Letter}/u.test(character)) other++;
       }
     }
   }
   const total = cjk + latin;
-  if (total < 20) return null;
+  if (total < 20 || other > total / 10) return null;
   if (cjk / total >= 0.3) return "zh";
-  if (latin / total >= 0.7) return "en";
+  if (english) return "en";
   return null;
 }

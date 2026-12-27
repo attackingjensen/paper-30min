@@ -308,6 +308,7 @@ test.describe("translation 缓存、凭据与机器配置边界", () => {
     const session = createTranslationModelSession(config);
     expect(session.generator).toEqual({
       provider: "openai-completions",
+      service: "受控",
       model: "controlled-translate",
       promptVersion: 3,
       schemaVersion: 2,

@@ -246,12 +246,13 @@ test.describe("translation 标题与 raw 原子发布与投影", () => {
       status: "ready",
       source: "Progressive Reading",
       content: "渐进式阅读",
+      generator,
     });
     expect(projection.sections).toEqual([
-      { sectionId: ids.intro, status: "ready", source: "1 Introduction", content: "1 引言" },
+      { sectionId: ids.intro, status: "ready", source: "1 Introduction", content: "1 引言", generator },
     ]);
     expect(projection.rawBlocks).toEqual([
-      { blockId: ids.rawBlock, status: "ready", source: "Quoted source line.", content: "引用的来源行。" },
+      { blockId: ids.rawBlock, status: "ready", source: "Quoted source line.", content: "引用的来源行。", generator },
     ]);
     // 版本化 section 文件存在且被 index 引用；无标题 section 不落盘。
     const index = JSON.parse(
@@ -327,6 +328,7 @@ test.describe("translation 标题与 raw 原子发布与投影", () => {
         staleReason: "source-changed",
         source: "1 Introduction and Motivation",
         content: "1 引言",
+        generator,
       },
     ]);
     expect(projection.rawBlocks?.[0].status).toBe("stale");

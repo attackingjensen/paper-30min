@@ -276,6 +276,46 @@ test.describe("translation 任务编排", () => {
     expect(same).toMatchObject({ status: "skipped", reason: "same-language" });
   });
 
+  test("未知或不支持的正文不提交，更正原文语言后才按指定方向翻译", async () => {
+    const { tree } = englishTree(randomUUID());
+    for (const text of [
+      "Este trabajo presenta nuevos resultados para nuestros lectores.",
+      "日本語の資料を読みながら新しい研究成果を紹介する論文です。",
+      "Неизвестный язык документа с фрагментом text in Latin letters for reference.",
+      "123",
+    ]) {
+      for (const sentence of Object.values(tree.sentences)) sentence.content = [{ kind: "text", text }];
+      expect(detectSourceLanguage(tree)).toBeNull();
+    }
+    const { created, revision } = await projectWithTree("语言更正", tree);
+    const { server, calls } = metaModelServer();
+    const endpoint = await startServer(server);
+    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+    try {
+      const command = {
+        type: "coreTranslationStart",
+        root: created.root,
+        expectedBaseRevision: revision.revisionId,
+        language: "en",
+      } as const;
+      const config = modelConfig(endpoint);
+      expect(await dispatchCoreCommand(command, undefined, { config })).toMatchObject({ reason: "unknown-language" });
+      expect(await dispatchCoreCommand({ ...command, sourceLanguage: "en" }, undefined, { config })).toMatchObject({
+        reason: "same-language",
+      });
+      await expect(
+        dispatchCoreCommand({ ...command, sourceLanguage: JSON.parse('"fr"') }, undefined, { config }),
+      ).rejects.toThrow(/只支持/);
+      expect(calls).toHaveLength(0);
+      const result = await dispatchCoreCommand({ ...command, sourceLanguage: "zh" }, undefined, { config });
+      expect(result).toMatchObject({ status: "finished", projection: { sourceLanguage: "zh", language: "en" } });
+      expect(calls.filter((call) => call.kind === "unit")).toHaveLength(2);
+    } finally {
+      delete process.env.PAPER30MIN_TEST_WINDOW;
+      await stopServer(server);
+    }
+  });
+
   test("受控模型服务：逐单元渐进发布，首轮失败自动补试一次，恢复不重复请求", async () => {
     const paperId = randomUUID();
     const { tree, ids } = englishTree(paperId);
@@ -740,6 +780,15 @@ async function metaProject(name: string) {
   return { created, revision, ids: draft.ids };
 }
 
+const generatedBy = {
+  provider: "openai-completions",
+  service: "受控",
+  model: "controlled-translate",
+  promptVersion: 3,
+  schemaVersion: 2,
+  normalizationVersion: 1,
+};
+
 test.describe("translation 标题与 raw 元数据编排", () => {
   test("generate 同时翻译标题/raw 与单元；重开同指纹零新增请求", async () => {
     const { created, ids } = await metaProject("元数据编排工程");
@@ -752,10 +801,22 @@ test.describe("translation 标题与 raw 元数据编排", () => {
       if (result.status !== "finished") throw new Error("任务未完成。");
       expect(result.projection.paperTitle).toMatchObject({ status: "ready", content: "译文：Progressive Reading" });
       expect(result.projection.sections).toEqual([
-        { sectionId: ids.section, status: "ready", source: "1 Introduction", content: "译文：1 Introduction" },
+        {
+          sectionId: ids.section,
+          status: "ready",
+          source: "1 Introduction",
+          content: "译文：1 Introduction",
+          generator: generatedBy,
+        },
       ]);
       expect(result.projection.rawBlocks).toEqual([
-        { blockId: ids.rawBlock, status: "ready", source: "Quoted source line.", content: "译文：Quoted source line." },
+        {
+          blockId: ids.rawBlock,
+          status: "ready",
+          source: "Quoted source line.",
+          content: "译文：Quoted source line.",
+          generator: generatedBy,
+        },
       ]);
       expect(calls.filter((call) => call.kind === "meta")).toHaveLength(1);
 
@@ -849,7 +910,13 @@ test("generate 只请求 gap 元数据：ready 的论文标题不重译、不被
     // 论文标题非目标：保留旧译文与旧 generator，不被本次模型覆盖。
     expect(result.projection.paperTitle).toMatchObject({ status: "ready", content: "旧标题译文" });
     expect(result.projection.sections).toEqual([
-      { sectionId: ids.section, status: "ready", source: "1 Introduction", content: "译文：1 Introduction" },
+      {
+        sectionId: ids.section,
+        status: "ready",
+        source: "1 Introduction",
+        content: "译文：1 Introduction",
+        generator: generatedBy,
+      },
     ]);
     expect(result.projection.rawBlocks?.[0]).toMatchObject({ status: "ready", content: "译文：Quoted source line." });
     expect(calls.filter((call) => call.kind === "meta")).toHaveLength(1);
