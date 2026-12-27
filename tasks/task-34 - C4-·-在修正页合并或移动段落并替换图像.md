@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:28Z'
-updated_date: '2026-12-27T07:20:41Z'
+updated_date: '2026-12-27T07:54:48Z'
 field_updated_at:
   status: '2026-12-27T07:20:41.125Z'
   assignee: '2026-12-27T07:20:41.125Z'
-  content: '2026-12-27T07:20:41.125Z'
+  content: '2026-12-27T07:54:48.965Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -56,3 +56,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 围绕既有正文修正与影响预览，将合并、移动和安全换图贯通到读者独立修正页。覆盖重查基线、拒绝、草稿保留、发布与重开，追查 TASK-3 删除后的定位时序。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+工程层提交 74b3229。结构修正初轮 71 项契约、5 项 Windows Electron 通过。TASK-3 删除定位在基线完成 7 次，另 1 次 worker 0 ms 退出；处理后单 worker 连续 8/8 通过。位置保存为 2554，提交后仍为 2554，刷新后 167–319 ms 归零，201–409 ms 出现新正文和失效提示，两帧后仍为 0。未复现旧记录 3168 卡住，保留原等待与断言。
+<!-- SECTION:NOTES:END -->
