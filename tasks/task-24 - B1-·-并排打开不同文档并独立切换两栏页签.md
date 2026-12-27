@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:11Z'
-updated_date: '2026-12-27T07:54:34Z'
+updated_date: '2026-12-27T08:13:12Z'
 field_updated_at:
   status: '2026-12-27T06:49:59.583Z'
   assignee: '2026-12-27T06:49:59.583Z'
-  content: '2026-12-27T07:54:34.862Z'
+  content: '2026-12-27T08:13:12.522Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -60,4 +60,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 独立验证 1d4f8c2 基准与 03c4faa 对照。工作区 2 个单测、6 个 Windows Electron 场景通过。左右侧开与重复打开不复制，正文和笔记位置分别保留 420、340，560 和 1440 像素均可操作。跨栏流式回复实收 1 次请求，附件与未发消息保留。旧 pdf-import-electron:533 基准通过，但新版连续两次在“定位原页”时留在正文。定位到同栏菜单归焦误取消待开 PDF，a37b77c 修正后原路径连续 4 次通过，加 9 项桌面与静态门禁、构建、2 项单测通过。早前中文参考 PDF 曾在首窗退出，重新在新 head 单 worker 通过。待新 head 独立验收与 CI。
+
+PR #227 的 a37b77c 曾在 Windows CI 失败两项。原页定位独立复测 4/4 通过，但读取新文档期间仍可对旧笔记改名，desktop:2250 本机 5 次均误改旧文档。b8b14d7 仅暂停目标栏文件操作，并明确核对初始路径为 text/paper.pdf。pdf-import:638 先前仅等 unknown，提交中重开也会映射成该值，改为等待缺少任务号的具体诊断，仍检查 POST=1 和恢复。两例各 5/5，另 7 桌面通过。独立重构建、2 项单元、9 项桌面与 560/1440 截图通过。
 <!-- SECTION:NOTES:END -->
