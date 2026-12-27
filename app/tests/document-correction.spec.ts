@@ -198,6 +198,36 @@ test("document-core 合并相邻单元退役旧 ID（merged），阅读流只留
   expect(unitLogicalText(result.document, section.unitIds[1])).toBe("Next unit. Third unit.");
 });
 
+test("document-core 合并后的句间空白与阅读、编辑和选区一致，保留中日文和已有空白", { tag: "@good" }, () => {
+  for (const [left, right, joined] of [
+    ["Last.", "Next.", "Last. Next."],
+    ["Last. ", "Next.", "Last. Next."],
+    ["Last.", " Next.", "Last. Next."],
+    ["第一句。", "第二句。", "第一句。第二句。"],
+    ["結果は", "次の通り。", "結果は次の通り。"],
+  ]) {
+    const base = testSelectionTree(randomUUID());
+    base.sentences[selectionIds.secondSentence].content = [{ kind: "text", text: left }];
+    base.sentences[selectionIds.thirdSentence].content = [{ kind: "text", text: right }];
+    const unitIds = [selectionIds.unit, selectionIds.secondUnit];
+    const expected = unitIds.map((id) => unitEditText(base, id));
+    const { document } = apply(base, [{ type: "unit-merge", unitIds, expected }]);
+    const unitId = document.sections[selectionIds.section].unitIds[0];
+    const [, from, to] = document.units[unitId].sentenceIds;
+    const read = (id: string) =>
+      document.sentences[id].content.map((part) => (part.kind === "text" ? part.text : "")).join("");
+    expect(read(from) + read(to)).toBe(joined);
+    expect(unitLogicalText(document, unitId)).toContain(joined);
+    expect(unitEditText(document, unitId)).toContain(joined);
+    expect(
+      createRangeAnchor(document, [
+        { unitId, sentenceId: from, start: 0, end: read(from).length },
+        { unitId, sentenceId: to, start: 0, end: right.length },
+      ]).quote.text,
+    ).toBe(read(from) + "\n" + right);
+  }
+});
+
 test("document-core 删除单元建立 removed tombstone；引用原子解除目标不猜测", () => {
   const base = testSelectionTree(randomUUID());
   // 给 secondUnit 加一个指向它的 citation。

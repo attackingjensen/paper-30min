@@ -14,6 +14,7 @@ import {
 import {
   atomPlaceholderToken,
   parseDocumentCorrection,
+  sentenceSeparator,
   unitEditText,
   type DocumentCorrection,
 } from "../../shared/document/correction.js";
@@ -424,6 +425,14 @@ function applyOne(
       const unitId = nextId("unit:0");
       const sentenceIds: string[] = [];
       for (const [index, unit] of units.entries()) {
+        const previous = sentenceIds.at(-1);
+        if (previous && unit.sentenceIds.length) {
+          const tail = tree.sentences[previous].content;
+          const last = tail.at(-1)!;
+          const gap = sentenceSeparator(last, tree.sentences[unit.sentenceIds[0]].content[0]);
+          if (last.kind === "text") last.text += gap;
+          else if (gap) tail.push({ kind: "text", text: gap });
+        }
         for (const sentenceId of unit.sentenceIds) {
           const id = nextId(`sentence:${sentenceIds.length}`);
           const content = tree.sentences[sentenceId].content.map((part) => {

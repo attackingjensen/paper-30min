@@ -87,17 +87,35 @@ export type DocumentCorrection =
   | FigureAssetEdit
   | RawTextEdit;
 
-export function unitLogicalText(tree: DocumentTree, unitId: string): string {
+export function sentenceSeparator(left: InlinePart, right: InlinePart) {
+  if (
+    left.kind === "text" &&
+    /[\s。！？、，：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(left.text)
+  )
+    return "";
+  if (
+    right.kind === "text" &&
+    /^[\s。！？、，：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(right.text)
+  )
+    return "";
+  return " ";
+}
+
+function projectUnitText(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
   const unit = tree.units[unitId];
   if (!unit) throw new Error(`修正目标单元不存在：${unitId}。`);
   return unit.sentenceIds
-    .map((sentenceId) => {
-      const sentence = tree.sentences[sentenceId];
-      return sentence.content
-        .map((part: InlinePart) => (part.kind === "text" ? part.text : tree.atoms[part.atomId].text))
-        .join("");
+    .map((sentenceId, index) => {
+      const { content } = tree.sentences[sentenceId];
+      const previous = index ? tree.sentences[unit.sentenceIds[index - 1]].content.at(-1) : null;
+      const gap = previous ? sentenceSeparator(previous, content[0]) : "";
+      return gap + content.map((part) => (part.kind === "text" ? part.text : atom(part.atomId))).join("");
     })
-    .join(" ");
+    .join("");
+}
+
+export function unitLogicalText(tree: DocumentTree, unitId: string): string {
+  return projectUnitText(tree, unitId, (id) => tree.atoms[id].text);
 }
 
 /** atom 占位令牌：携带稳定 atom ID，普通文本无法伪造或歧义匹配。
@@ -109,15 +127,7 @@ export function atomPlaceholderToken(atomId: string): string {
 /** 单元的可编辑文本投影：atom 以占位令牌表达，普通文字原样保留。
  * 修正宿主与引擎共用同一投影，expected 校验也按此口径。 */
 export function unitEditText(tree: DocumentTree, unitId: string): string {
-  const unit = tree.units[unitId];
-  if (!unit) throw new Error(`修正目标单元不存在：${unitId}。`);
-  return unit.sentenceIds
-    .map((sentenceId) =>
-      tree.sentences[sentenceId].content
-        .map((part: InlinePart) => (part.kind === "text" ? part.text : atomPlaceholderToken(part.atomId)))
-        .join(""),
-    )
-    .join(" ");
+  return projectUnitText(tree, unitId, atomPlaceholderToken);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
