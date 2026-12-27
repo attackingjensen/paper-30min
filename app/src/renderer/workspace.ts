@@ -1,0 +1,165 @@
+import type { DocumentTab, ReadingState } from "../shared/contracts";
+import type { ResultLocation } from "../shared/results";
+import type { ResultTarget } from "./reader/ResultMarks";
+
+export type DocumentAddress = { kind: "file"; path: string } | { kind: "paper" | "notes"; path?: undefined };
+export type WorkspaceTab = DocumentTab & DocumentAddress;
+export type Destination = { result: ResultTarget } | { location: ResultLocation } | { page: number };
+export type PaneId = "a" | "b";
+
+export interface Pane {
+  id: PaneId;
+  tabs: WorkspaceTab[];
+  active: string;
+  target?: Destination;
+}
+
+interface Workspace {
+  panes: [Pane] | [Pane, Pane];
+  focused: PaneId;
+  ratio: number;
+  recent: string[];
+}
+
+type Action =
+  | { type: "reset"; workspace: Workspace }
+  | { type: "focus"; id: PaneId }
+  | { type: "activate"; id: PaneId; tab: WorkspaceTab; target?: Destination }
+  | { type: "close"; key: string }
+  | { type: "resize"; ratio: number }
+  | { type: "rename"; from: string; to: string }
+  | { type: "position"; key: string; position: NonNullable<DocumentTab["markdown"]> }
+  | { type: "translation"; revisionId: string; language: string };
+
+export function newTab(address: DocumentAddress): WorkspaceTab {
+  const title =
+    address.kind === "file" ? address.path.split("/").at(-1)! : address.kind === "paper" ? "原始论文" : "笔记";
+  const key = address.kind === "file" ? crypto.randomUUID() : address.kind;
+  return { ...address, key, title };
+}
+
+export function singlePane(tabs: WorkspaceTab[] = [], selected?: string): Workspace {
+  const active = tabs.find((tab) => tab.key === selected)?.key ?? tabs[0]?.key ?? "";
+  return {
+    panes: [{ id: "a", tabs, active }],
+    focused: "a",
+    ratio: 50,
+    recent: active ? [active, ...tabs.filter((tab) => tab.key !== active).map((tab) => tab.key)] : [],
+  };
+}
+
+export function workspaceSnapshot(workspace: Workspace): Pick<ReadingState, "tabs" | "active"> {
+  const selected = focusedPane(workspace).active;
+  let active = "";
+  const tabs = workspace.panes.flatMap((pane) =>
+    pane.tabs.map(({ kind, ...tab }) => {
+      const key = kind === "file" ? tab.key : kind;
+      if (selected === tab.key) active = key;
+      return { ...tab, key };
+    }),
+  );
+  return { tabs, active };
+}
+
+export function focusedPane(workspace: Workspace) {
+  return workspace.panes.find((pane) => pane.id === workspace.focused)!;
+}
+
+export function activeTab(pane: Pane) {
+  return pane.tabs.find((tab) => tab.key === pane.active);
+}
+
+export function openDestination(workspace: Workspace, source: PaneId, address: DocumentAddress, side: boolean) {
+  const origin = workspace.panes.find((pane) => pane.id === source)!;
+  const other = workspace.panes.find((pane) => pane.id !== source);
+  for (const pane of side ? [other, origin] : [origin, other]) {
+    if (!pane) continue;
+    const matches = pane.tabs.filter((tab) => tab.kind === address.kind && tab.path === address.path);
+    if (matches.length) {
+      const tab = matches.sort((a, b) => workspace.recent.indexOf(a.key) - workspace.recent.indexOf(b.key))[0];
+      return { id: pane.id, tab };
+    }
+  }
+  const id: PaneId = side && origin.tabs.length ? (source === "a" ? "b" : "a") : source;
+  return { id, tab: undefined };
+}
+
+function mapPanes({ panes }: Workspace, update: (pane: Pane) => Pane): Workspace["panes"] {
+  const [first, second] = panes;
+  const next: Workspace["panes"] = second ? [update(first), update(second)] : [update(first)];
+  return next.every((pane, index) => pane === panes[index]) ? panes : next;
+}
+
+function focus(workspace: Workspace, id: PaneId): Workspace {
+  const active = workspace.panes.find((pane) => pane.id === id)!.active;
+  const recent = workspace.recent.filter((key) => key !== active);
+  if (active) recent.unshift(active);
+  return { ...workspace, focused: id, recent };
+}
+
+export function workspaceReducer(workspace: Workspace, action: Action): Workspace {
+  switch (action.type) {
+    case "reset":
+      return action.workspace;
+    case "resize":
+      return { ...workspace, ratio: action.ratio };
+    case "focus":
+      return focus(workspace, action.id);
+    case "activate": {
+      const { id, tab, target } = action;
+      const panes: Workspace["panes"] = workspace.panes.some((pane) => pane.id === id)
+        ? mapPanes(workspace, (pane) => {
+            if (pane.id !== id) return pane;
+            const tabs = pane.tabs.some((item) => item.key === tab.key) ? pane.tabs : [...pane.tabs, tab];
+            return { ...pane, tabs, active: tab.key, target };
+          })
+        : [workspace.panes[0], { id, tabs: [tab], active: tab.key, target }];
+      return focus({ ...workspace, panes }, id);
+    }
+    case "close": {
+      const remaining = mapPanes(workspace, (pane) => {
+        const tabs = pane.tabs.filter((tab) => tab.key !== action.key);
+        if (tabs.length === pane.tabs.length) return pane;
+        if (pane.active !== action.key) return { ...pane, tabs };
+        return { ...pane, tabs, active: tabs.at(-1)?.key ?? "", target: undefined };
+      });
+      const [first, second] = remaining;
+      const panes: Workspace["panes"] =
+        second && !first.tabs.length ? [second] : !second?.tabs.length ? [first] : remaining;
+      const recent = workspace.recent.filter((key) => key !== action.key);
+      return focus({ ...workspace, panes, recent }, panes.length === 1 ? panes[0].id : workspace.focused);
+    }
+    case "rename":
+      return {
+        ...workspace,
+        panes: mapPanes(workspace, (pane) => ({
+          ...pane,
+          tabs: pane.tabs.map((tab) =>
+            tab.path === action.from ? { ...tab, path: action.to, title: action.to.split("/").at(-1)! } : tab,
+          ),
+        })),
+      };
+    case "position":
+      return {
+        ...workspace,
+        panes: mapPanes(workspace, (pane) => {
+          if (!pane.tabs.some((tab) => tab.key === action.key)) return pane;
+          const tabs = pane.tabs.map((tab) => (tab.key === action.key ? { ...tab, markdown: action.position } : tab));
+          return { ...pane, tabs };
+        }),
+      };
+    case "translation":
+      return {
+        ...workspace,
+        panes: mapPanes(workspace, (pane) => {
+          const target = pane.target;
+          return target &&
+            "result" in target &&
+            target.result.revisionId === action.revisionId &&
+            target.result.view?.language === action.language
+            ? { ...pane, target: undefined }
+            : pane;
+        }),
+      };
+  }
+}
