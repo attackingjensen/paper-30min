@@ -73,20 +73,23 @@ function committedSentenceMap(projection: TranslationProjection): Map<string, Se
   return map;
 }
 
-const running = new Set<string>();
+const running = new Map<string, TaskContext>();
 function translationKey(root: string, revision: string, language: TranslationLanguage) {
   return JSON.stringify([root, revision, language]);
 }
 
-/** 在途任务事实（renderer busy 的权威来源）：停止等待落定后即为 false。
- * root 与登记同口径规范化（Windows 短路径/联接不得漏判 busy）。 */
-export async function hasActiveTranslationTask(
+export async function readCurrentTranslation(
   root: string,
   baseRevision: string,
   language: TranslationLanguage,
-): Promise<boolean> {
-  const canonical = await fs.realpath(root).catch(() => root);
-  return running.has(translationKey(canonical, baseRevision, language));
+): Promise<TranslationProjection> {
+  const canonical = await fs.realpath(root);
+  const key = translationKey(canonical, baseRevision, language);
+  for (;;) {
+    const task = running.get(key);
+    const projection = await readTranslationProjection(canonical, baseRevision, language);
+    if (task === running.get(key)) return { ...projection, running: !!task };
+  }
 }
 
 /** 自动尝试指纹唯一构造口径（启动／停止／持久化共用）：正文 gap＋meta 目标。 */
@@ -138,13 +141,11 @@ export async function runProjectTranslation(
     throw new Error("强制重译必须携带确认时的 expectedBaseRevision。");
   const key = translationKey(opened.root, baseRevision, input.language);
   if (running.has(key)) {
-    // 已有任务在途：返回当前投影（running=true），renderer 据此保持 busy 与
-    // 渐进刷新，不得把显式动作悬挂在无投影的 skipped 上。
-    const projection = await readTranslationProjection(opened.root, baseRevision, input.language);
-    return { status: "skipped", reason: "busy", projection: { ...projection, running: true } };
+    const projection = await readCurrentTranslation(opened.root, baseRevision, input.language);
+    return { status: "skipped", reason: "busy", projection };
   }
 
-  running.add(key);
+  running.set(key, task);
   try {
     return await execute({ ...options, model }, task, opened.root, baseRevision);
   } finally {
@@ -247,9 +248,6 @@ async function execute(
 
   const { selected } = input.model;
   if (!selected) throw new Error("请先在设置中配置模型与 API 密钥，再开始翻译。");
-  // 正文自动尝试指纹：同会话同 root＋baseRevision＋language＋model＋gap 内容最多一次。
-  // meta 目标独立按状态筛选（每次 generate 至多一次），不并入正文指纹，
-  // 避免 meta 提交后指纹变化导致正文限次失效。
   const fingerprintFor = (remaining: typeof targets, meta: TranslationMetaSources | null) =>
     autoAttemptFingerprint({
       root,
@@ -259,18 +257,19 @@ async function execute(
       gaps: remaining.map((unit) => ({ unitId: unit.unitId, sentenceIds: unit.sentences.map((s) => s.sentenceId) })),
       meta: meta && { ...meta, targetStatus: "gap" },
     });
-  const fingerprint = fingerprintFor(targets, null);
+  const fingerprint = fingerprintFor(targets, targets.length ? null : metaTargets);
   const previousTask = await readTranslationTaskRecord(root, baseRevision, input.language);
   const previousFingerprint = previousTask?.autoAttemptFingerprint;
-  const unitSkipped =
-    mode === "generate" && (autoFillFingerprints.has(fingerprint) || previousFingerprint === fingerprint);
-  if (unitSkipped) autoFillFingerprints.add(fingerprint);
   if (
-    (unitSkipped && !metaNeedsWork) ||
-    (mode === "generate" && previousFingerprint && previousFingerprint === fingerprintFor(targets, metaTargets))
-  )
+    mode === "generate" &&
+    (autoFillFingerprints.has(fingerprint) ||
+      previousFingerprint === fingerprint ||
+      (previousFingerprint && previousFingerprint === fingerprintFor(targets, metaTargets)))
+  ) {
+    autoFillFingerprints.add(fingerprint);
     return { status: "skipped", reason: "already-generated", projection: projectionWithSource };
-  const attempt = mode === "generate" && !unitSkipped ? fingerprint : previousFingerprint;
+  }
+  const attempt = mode === "generate" ? fingerprint : previousFingerprint;
 
   const session = createTranslationModelSession(input.model);
   // 可重建响应缓存（SPEC §9）：键含 provider/model 与协议版本；损坏/失败静默降级。
@@ -317,7 +316,7 @@ async function execute(
       modelBudget,
       sourceLanguage,
       selectedLanguage: input.language,
-      units: unitSkipped ? [] : targets,
+      units: targets,
       // 对已有 unit 的 fill-gaps/update-stale 按目标句独立计划、校验、merge 提交；
       // 初次 generate 的新 unit 与强制重译保持整单元原子（SPEC §8.5）。
       sentenceAtomic: mode !== "generate" && mode !== "retranslate",
@@ -392,10 +391,10 @@ async function execute(
       }
     }
     // 首轮：合法单元（或句级目标）完成即发布；失败项记 gap。
-    const first = unitSkipped ? null : await runTranslationTask(options);
-    let results = first && first.status === "finished" ? first.units : [];
+    const first = await runTranslationTask(options);
+    let results = first.status === "finished" ? first.units : [];
     // 首轮结束后对失败目标自动补试一次；已保存内容与停止/revision 失效不重发。
-    if (!unitSkipped && results.some((unit) => unit.status !== "ready") && (await ensureCurrent())) {
+    if (results.some((unit) => unit.status !== "ready") && (await ensureCurrent())) {
       const refreshed = await readTranslationProjection(root, baseRevision, input.language);
       const refreshedStatus = new Map(
         refreshed.units.map((unit) => [
@@ -457,7 +456,7 @@ async function execute(
       ...(attempt ? { autoAttemptFingerprint: attempt } : {}),
     });
     const projection = await readTranslationProjection(root, baseRevision, input.language);
-    if (mode === "generate" && signal.reason === "user-stop") {
+    if ((mode === "generate" || mode === "fill-gaps") && signal.reason === "user-stop") {
       const ready = committedSentenceMap(projection);
       const remaining = targets
         .map((unit) => ({
@@ -465,10 +464,12 @@ async function execute(
           sentences: unit.sentences.filter((s) => !ready.get(unit.unitId)?.has(s.sentenceId)),
         }))
         .filter((unit) => unit.sentences.length > 0);
+      const stopped = fingerprintFor(remaining, remaining.length ? null : selectMeta(projection));
+      autoFillFingerprints.add(stopped);
       await writeTranslationTaskRecord(root, baseRevision, input.language, {
         status: "finished",
         gaps,
-        autoAttemptFingerprint: fingerprintFor(remaining, selectMeta(projection)),
+        autoAttemptFingerprint: stopped,
       });
     }
     return {

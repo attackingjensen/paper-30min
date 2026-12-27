@@ -149,6 +149,17 @@ test("translation 运行时已忙的回执保留停止入口，终态刷新清�
   expect(session.snapshot()).toMatchObject({ running: false, waiting: false, status: "" });
 });
 
+test("translation 刷新跨过最后一次提交，完成回执能清掉刷新读到的旧缺口", () => {
+  const session = open();
+  const start = issued(session.read(issued(session.select("zh")), gap));
+  session.read(issued(session.refresh(paper)), { ...gap, running: true });
+  session.read(issued(session.refresh(paper)), gap);
+  const late = issued(session.refresh(paper));
+  session.completed(start, { status: "finished", units: [], projection: cached });
+  session.read(late, { ...gap, running: true });
+  expect(session.snapshot()).toMatchObject({ waiting: false, running: false, status: "", view: { gaps: 0 } });
+});
+
 for (const next of [
   { ...paper, revisionId: "v2" },
   { ...paper, root: "B" },

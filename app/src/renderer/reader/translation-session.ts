@@ -243,10 +243,10 @@ export class TranslationSession {
       this.notice = outcome(command, result);
       return null;
     }
-    const settled = !preparing && !this.view?.projection.running;
+    const settled = result.status === "skipped" && !preparing && !this.view?.projection.running;
     if (!settled) this.view = project(this.source.projection, projection);
     this.intent = null;
-    if (result.status === "skipped" && result.reason === "busy" && projection.running) {
+    if (result.status === "skipped" && result.reason === "busy") {
       if (command.type !== "coreTranslationStart") this.queue.unshift(command);
       return this.next();
     }

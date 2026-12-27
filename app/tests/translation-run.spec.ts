@@ -769,6 +769,27 @@ test.describe("translation 标题与 raw 元数据编排", () => {
     }
   });
 
+  test("仅剩标题缺口时，同一组合只自动补一次，手动补译仍可用", async () => {
+    const { created } = await metaProject("仅标题缺口");
+    const { server, calls } = metaModelServer({ failMeta: true });
+    const endpoint = await startServer(server);
+    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+    try {
+      const request = { root: created.root, language: "zh", config: modelConfig(endpoint) } as const;
+      await runProjectTranslation(request);
+      await runProjectTranslation(request);
+      const result = await runProjectTranslation(request);
+      expect(calls.filter((call) => call.kind === "meta")).toHaveLength(2);
+      expect(result).toMatchObject({ status: "skipped", reason: "already-generated" });
+      await runProjectTranslation({ ...request, mode: "fill-gaps" });
+      expect(calls.filter((call) => call.kind === "meta")).toHaveLength(3);
+      expect(calls.filter((call) => call.kind === "unit")).toHaveLength(1);
+    } finally {
+      delete process.env.PAPER30MIN_TEST_WINDOW;
+      await stopServer(server);
+    }
+  });
+
   test("元数据失败不丢弃已提交单元；诊断可见且手动补译可重试", async () => {
     const { created } = await metaProject("元数据失败工程");
     const { server } = metaModelServer({ failMeta: true });
