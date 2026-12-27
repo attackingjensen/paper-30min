@@ -550,6 +550,15 @@ test("document-core 移动打断跨段选区时须重新预览后来新增的批
   const command = { root, baseRevision, corrections: [{ type: "unit-move", unitId: secondUnit, beforeUnitId: unit }] };
   const first = await previewDocumentCorrections(command);
   expect(first.impact.annotations).toBe(0);
+  const incomplete = {
+    type: "coreCorrectionPublish" as const,
+    ...command,
+    revisionId: first.revisionId,
+    expectedImpact: first.impact,
+  };
+  Reflect.deleteProperty(incomplete, "expectedImpact");
+  await expect(dispatchCoreCommand(incomplete)).rejects.toThrow(/缺少.*预览/);
+  expect((await openProject(root)).currentRevision?.revisionId).toBe(baseRevision);
   const sentence = tree.sentences[secondSentence].content[0];
   if (sentence.kind !== "text") throw new Error("样例句应为纯文本");
   const range = createRangeAnchor(tree, [

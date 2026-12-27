@@ -79,8 +79,8 @@ async function correctionImpact({
   return { anchors: affected.size, annotations: notes, verifications: verification, translatedSentences: translations };
 }
 
-export function verifyCorrectionImpact(expected: CorrectionPreview["impact"] | undefined) {
-  if (expected === undefined) return;
+export function verifyCorrectionImpact(expected: CorrectionPreview["impact"]) {
+  if (!expected) throw new Error("缺少修正影响。请重新预览后确认。");
   return async (transition: RevisionTransition) => {
     const current = await correctionImpact(transition);
     if (Object.values(current).includes(null) || !isDeepStrictEqual(current, expected))

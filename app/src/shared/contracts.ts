@@ -214,7 +214,7 @@ export type CoreCommand =
       baseRevision: string;
       revisionId: string;
       corrections: unknown[];
-      expectedImpact?: import("./document/correction.js").CorrectionPreview["impact"];
+      expectedImpact: import("./document/correction.js").CorrectionPreview["impact"];
     }
   | {
       type: "coreMergePublish";

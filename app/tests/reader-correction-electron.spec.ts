@@ -24,7 +24,7 @@ import type {
   SourceSnapshotRecord,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
-import { unitEditText } from "../src/shared/document/correction";
+import { unitEditText, type CorrectionPreview } from "../src/shared/document/correction";
 
 let sandbox: string;
 let desktop: ElectronApplication;
@@ -466,8 +466,8 @@ test("reader 结构修正移动目标消失后保留原选择和输入，不能�
     baseRevision: revision.revisionId,
     corrections: [{ type: "unit-delete", unitId: ids.unitB, expected: unitEditText(tree, ids.unitB) }],
   };
-  const { revisionId } = await query<{ revisionId: string }>({ type: "coreCorrectionPreview", ...command });
-  await invoke({ type: "coreCorrectionPublish", ...command, revisionId });
+  const { revisionId, impact } = await query<CorrectionPreview>({ type: "coreCorrectionPreview", ...command });
+  await invoke({ type: "coreCorrectionPublish", ...command, revisionId, expectedImpact: impact });
   await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", revisionId);
   await expect(host).toContainText("基线已变化");
   await expect(host).toContainText("目标段落已删除");
@@ -682,8 +682,8 @@ test("目标消失后可找回修正草稿，明确放弃后关闭页签回收�
     baseRevision: revision.revisionId,
     corrections: [{ type: "unit-delete", unitId: ids.unitB, expected: unitEditText(tree, ids.unitB) }],
   };
-  const { revisionId } = await query<{ revisionId: string }>({ type: "coreCorrectionPreview", ...command });
-  await invoke({ type: "coreCorrectionPublish", ...command, revisionId });
+  const { revisionId, impact } = await query<CorrectionPreview>({ type: "coreCorrectionPreview", ...command });
+  await invoke({ type: "coreCorrectionPublish", ...command, revisionId, expectedImpact: impact });
   await page.getByRole("button", { name: /找回已删除段落的草稿/ }).click();
   await expect(input).toHaveValue("Missing B.");
   await expect(input).not.toBeEditable();

@@ -189,8 +189,8 @@ test("reader 相交成果按引用范围往返原译文，批注独立，修订�
     corrections: [{ type: "unit-delete", unitId: ids.secondUnit, expected: "Next unit." }],
   };
   await page.evaluate(async (command) => {
-    const { revisionId } = await window.desktop.query({ type: "coreCorrectionPreview", ...command });
-    await window.desktop.invoke({ type: "coreCorrectionPublish", ...command, revisionId });
+    const { revisionId, impact } = await window.desktop.query({ type: "coreCorrectionPreview", ...command });
+    await window.desktop.invoke({ type: "coreCorrectionPublish", ...command, revisionId, expectedImpact: impact });
   }, request);
   await page.getByRole("button", { name: "刷新工程", exact: true }).click();
   const issues = reader.locator("details").filter({ hasText: "无法定位的成果引用（4）" });
