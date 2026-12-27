@@ -33,6 +33,7 @@ function reason(error: unknown) {
 }
 
 export function usePdfUpdate(source: Source | null, onPreview: (preview: SourcePreview) => void) {
+  const historyRoot = source?.root;
   const sourceSnapshotId =
     source?.snapshot.kind === "pdf-parse" && typeof source.snapshot.parentSourceSnapshotId === "string"
       ? source.snapshot.parentSourceSnapshotId
@@ -45,17 +46,17 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
   const current = useRef<{ id: string; stopping: boolean } | null>(null);
   const query = useRef<symbol | null>(null);
   const load = useCallback(async () => {
-    if (!source || !sourceSnapshotId) return;
+    if (!historyRoot || !sourceSnapshotId) return;
     const ticket = Symbol();
     query.current = ticket;
     try {
-      const tasks = await desktop.query({ type: "corePdfTasks", root: source.root });
+      const tasks = await desktop.query({ type: "corePdfTasks", root: historyRoot });
       if (ticket === query.current)
         setRecords(tasks.filter((task) => task.parentSourceSnapshotId === sourceSnapshotId));
     } catch (failure) {
       if (ticket === query.current) setError("无法读取 PDF 解析记录。" + reason(failure));
     }
-  }, [source, sourceSnapshotId]);
+  }, [historyRoot, sourceSnapshotId]);
 
   useEffect(() => {
     setRecords([]);
@@ -71,7 +72,7 @@ export function usePdfUpdate(source: Source | null, onPreview: (preview: SourceP
       if (operation && !operation.stopping)
         void desktop.invoke({ type: "coreTaskCancel", operationId: operation.id }).catch(console.error);
     };
-  }, [load]);
+  }, [load, source?.revisionId]);
 
   if (!source || !sourceSnapshotId) return { menu: null, dialog: null, feedback: null };
   const { root, revisionId: baseRevision, facts } = source;

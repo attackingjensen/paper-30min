@@ -489,6 +489,21 @@ interface SelectionToolbarState {
   selection: ReaderSelection | null;
 }
 
+async function readSourceFacts(root: string, snapshot: ReaderState["snapshot"], context: ProjectRevisionContext) {
+  let pdf = snapshot.kind === "pdf" ? snapshot : null;
+  if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
+    const parent = await desktop
+      .query({
+        type: "coreReadSource",
+        root,
+        sourceSnapshotId: snapshot.parentSourceSnapshotId,
+      })
+      .catch(() => null);
+    if (parent?.kind === "pdf") pdf = parent;
+  }
+  return sourcePanelFacts(snapshot, context.revision, pdf);
+}
+
 export async function readPaper(root: string, revision: ProjectRevisionContext["revision"]): Promise<ReaderState> {
   const [tree, snapshot, context] = await Promise.all([
     desktop.query({
@@ -508,17 +523,6 @@ export async function readPaper(root: string, revision: ProjectRevisionContext["
       revisionId: revision.revisionId,
     }),
   ]);
-  let pdf = snapshot.kind === "pdf" ? snapshot : null;
-  if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
-    const parent = await desktop
-      .query({
-        type: "coreReadSource",
-        root,
-        sourceSnapshotId: snapshot.parentSourceSnapshotId,
-      })
-      .catch(() => null);
-    if (parent?.kind === "pdf") pdf = parent;
-  }
   const projection = buildReaderProjection(tree);
   return {
     root,
@@ -527,7 +531,7 @@ export async function readPaper(root: string, revision: ProjectRevisionContext["
     projection,
     blocks: prepareBlocks(projection),
     index: buildSelectionIndex(projection),
-    facts: sourcePanelFacts(snapshot, context.revision, pdf),
+    facts: await readSourceFacts(root, snapshot, context),
     context,
     snapshot,
   };
@@ -752,8 +756,13 @@ export function FullReader({
       prepared.current = undefined;
       const revision = first?.context.revision ?? (await desktop.query({ type: "coreOpen", root })).currentRevision;
       if (disposed) return;
-      if (revision && stateRef.current?.root === root && stateRef.current.revisionId === revision.revisionId) {
+      const current = stateRef.current;
+      if (revision && current?.root === root && current.revisionId === revision.revisionId) {
         refreshSidecars();
+        if (current.facts.pdfMissing) {
+          const facts = await readSourceFacts(root, current.snapshot, current.context);
+          if (!disposed && !facts.pdfMissing) setState({ ...current, facts });
+        }
         return;
       }
       setState(null);
