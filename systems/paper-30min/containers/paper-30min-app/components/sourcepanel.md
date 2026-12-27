@@ -1,6 +1,6 @@
 ---
 type: C4 Component
-title: SourcePanel
+title: 来源与版本面板
 status: stable
 groma:
   id: sourcepanel
@@ -10,6 +10,7 @@ groma:
       file: app/src/renderer/reader/SourcePanel.tsx
     - scanner: typescript
       file: app/src/renderer/reader/SourcePanel.tsx
+description: 展示来源证据、版本信息和可用的来源操作。
 ---
 
 ## Derived relationships
