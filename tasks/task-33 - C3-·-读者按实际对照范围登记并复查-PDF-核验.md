@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:25Z'
-updated_date: '2026-12-27T07:07:10Z'
+updated_date: '2026-12-27T07:23:50Z'
 field_updated_at:
   status: '2026-12-27T06:57:50.626Z'
   assignee: '2026-12-27T06:57:50.626Z'
-  content: '2026-12-27T07:07:10.986Z'
+  content: '2026-12-27T07:23:50.437Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -60,4 +60,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 f22bae1 增加核验预览查询，主进程按原文锚点和来源页级信息复算，在工程写锁内重新检查版本及 PDF。原版针对新查询失败；修改后 npm run typecheck 及 pdf-core-commands、pdf-verification、pdf-reparse、revision-publication 合计 61 项通过。
+
+Windows 选取原文 page 的 [6,10) 区间，实测页级说明、取消不写、确认、重开与修改后重验提示。审查发现混有越界页的核验可能漏算必查页。先用有效页加第 99 页复现，再将页码校验放入预览与登记共用流程，任一无效均拒绝。版本过期由主进程类型区分，界面无需判断中文报错。修复后 62 项非桌面通过。
 <!-- SECTION:NOTES:END -->
