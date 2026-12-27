@@ -5,6 +5,9 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:38:39Z'
+updated_date: '2026-12-27T02:39:20Z'
+field_updated_at:
+  content: '2026-12-27T02:39:20.669Z'
 labels: []
 dependencies: []
 references:
@@ -30,3 +33,9 @@ workflow_history:
 - [ ] #2 审计近30天 PR 与本地 Agent 失败，标记优质测试并分类清理
 - [ ] #3 PR 给出同口径前后实测、CI 耗时、成本及限制
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. 定框，固定同机 npm test 十轮及近30天 PR 全程时钟，差距不超过轮间波动不宣称提速。2. 并行按模块分片检查全部测试，先核实历史失败。3. 汇总保留、精简、删除及保护清单，按约束登记后修改，逐项复验。4. 复跑本地及实际 CI，提交 PR 对照。
+<!-- SECTION:PLAN:END -->
