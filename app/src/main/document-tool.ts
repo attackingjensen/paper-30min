@@ -1,25 +1,20 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import Type from "typebox";
 import { IdSchema } from "../shared/document/anchor.js";
-import type { DocumentTree } from "../shared/document/tree.js";
+import { sectionsInReadingOrder, type DocumentTree } from "../shared/document/tree.js";
 import { blockText, sentenceText, unitText } from "../shared/document-text.js";
 import { redact } from "./agent-tools.js";
 import { readCurrentContent } from "./project-core.js";
 import type { AgentProject, ProjectService } from "./project-service.js";
 
-function* sections(tree: DocumentTree, id?: string): Generator<DocumentTree["sections"][string]> {
-  if (id) {
-    const section = tree.sections[id];
-    yield section;
-    for (const child of section.childSectionIds) yield* sections(tree, child);
-  } else {
-    for (const section of Object.values(tree.sections)) if (!section.parentSectionId) yield* sections(tree, section.id);
-  }
+function* sectionScope(tree: DocumentTree, id: string): Generator<string> {
+  yield id;
+  for (const child of tree.sections[id].childSectionIds) yield* sectionScope(tree, child);
 }
 
 export function documentOutline(tree: DocumentTree) {
   const first = [];
-  for (const { id, title, parentSectionId } of sections(tree)) {
+  for (const { id, title, parentSectionId } of sectionsInReadingOrder(tree)) {
     first.push({ id, title: title.length > 80 ? title.slice(0, 80) + "…" : title, parentSectionId });
     if (first.length === 8) break;
   }
@@ -28,7 +23,7 @@ export function documentOutline(tree: DocumentTree) {
 
 function* documentText(tree: DocumentTree, id?: string) {
   if (!id) {
-    for (const section of sections(tree))
+    for (const section of sectionsInReadingOrder(tree))
       yield `章节 ${section.id}（上级 ${section.parentSectionId ?? "无"}）${section.title}\n`;
   } else if (tree.sentences[id]) {
     const unitId = tree.sentences[id].unitId;
@@ -38,7 +33,7 @@ function* documentText(tree: DocumentTree, id?: string) {
     yield `章节 ${tree.units[id].sectionId}\n`;
     yield* unitText(tree, id);
   } else if (tree.sections[id]) {
-    const scope = new Set(Array.from(sections(tree, id), (section) => section.id));
+    const scope = new Set(sectionScope(tree, id));
     let last;
     for (const block of tree.blocks) {
       if (!scope.has(block.sectionId)) continue;

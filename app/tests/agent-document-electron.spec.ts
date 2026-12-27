@@ -100,6 +100,11 @@ async function paper(kind: "html" | "pdf" | "bilingual") {
   const built = complexReaderTree(manifest.paper.id);
   const { ids } = built;
   const tree = kind === "bilingual" ? testSelectionTree(manifest.paper.id) : built.tree;
+  if (kind === "html") {
+    tree.sections[ids.body].childSectionIds = [ids.method];
+    tree.sections[ids.appendix].parentSectionId = null;
+    tree.sections = Object.fromEntries(Object.entries(tree.sections).reverse());
+  }
   if (kind === "bilingual") {
     tree.atoms = {};
     tree.sections[selectionIds.section].title = "Study results";
@@ -503,6 +508,8 @@ for (const kind of ["html", "pdf"] as const)
       const results = tools.slice(0, -1).map((message) => JSON.parse(messageText(message)));
       if (kind === "html") {
         expect(results).toHaveLength(7);
+        expect(first).toMatch(/2 方法.*附录 A 证明/);
+        expect(results[0].text).toMatch(/2 方法[\s\S]*附录 A 证明/);
         expect(results[0].text).toContain("附录 A 证明");
         expect(results[1].text).toContain("This is the jump target paragraph.");
         expect(results[1].text).not.toContain("Footnote body");
