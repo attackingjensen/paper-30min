@@ -475,7 +475,7 @@ export class AgentService {
           : "尚无已发布的当前正文。按需用 read 读取指定普通文件，用 read_pdf 查看指定 PDF 的整页图像。工具失败时不能声称看过图像。" +
             "仅按用户明确要求使用 write/edit 写工程普通文件，已有文件先 read，发生基线冲突先重读，保留双方输入。不可覆盖原始 PDF、图片或内部文件。" +
             "bash 使用 Windows PowerShell，以主机权限运行。仅用于明确任务的计算、绘图或材料处理，禁止绕过上述保护。工程外访问、系统修改、上传和发布都须明确授权。不得保留后台子进程。用工程相对路径返回结果。") +
-        "用户要求网络调研时，用 web_search 搜索必要关键词，用 fetch_content 和 get_search_content 查阅相关片段。不要上传论文、工程文件或凭据。只引用实际使用的网页，区分搜索摘录与已读正文，不编造引用、页码或坐标。",
+        "仅在用户明确要求网络调研时，用 web_search 搜索必要关键词，用 fetch_content 和 get_search_content 查阅相关片段。不要上传论文、工程文件或凭据。只引用实际使用的网页，区分搜索摘录与已读正文，不编造引用、页码或坐标。",
     });
     await resourceLoader.reload();
     const active = () => c.state.busy && !c.state.stopping && !this.closing;
@@ -491,21 +491,18 @@ export class AgentService {
         active,
         attachments ? { attachments } : { sessionId: c.state.id },
       ),
+      ...createWebTools(
+        c.manager,
+        (url, init) =>
+          httpFetch(
+            url as string,
+            { ...init, dispatcher: network } as Parameters<typeof httpFetch>[1],
+          ) as unknown as Promise<Response>,
+        { key: config.exaKey, keyError: config.exaKeyError },
+        secrets,
+        active,
+      ),
     );
-    if (!hasDocument || config.exaKey)
-      customTools.push(
-        ...createWebTools(
-          c.manager,
-          (url, init) =>
-            httpFetch(
-              url as string,
-              { ...init, dispatcher: network } as Parameters<typeof httpFetch>[1],
-            ) as unknown as Promise<Response>,
-          { key: config.exaKey, keyError: config.exaKeyError },
-          secrets,
-          active,
-        ),
-      );
     const { session } = await createAgentSession({
       cwd: c.state.root,
       agentDir: path.join(c.state.root, ".pi"),

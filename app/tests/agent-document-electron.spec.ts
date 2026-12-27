@@ -3,15 +3,18 @@ import * as fs from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
-import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
+import { commitRevision, createProject, openProject, publishSourceSnapshot } from "../src/main/project-core";
 import { releaseProjectWriter } from "../src/main/project-writer";
 import type { AgentSettings } from "../src/shared/contracts";
-import { choose, desktop, fixture, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
+import type { DocumentTree } from "../src/shared/document/tree";
+import { choose, create, desktop, fixture, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
 import { selectionIds, testSelectionTree } from "./fixtures/document-selection";
 import { openCorrection } from "./reader-actions";
 
 registerDesktopFixture();
+
+const discussionTools = ["fetch_content", "get_search_content", "read", "read_document", "web_search"];
 
 interface Request {
   messages: { role: string; content: string | { text: string }[] }[];
@@ -128,6 +131,11 @@ async function paper(kind: "html" | "pdf" | "bilingual") {
     });
     sourceSnapshotId = snapshot.sourceSnapshotId;
   }
+  const revisionId = await publish(root, sourceSnapshotId, tree);
+  return { root, revisionId, ids, longId, tree, sourceSnapshotId };
+}
+
+async function publish(root: string, sourceSnapshotId: string, tree: DocumentTree) {
   const document = Buffer.from(JSON.stringify(tree));
   const { revisionId } = await commitRevision({
     root,
@@ -141,7 +149,7 @@ async function paper(kind: "html" | "pdf" | "bilingual") {
     },
   });
   await releaseProjectWriter(root);
-  return { root, revisionId, ids, longId, tree, sourceSnapshotId };
+  return revisionId;
 }
 
 async function open(root: string) {
@@ -370,6 +378,45 @@ test("Agent 运行中正文修正后，补充和再次发送均拒绝旧选区�
   }
 });
 
+test("Agent 正文发布后重开旧会话，仅提供当前讨论工具，配置搜索也不主动调用", async () => {
+  const parent = path.join(sandbox, "projects");
+  const root = path.join(parent, "发布前后");
+  await create(fixture, parent, "发布前后");
+  const { requests, close } = await model();
+  try {
+    await page.getByLabel("Agent 消息").fill("先讨论 PDF");
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toContainText("已完成讨论");
+    const id = await page.getByLabel("会话", { exact: true }).inputValue();
+    expect(requests[0].tools.map((tool) => tool.function.name)).toContain("read_pdf");
+    await desktop.close();
+    const { manifest, importRecord } = await openProject(root);
+    const tree = testSelectionTree(manifest.paper.id);
+    const revisionId = await publish(root, importRecord!.pdfSourceSnapshotId!, tree);
+    await launch();
+    await page.evaluate(async () => {
+      const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
+      await window.desktop.agent({ type: "saveSettings", settings, exaApiKey: "controlled-search" });
+    });
+    await choose(root);
+    await button("打开工程文件夹").click();
+    await page.getByLabel("会话", { exact: true }).selectOption(id);
+    await expect(page.locator(".chat-message.user")).toContainText("先讨论 PDF");
+    await page.getByLabel("Agent 消息").fill("请继续讨论当前正文");
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toHaveCount(2);
+    expect(requests).toHaveLength(2);
+    expect(context(requests[1]).revisionId).toBe(revisionId);
+    expect(requests[1].tools.map((tool) => tool.function.name).sort()).toEqual(discussionTools);
+    const request = JSON.stringify(requests[1]);
+    expect(request).toContain("仅在用户明确要求网络调研时");
+    expect(request).not.toMatch(/尚无已发布的当前正文|PowerShell|controlled-search/);
+    expect(requests[1].messages.map((message) => message.role)).not.toContain("tool");
+  } finally {
+    close();
+  }
+});
+
 test("Agent 仅为带附件的补充消息读取指定版本的 PDF，不签发来源证据", async () => {
   const { root, sourceSnapshotId } = await paper("pdf");
   await fs.copyFile(fixture, path.join(root, "other.pdf"));
@@ -449,7 +496,8 @@ for (const kind of ["html", "pdf"] as const)
       expect(first).toContain("原始论文");
       expect(first).toContain("2 方法");
       expect(first).not.toMatch(/未请求的长句|仅限上游原件|This is the jump|0\.98|image_url|text\/paper|转录底稿/);
-      expect(requests[0].tools.map((tool) => tool.function.name).sort()).toEqual(["read", "read_document"]);
+      expect(requests[0].tools.map((tool) => tool.function.name).sort()).toEqual(discussionTools);
+      expect(first).toContain("仅在用户明确要求网络调研时");
       const tools = requests.at(-1)!.messages.filter((message) => message.role === "tool");
       expect(tools.at(-1)!.content).toContain("只支持普通文件");
       const results = tools.slice(0, -1).map((message) => JSON.parse(messageText(message)));
