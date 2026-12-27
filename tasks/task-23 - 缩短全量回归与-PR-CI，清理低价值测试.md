@@ -1,13 +1,14 @@
 ---
 id: TASK-23
 title: 缩短全量回归与 PR CI，清理低价值测试
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:38:39Z'
-updated_date: '2026-12-27T05:45:19Z'
+updated_date: '2026-12-27T06:22:26Z'
 field_updated_at:
-  content: '2026-12-27T05:45:19.241Z'
+  content: '2026-12-27T06:22:26.896Z'
+  status: '2026-12-27T06:22:26.895Z'
 labels: []
 dependencies: []
 references:
@@ -64,12 +65,17 @@ modified_files:
   - app/tests/translation-store.spec.ts
   - app/tests/translation-view.spec.ts
   - app/tests/web-tools.spec.ts
+  - app/scripts/prepare-electron.mjs
 ordinal: 7000
 workflow_history:
   - at: '2026-12-27T02:38:39Z'
     status: In Progress
   - at: '2026-12-27T05:45:17Z'
     checked: {ac: [1, 3]}
+  - at: '2026-12-27T06:22:26Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [2]}
 ---
 
 ## Description
@@ -81,7 +87,7 @@ workflow_history:
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 审计近30天 PR 与本地 Agent 失败，标记优质测试并分类清理
-- [ ] #2 PR 给出同口径前后实测、CI 耗时、成本及限制
+- [x] #2 PR 给出同口径前后实测、CI 耗时、成本及限制
 - [x] #3 按用户最新要求用九轮完整回归建立基线，识别偶发失败
 <!-- AC:END -->
 
@@ -103,4 +109,14 @@ workflow_history:
 审计按 2026-12-27 02:38 UTC 冻结。79 次 PR 运行中 10 取消。22 个失败 job 含 10 次同 SHA 失败后通过、4 次安全门禁、2 次格式、1 次约束登记、3 次测试预期或同步修正、1 次 PDF 时序疑似、1 次混合失败。51209104675 的 arXiv PDF 回退在最近工程偏好异常时无法进入工作台，85603dc 修复。omp 记录结合 R6 证明同尺寸原页替换漏报和锚点偏移 66px，ba37de2 修复。在途切换首次红灯由夹具误挡元数据造成，排除。仅检查留存资料，未将无日志视作通过。
 
 回归保护以 @good 标记 25 项，包含 3 项意外回归与 22 项明确缺陷复现及既有审计。12 个分片覆盖 936 项及 4 个 Node 自测。默认套件 833 Keep、72 Trim、6 Delete，合并减少 10 项，R0 对照保留。逐例判定见本机 lean-regression/summary/disposition.tsv，证据见 good.tsv、ci-failures.tsv、before.tsv。提交 8142bf8，PR #223。
+
+清理后 5 轮含构建秒数 523.38、518.92、513.54、约 587.96、549.83。成功轮 3/5，中位 518.92 秒；全样本中位 523.38 秒。前三轮热安装，第四轮提前导入，第五轮 95e0a9c 改为仅桌面 globalSetup。非交替样本。每轮 920 项、3 个 W2 跳过。第 4 轮翻译停止测试和第 5 轮 Responses/Anthropic、工程接管两例均报工作进程退出 3221226505。根因未明，未加重试。前后 7 个故障用例与 25 项 @good 在最终版另行实跑 32/32 通过，不能据此认定稳定性提升。
+
+PR #223 运行 52064428647 因两个 worker 同时下载 Electron 后启动失败。f309973 先行加载后 52065514766 成功 491 秒，但 Linux 静态检查也下载；95e0a9c 改为仅桌面准备。最终 52066626990 通过，2026-12-27 06:05:58 至 06:12:41 UTC 用时 403 秒。窗口内首次成功 PR 52 次中位 651 秒（442–840 秒），Windows Electron 步骤 576→337 秒，两个任务合计 835.5→480 秒。CI 是不同主机的观测，不能外推稳定提速。Linux 716 通过，Windows 专项 9 通过、桌面 210 通过 3 跳过，含 #221/#222。类型、架构、lint、knip、依赖、凭据、floor-guard 和格式通过。本地 CRLF 检出需对 LF 暂存内容复核，CI 全仓格式通过。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #223 已提交并通过最新 CI。清理默认测试 936→920，25 项真实产品缺陷复现可用 @good 复跑。保留全部环境门控与审批约束。局部进程崩溃仍需独立定位，未合并、未发布。
+<!-- SECTION:FINAL_SUMMARY:END -->
