@@ -1,15 +1,15 @@
 ---
 id: TASK-22
 title: A2 · 从任一引用精确往返原文或译文并说明失效原因
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:21:57Z'
-updated_date: '2026-12-27T03:41:27Z'
+updated_date: '2026-12-27T03:54:22Z'
 field_updated_at:
-  status: '2026-12-27T03:32:34.686Z'
+  status: '2026-12-27T03:54:22.733Z'
   assignee: '2026-12-27T03:32:34.686Z'
-  content: '2026-12-27T03:41:27.418Z'
+  content: '2026-12-27T03:54:22.733Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -34,6 +34,10 @@ workflow_history:
   - at: '2026-12-27T03:32:34Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-27T03:54:22Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -44,10 +48,10 @@ TASK-4 盘点确认 reader-electron 已覆盖长文原文引用和打开第二�
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 原文和译文的跨句、跨段与句内引用均可从指定 Markdown 链接回到对应语言和范围。仅在原视图标精确范围，另一语言按原句提示，相交标记可查看全部关联成果。
-- [ ] #2 能从卡片打开同文件中的指定一次引用，包括行内与引用式链接。内容变动先复核该次位置，无法确认时明确提示，不跳到相似文字或相邻位置。
-- [ ] #3 仅移动且证据吻合时仍可定位。错误论文、无效链接、原文修改、目标删除和译文变化给出对应原因，保留可复核的摘录。单个失效项不影响其他有效引用。
-- [ ] #4 在同一格式 2 工程用 Windows Electron 串联批注创建与编辑、重复和相交引用、原译文往返及修订后诊断，保留宽窄窗证据。删除原生批注不删除笔记成果。
+- [x] #1 原文和译文的跨句、跨段与句内引用均可从指定 Markdown 链接回到对应语言和范围。仅在原视图标精确范围，另一语言按原句提示，相交标记可查看全部关联成果。
+- [x] #2 能从卡片打开同文件中的指定一次引用，包括行内与引用式链接。内容变动先复核该次位置，无法确认时明确提示，不跳到相似文字或相邻位置。
+- [x] #3 仅移动且证据吻合时仍可定位。错误论文、无效链接、原文修改、目标删除和译文变化给出对应原因，保留可复核的摘录。单个失效项不影响其他有效引用。
+- [x] #4 在同一格式 2 工程用 Windows Electron 串联批注创建与编辑、重复和相交引用、原译文往返及修订后诊断，保留宽窄窗证据。删除原生批注不删除笔记成果。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,4 +64,23 @@ TASK-4 盘点确认 reader-electron 已覆盖长文原文引用和打开第二�
 
 <!-- SECTION:NOTES:BEGIN -->
 从 origin/main 53a6503 新建 feat/task-22-citation-navigation。Windows Electron 在原版同一工程中创建、编辑、删除批注和打开引用式第二处成功，返回后未标出跨段三个实际片段。新用例将这组操作与原译文切换、相交标记和修订诊断串联。
+
+PR https://github.com/attackingjensen/paper-30min/pull/222 基于 53a6503，head 3c4e489。已按正文语言标出精确范围，另一语言按句提示。原生批注和笔记成果仍各自存储。临时跳转独立于阅读进度。没有更改工程格式、链接协议、依赖和翻译调度。
+
+Windows Electron 验收
+- 同一格式 2 工程先创建、编辑、删除原生批注，确认笔记字节未变。打开引用式第二处并回到跨段三处片段，点相交位置可查句内、整句及跨段成果。笔记已打开时在开头插入同目标链接，原卡片仍定位原先那次行内引用。
+- 点击译文链接定位中文三处片段。切回原文提示对应整句，点击局部卡仅标该词。重译选中部分后显示译文变化和原摘录，修订删除末段后四个受影响链接单列删除诊断，局部引用仍有效。
+- 重新生成证据可在 app 执行 npm run build 后执行 npx playwright test tests/reader-results-electron.spec.ts。宽窗 1800×900、窄窗 680×850 及修订后的截图保存在 tmp/validation/task-22/evidence 的 wide.png、narrow.png、diagnostics.png。使用本地受控译文，不调用真实服务。
+- 非桌面真实工程查询覆盖多次修订、仅移动、移除后续句段、原文改动、错论文、坏链接及重译未改选区。Markdown 复核检查引用定义、重排、同偏移替换、重复段歧义、扫描和预览不一致。文件变更后，原段落和链接证据须唯一吻合，改写或有歧义时提示，不搜索相似文案。
+
+验证与限制
+- npm run test:fast 全部 728 项通过。npm run test:electron -- -g "reader-(selection-|position-|results-)?electron\.spec|Markdown|工程通知只重读变化的笔记|project-changes 笔记" 37 项通过。避免与并行验证竞争桌面，未在本地运行全套 Electron，交由 PR CI。
+- build、check:fast、check:architecture、check:lint:type-aware、check:dependencies、git diff --check 通过。npm audit 低或中等级 5 项，高危或严重 0 项。Windows 默认检出 CRLF 时 format:check 报换行差异，git -c core.autocrlf=false checkout-index 导出的 LF 内容分批 oxfmt --check 全部 274 个文件通过，含本次 18 个文件。
+- git merge-tree --write-tree 对 TASK-21 提交 6625fff 和本次提交无文本冲突。未合并或发布。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #222 完成指定 Markdown 引用与原译文选区的双向定位。重叠成果可查，无法确认位置时说明原因并保留摘录。Windows 宽窄窗同工程验收通过。
+<!-- SECTION:FINAL_SUMMARY:END -->
