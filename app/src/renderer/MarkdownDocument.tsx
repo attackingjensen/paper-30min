@@ -2,8 +2,8 @@ import type { ResultLocation } from "../shared/results";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invertedEffects } from "@codemirror/commands";
-import { EditorState, StateField, StateEffect } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { ChangeSet, EditorState, StateField, StateEffect, Transaction } from "@codemirror/state";
+import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { markdownRenderer as renderer, matchingPaperLink, parseMarkdownPreview } from "../shared/markdown-references";
@@ -14,24 +14,78 @@ import { Button } from "./ui/Button";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
 
 const normalize = (text: string) => text.replace(/\r\n?|\n/g, "\n");
-// Keep original line endings in CM state, including the native undo/redo history.
-const restoreEndings = StateEffect.define<readonly string[]>();
+const originalEndings = (text: string) => text.match(/\r\n|\r|\n/g) ?? [];
+const receivedEndings = StateEffect.define<readonly string[]>();
+const deletedEndings = StateEffect.define<readonly string[]>();
 const lineEndings = StateField.define<readonly string[]>({
   create: () => [],
   update(value, transaction) {
-    const restored = transaction.effects.filter((effect) => effect.is(restoreEndings)).at(-1);
-    if (restored) return restored.value;
+    const received = transaction.effects.find((effect) => effect.is(receivedEndings));
+    if (received) return received.value;
     if (!transaction.docChanged) return value;
+    const restored = transaction.effects.flatMap((effect) => (effect.is(deletedEndings) ? effect.value : []));
     let next: string[] = [];
     let end = 0;
+    let index = 0;
     transaction.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
       const startLine = transaction.startState.doc.lineAt(from).number - 1;
-      next = next.concat(value.slice(end, startLine), Array<string>(inserted.lines - 1).fill(value[0] ?? "\n"));
+      next = next.concat(
+        value.slice(end, startLine),
+        Array.from({ length: inserted.lines - 1 }, () => restored[index++] ?? value[0] ?? "\n"),
+      );
       end = transaction.startState.doc.lineAt(to).number - 1;
     });
     return next.concat(value.slice(end));
   },
 });
+const rememberEndings = invertedEffects.of(({ startState, changes }) => {
+  const endings = startState.field(lineEndings);
+  const removed: string[] = [];
+  changes.iterChanges((from, to) => {
+    const start = startState.doc.lineAt(from).number - 1;
+    const end = startState.doc.lineAt(to).number - 1;
+    for (let line = start; line < end; line++) removed.push(endings[line]);
+  });
+  return removed.length ? [deletedEndings.of(removed)] : [];
+});
+
+function receive(pane: MarkdownView, changes: ChangeSet, text: string, endings: readonly string[]) {
+  if (pane.composition) {
+    pane.composition = pane.composition.compose(changes);
+    return;
+  }
+  const transaction = {
+    changes,
+    effects: receivedEndings.of(endings),
+    annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+  };
+  pane.text = text;
+  if (pane.live) pane.live.dispatch(transaction);
+  else if (pane.editor) {
+    pane.editor = pane.editor.update(transaction).state;
+    pane.cursor = pane.editor.selection.main.head;
+    pane.snapshot = pane.snapshot?.map(changes);
+  }
+}
+
+function publish(draft: MarkdownDraft, pane: MarkdownView, update: ViewUpdate) {
+  let { changes, state } = update;
+  const pending = pane.composition;
+  if (pending && !pending.empty) {
+    pane.composition = pending.map(changes, true);
+    changes = changes.map(pending);
+    state = state.update({ changes: pane.composition }).state;
+  }
+  const previous = draft.text;
+  const endings = state.field(lineEndings);
+  let index = 0;
+  draft.text = state.doc.toString().replace(/\n/g, () => endings[index++]);
+  pane.text = draft.text;
+  for (const other of draft.views.values()) {
+    if (other !== pane && (other.composition || other.text === previous)) receive(other, changes, draft.text, endings);
+  }
+}
+
 function localPath(documentPath: string, href: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//") || href.includes("\\")) return null;
   const base = new URL("https://project/" + documentPath.split("/").map(encodeURIComponent).join("/"));
@@ -62,7 +116,6 @@ export function MarkdownDocument({
   onPosition: (position: { mode: MarkdownView["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const editor = useRef<EditorView | null>(null);
   const preview = useRef<HTMLElement>(null);
   const [showConflict, setShowConflict] = useState(false);
   const [linkError, setLinkError] = useState("");
@@ -82,23 +135,25 @@ export function MarkdownDocument({
   const editing = !readOnly && pane.mode !== "read";
   useLayoutEffect(() => {
     if (!host.current || !editing || !draft.file) return;
+    function finishComposition() {
+      const pending = pane.composition;
+      if (!pending) return;
+      pane.composition = undefined;
+      if (!pending.empty) receive(pane, pending, draft.text, originalEndings(draft.text));
+      callbacks.current.onChange();
+    }
     const extensions = [
       basicSetup,
-      lineEndings.init(() => draft.text.match(/\r\n|\r|\n/g) ?? []),
-      invertedEffects.of((transaction) =>
-        transaction.docChanged ? [restoreEndings.of(transaction.startState.field(lineEndings))] : [],
-      ),
+      lineEndings.init(() => originalEndings(draft.text)),
+      rememberEndings,
       markdown(),
       EditorView.lineWrapping,
       EditorView.domEventHandlers({
-        compositionstart() {
-          draft.composing = true;
+        compositionstart(_, view) {
+          pane.composition = ChangeSet.empty(view.state.doc.length);
           callbacks.current.onChange();
         },
-        compositionend() {
-          draft.composing = false;
-          callbacks.current.onChange();
-        },
+        compositionend: finishComposition,
       }),
       EditorView.contentAttributes.of({
         "aria-label": "Markdown 源码",
@@ -125,11 +180,8 @@ export function MarkdownDocument({
         },
       }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          const endings = update.state.field(lineEndings);
-          let index = 0;
-          draft.text = update.state.doc.toString().replace(/\n/g, () => endings[index++]);
-          pane.text = draft.text;
+        if (update.docChanged && !update.transactions.some((tr) => tr.annotation(Transaction.remote))) {
+          publish(draft, pane, update);
           callbacks.current.onChange();
         }
         pane.editor = update.state;
@@ -153,7 +205,7 @@ export function MarkdownDocument({
     pane.text = draft.text;
     pane.editor = state;
     const view = new EditorView({ state, parent: host.current, scrollTo: snapshot });
-    editor.current = view;
+    pane.live = view;
     if (!snapshot) view.scrollDOM.scrollTop = pane.scroll;
     const scrolled = () => {
       pane.scroll = view.scrollDOM.scrollTop;
@@ -165,11 +217,8 @@ export function MarkdownDocument({
       pane.scroll = view.scrollDOM.scrollTop;
       view.scrollDOM.removeEventListener("scroll", scrolled);
       view.destroy();
-      editor.current = null;
-      if (draft.composing) {
-        draft.composing = false;
-        callbacks.current.onChange();
-      }
+      pane.live = undefined;
+      finishComposition();
     };
   }, [pane, draft, editing, draft.loading, draft.revision, recordPosition]);
   useLayoutEffect(() => {
@@ -232,7 +281,7 @@ export function MarkdownDocument({
         );
         if (index < 0) throw new Error("无法确认该处引用。");
         located.current = target;
-        if (editor.current?.hasFocus) return;
+        if (pane.live?.hasFocus) return;
         const link = links[index];
         link.focus({ preventScroll: true });
         link.scrollIntoView({ block: "center" });
@@ -243,7 +292,7 @@ export function MarkdownDocument({
     return () => {
       active = false;
     };
-  }, [root, draft, draft.text, target, previewReady, unreadable]);
+  }, [root, draft, draft.text, pane, target, previewReady, unreadable]);
 
   function switchMode(value: MarkdownView["mode"]) {
     flushSync(() => {
@@ -252,7 +301,7 @@ export function MarkdownDocument({
       flushPosition();
     });
     if (value === "read") preview.current?.focus({ preventScroll: true });
-    else editor.current?.focus();
+    else pane.live?.focus();
   }
   if (draft.loading) return <EmptyState role="status">正在读取文档…</EmptyState>;
   if (!draft.file)

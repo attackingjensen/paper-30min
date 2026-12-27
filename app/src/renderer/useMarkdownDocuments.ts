@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import type { EditorState } from "@codemirror/state";
+import type { ChangeSet, EditorState } from "@codemirror/state";
 import type { DocumentTab, MarkdownFile, MarkdownSave, ProjectQuery } from "../shared/contracts";
 
 export interface MarkdownDraft {
@@ -13,12 +13,14 @@ export interface MarkdownDraft {
   readId: number;
   saving: boolean;
   revision: number;
-  composing?: boolean;
+  views: Map<string, MarkdownView>;
   saveTimer?: ReturnType<typeof setTimeout>;
   pendingSave?: Promise<void>;
 }
 export interface MarkdownView {
   editor?: EditorState;
+  live?: EditorView;
+  composition?: ChangeSet;
   snapshot?: ReturnType<EditorView["scrollSnapshot"]>;
   mode: "read" | "edit" | "split";
   scroll: number;
@@ -29,9 +31,20 @@ export interface MarkdownView {
 
 export const isMarkdown = (path?: string) => !!path && /\.(md|markdown)$/i.test(path);
 export const isDirty = (draft: MarkdownDraft) => !!draft.file && draft.text !== draft.file.text;
+const composing = (draft: MarkdownDraft) => [...draft.views.values()].some((view) => view.composition);
 
 function createDraft(path: string, file?: MarkdownFile): MarkdownDraft {
-  return { path, file, text: file?.text ?? "", revision: 0, readId: 0, loading: !file, saving: false, error: "" };
+  return {
+    path,
+    file,
+    text: file?.text ?? "",
+    revision: 0,
+    readId: 0,
+    loading: !file,
+    saving: false,
+    error: "",
+    views: new Map(),
+  };
 }
 
 export type ResultDrafts = Extract<ProjectQuery, { type: "coreResultCards" }>["drafts"];
@@ -48,13 +61,9 @@ export function useMarkdownDocuments(
     root?: string;
     drafts: Map<string, MarkdownDraft>;
     unsavedDrafts?: ResultDrafts;
-    views: Map<string, MarkdownView>;
-  }>({
-    drafts: new Map(),
-    views: new Map(),
-  });
-  if (store.current.root !== root) store.current = { root, drafts: new Map(), views: new Map() };
-  const { drafts, views } = store.current;
+  }>({ drafts: new Map() });
+  if (store.current.root !== root) store.current = { root, drafts: new Map() };
+  const { drafts } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
     if (!alive()) return;
@@ -78,7 +87,7 @@ export function useMarkdownDocuments(
           path,
         });
         if (!latest() || draft.file !== baseline || draft.saving) return;
-        if (!draft.file || !isDirty(draft) || draft.text === file.text) {
+        if (!draft.file || (!isDirty(draft) && !composing(draft)) || draft.text === file.text) {
           if (draft.text !== file.text) {
             draft.text = file.text;
             draft.revision++;
@@ -113,8 +122,8 @@ export function useMarkdownDocuments(
         drafts.set(tab.path!, draft);
         void sync(draft);
       }
-      if (!views.has(tab.key)) {
-        views.set(tab.key, {
+      if (!draft.views.has(tab.key)) {
+        draft.views.set(tab.key, {
           mode: tab.markdown?.mode ?? "read",
           scroll: tab.markdown?.scroll ?? 0,
           readScroll: tab.markdown?.readScroll ?? 0,
@@ -123,11 +132,12 @@ export function useMarkdownDocuments(
         notify();
       }
     }
-  }, [root, tabs, drafts, views, notify, sync]);
+  }, [root, tabs, drafts, notify, sync]);
 
   function changed(draft: MarkdownDraft) {
+    if (!alive() || drafts.get(draft.path) !== draft) return;
     clearTimeout(draft.saveTimer);
-    if (isDirty(draft) && !draft.composing && draft.external === undefined)
+    if (isDirty(draft) && !composing(draft) && draft.external === undefined)
       draft.saveTimer = setTimeout(() => void save(draft), 600);
     notify();
   }
@@ -137,11 +147,11 @@ export function useMarkdownDocuments(
       await draft.pendingSave;
       return;
     }
-    if (!draft.file || draft.composing || draft.external !== undefined || !isDirty(draft)) return;
+    if (!draft.file || composing(draft) || draft.external !== undefined || !isDirty(draft)) return;
     draft.pendingSave = persist(draft);
     await draft.pendingSave;
     draft.pendingSave = undefined;
-    if (isDirty(draft) && !draft.error && draft.external === undefined && !draft.composing) changed(draft);
+    if (isDirty(draft) && !draft.error && draft.external === undefined && !composing(draft)) changed(draft);
   }
   async function persist(draft: MarkdownDraft) {
     draft.saving = true;
@@ -194,7 +204,7 @@ export function useMarkdownDocuments(
       selected.map(async (draft) => {
         do {
           await save(draft);
-        } while (isDirty(draft) && !draft.error && draft.external === undefined && !draft.composing);
+        } while (isDirty(draft) && !draft.error && draft.external === undefined && !composing(draft));
       }),
     );
     return !selected.some((draft) => isDirty(draft) || draft.saving);
@@ -211,13 +221,12 @@ export function useMarkdownDocuments(
   return {
     drafts,
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
-    views,
     open(path: string, file: MarkdownFile) {
       if (!drafts.has(path)) drafts.set(path, createDraft(path, file));
     },
     refreshForResult(path: string) {
       const draft = drafts.get(path);
-      if (!draft || draft.loading || isDirty(draft)) return;
+      if (!draft || draft.loading || isDirty(draft) || composing(draft)) return;
       draft.loading = true;
       void sync(draft);
     },
@@ -226,18 +235,19 @@ export function useMarkdownDocuments(
         if (!paths || paths.has(draft.path)) void sync(draft);
       }
     },
-    notify,
     changed,
     save,
     flush,
     mayLeave,
-    forget: (key: string, path: string) => {
-      views.delete(key);
-      if (tabs.some((tab) => tab.key !== key && tab.path === path)) return;
+    async close(key: string, path: string) {
       const draft = drafts.get(path);
-      clearTimeout(draft?.saveTimer);
+      if (!draft) return true;
+      if (draft.views.size === 1 && !(await mayLeave(path))) return false;
+      if (!draft.views.delete(key) || draft.views.size) return true;
+      clearTimeout(draft.saveTimer);
       drafts.delete(path);
-      if (draft && isDirty(draft)) notify();
+      if (isDirty(draft)) notify();
+      return true;
     },
     retarget: (from: string, to: string) => {
       const draft = drafts.get(from);

@@ -479,7 +479,7 @@ export function App() {
       if (target && "result" in target) correctionTabs.current.get(JSON.stringify([root, tab.key]))?.select(null);
       if (target && "location" in target && tab.path && existing) {
         documents.refreshForResult(tab.path);
-        const view = documents.views.get(tab.key);
+        const view = documents.drafts.get(tab.path)?.views.get(tab.key);
         if (view?.mode === "edit") view.mode = "read";
       }
       finish();
@@ -526,7 +526,7 @@ export function App() {
     const tab = tabs.find((t) => t.key === key);
     if (!tab) return;
     const path = tab.path;
-    if (path && !(await documents.mayLeave(path))) return;
+    if (path && !(await documents.close(key, path))) return;
     if (root && tab.kind === "paper") {
       const id = JSON.stringify([root, key]);
       const drafts = correctionTabs.current.get(id);
@@ -541,7 +541,6 @@ export function App() {
         return;
       correctionTabs.current.delete(id);
     }
-    if (path) documents.forget(key, path);
     if (activeRoot.current !== root) return;
     const source = focusedPane(workspace);
     const other = panes.find((pane) => pane.id !== source.id);
@@ -807,7 +806,7 @@ export function App() {
       }
       if (current.path && isMarkdown(current.path)) {
         const draft = documents.drafts.get(current.path);
-        const view = documents.views.get(current.key);
+        const view = draft?.views.get(current.key);
         return draft && view ? (
           <MarkdownDocument
             key={JSON.stringify([root, current.key])}
@@ -823,7 +822,7 @@ export function App() {
               if (activeRoot.current !== root) {
                 const snapshot = workspaceSnapshot(workspace);
                 for (const tab of snapshot.tabs) {
-                  const view = documents.views.get(tab.key);
+                  const view = tab.path && documents.drafts.get(tab.path)?.views.get(tab.key);
                   if (!view) continue;
                   const { mode, scroll, readScroll, cursor } = view;
                   tab.markdown = { mode, scroll, readScroll, cursor };
@@ -920,8 +919,11 @@ export function App() {
               <DocumentActions
                 onExternal={external}
                 onNewView={
-                  current.path && /\.pdf$/i.test(current.path) && !missingCurrent && !fileBusy
-                    ? () => void openDocument(current, pane.id, "new")
+                  current.kind === "file" &&
+                  (isMarkdown(current.path) || /\.pdf$/i.test(current.path)) &&
+                  !missingCurrent &&
+                  !fileBusy
+                    ? () => void openDocument({ kind: "file", path: current.path }, pane.id, "new")
                     : undefined
                 }
                 onClose={() => void closeTab(current.key)}
