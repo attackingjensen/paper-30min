@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:18Z'
-updated_date: '2026-12-27T07:54:44Z'
+updated_date: '2026-12-27T08:13:15Z'
 field_updated_at:
   status: '2026-12-27T07:27:30.294Z'
   assignee: '2026-12-27T07:27:30.294Z'
-  content: '2026-12-27T07:54:44.558Z'
+  content: '2026-12-27T08:13:15.171Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -60,4 +60,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 将检查与下载分开，同版刷新复用当前或已保存的候选，离线按论文号列出已校验快照。受控 arXiv 定向首轮 18 项非桌面、9 项 Windows Electron 全过，已核对仅检查 /abs、撤稿、重启重转零请求、同版重复获取、本地变更冲突发布与基线竞争。继续核对混版、断网和 TASK-4 的诊断定位后选区。
+
+请求精确断言发现检查可用性和入库各取一次指定版本元数据。改为复用同一份响应，拒绝混版后固定 v2 重试只读一次 abs 和一次 HTML。离线重转新增任务身份，停止检查贯穿读取、转换和落盘。72 非桌面、10 Windows 桌面通过，断网启动即停后任务状态 cancelled，不留候选，随即重转成功，独立串行 3/3。TASK-4 原路径另重复 8/8，每次诊断定位后文档有焦点，选中 66 字、工具条可见，未复现历史缺失，不推断旧因。
 <!-- SECTION:NOTES:END -->
