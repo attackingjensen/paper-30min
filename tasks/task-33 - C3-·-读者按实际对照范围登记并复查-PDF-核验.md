@@ -1,0 +1,42 @@
+---
+id: TASK-33
+title: C3 · 读者按实际对照范围登记并复查 PDF 核验
+status: To Do
+assignee: []
+created_date: '2026-12-27T06:37:25Z'
+labels: []
+milestone: m-3
+dependencies: []
+references:
+  - app/src/main/pdf/verification.ts
+  - app/src/renderer/reader/SourcePanel.tsx
+  - app/tests/pdf-verification.spec.ts
+  - app/tests/reader-source-electron.spec.ts
+documentation:
+  - doc-3
+  - doc-5
+  - doc-6
+  - doc-13
+  - doc-16
+decisions:
+  - decision-10
+type: feature
+ordinal: 17000
+workflow_history:
+  - at: '2026-12-27T06:37:26Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+当前能展示核验记录，底层已有读者确认与 Agent 证据校验。读者需要自行标记真正对照过的范围并看懂后续变更。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 可从正文选择可核验范围，预览来源身份、版本、页与覆盖内容，明确确认才登记为读者核验。仅有页码不得宣称精确区域，取消、无来源或版本已变不写记录。
+- [ ] #2 重开能复查操作者与范围。同源未改或仅移动保留，修改提示重验，换源标明历史，删除、拆分、合并保留失效原因，后增内容不继承。
+- [ ] #3 核验失败或损坏提供诊断与重试，不误报无记录或全文已核验。普通阅读、讨论和翻译不受门槛限制。
+- [ ] #4 在 Windows Electron 验证确认、取消、基线竞争、修订后重开，核对界面和持久记录。Agent 不能借读者入口绕过证据校验。
+<!-- AC:END -->
