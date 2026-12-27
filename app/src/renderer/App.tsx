@@ -1174,6 +1174,7 @@ export function App() {
             {right && <div className="panel-resizer right-resizer" {...layout.separator("right")} />}
             <div className="right-slot" inert={!right} aria-hidden={!right} onFocusCapture={nextRequest}>
               <AgentPanel
+                tab={current}
                 onOpenFile={openPath}
                 key={root}
                 root={root!}

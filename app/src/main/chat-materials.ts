@@ -1,6 +1,8 @@
 import path from "node:path";
-import type { ChatAttachment } from "../shared/chat-input.js";
-import type { Project, PdfSource } from "../shared/contracts.js";
+import { documentContextLabel, type ChatAttachment } from "../shared/chat-input.js";
+import type { AgentCommand, Project, PdfSource, ProjectHead } from "../shared/contracts.js";
+import { readCurrentContent } from "./project-core.js";
+import { documentOutline } from "./document-tool.js";
 import type { ProjectService } from "./project-service.js";
 import { ProductSkills } from "./product-skills.js";
 
@@ -20,10 +22,10 @@ export async function chatMaterials(
 export async function prepareChatInput(
   projects: ProjectService,
   root: string,
-  text: string,
-  attachments: ChatAttachment[] = [],
+  { text, tab, attachments = [] }: Extract<AgentCommand, { type: "send" }>,
   skills = new ProductSkills(),
 ) {
+  if (tab !== undefined && (typeof tab !== "string" || tab.length > 4096)) throw new Error("当前页签无效。");
   if (!Array.isArray(attachments) || attachments.length > 50) throw new Error("每条消息最多包含 50 个附件。");
   const sections = [text];
   const seen = new Set<string>();
@@ -50,5 +52,17 @@ export async function prepareChatInput(
       );
     } else throw new Error("未知的聊天附件类型。");
   }
-  return sections.join("\n\n");
+  const { currentRevision } = (await projects.dispatch({ type: "projectHead", root })) as ProjectHead;
+  const prompt = sections.join("\n\n");
+  if (!currentRevision) return { prompt, hasDocument: false };
+  if (tab === undefined) return { prompt, hasDocument: true };
+  const { documents, revision } = await readCurrentContent(root, currentRevision);
+  const context = {
+    tab,
+    projectId: revision.projectId,
+    paperId: revision.paperId,
+    revisionId: currentRevision,
+    ...documentOutline(documents.document),
+  };
+  return { prompt: prompt + documentContextLabel + JSON.stringify(context), hasDocument: true };
 }

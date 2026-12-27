@@ -935,6 +935,7 @@ export type AgentCommand =
       root: string;
       id: string;
       text: string;
+      tab?: string;
       attachments?: ChatAttachment[];
     }
   | { type: "stop"; root: string; id: string };

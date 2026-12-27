@@ -34,6 +34,7 @@ import type {
   AgentSettings,
   ChatSession,
   ChatUpdate,
+  DocumentTab,
   ThinkingLevel,
   ChatTool,
 } from "../shared/contracts";
@@ -41,12 +42,14 @@ import { mergeChatUpdate } from "../shared/chat-updates";
 
 export function AgentPanel({
   root,
+  tab,
   onSettings,
   drafts,
   inputRef,
   onOpenFile,
 }: {
   root: string;
+  tab?: DocumentTab;
   onSettings: () => void;
   drafts: SessionDrafts;
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -256,6 +259,7 @@ export function AgentPanel({
         root,
         id: submitted.active,
         text,
+        tab: tab?.path || tab?.title || "未打开页签",
         attachments,
       })
     ) {
@@ -615,6 +619,7 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
           <span className="process-name">
             {{
               read: "读取文件",
+              read_document: "读取当前正文",
               read_pdf: "读取 PDF 原文",
               write: "写入文件",
               edit: "编辑文件",

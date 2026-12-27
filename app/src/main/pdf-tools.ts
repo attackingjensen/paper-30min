@@ -63,10 +63,10 @@ export function createPdfTools(
       name: "read_pdf",
       label: "查看 PDF 图像",
       description:
-        "Visually inspect a complete PDF page in the current project, independently of the viewer and parsing. Requires a vision-enabled model. Returns a real full-page PNG, project-relative path and document ID, PDF version, page number and count, width and height in PDF points, and actual rendering scale. When the PDF matches a published source snapshot, also returns evidenceId issued by the main process for this exact rendered page; cite it when recording agent verification. Pages are 1-based. Omit page to inspect page 1. No region cropping, PDF text extraction or OCR. Read the parsed manuscript for document text.",
+        "Visually inspect a complete PDF page in the current project, independently of the viewer and parsing. Requires a vision-enabled model. Returns a real full-page PNG, project-relative path and document ID, PDF version, page number and count, width and height in PDF points, and actual rendering scale. When the PDF matches a published source snapshot, also returns evidenceId issued by the main process for this exact rendered page; cite it when recording agent verification. Pages are 1-based. Omit page to inspect page 1. No region cropping, PDF text extraction or OCR.",
       parameters: Type.Object({
         path: Type.String({
-          description: "Project-relative PDF path; normally text/paper.pdf",
+          description: "Project-relative path of the requested PDF",
         }),
         page: Type.Optional(Type.Integer({ minimum: 1 })),
         scale: Type.Optional(
