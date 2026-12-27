@@ -1,9 +1,14 @@
 ---
 id: TASK-41
 title: D6 · 停止同工程任一会话或翻译不干扰其他任务
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:38:03Z'
+updated_date: '2026-12-27T06:50:08Z'
+field_updated_at:
+  status: '2026-12-27T06:50:08.146Z'
+  assignee: '2026-12-27T06:50:08.146Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -24,6 +29,9 @@ ordinal: 25000
 workflow_history:
   - at: '2026-12-27T06:38:04Z'
     status: To Do
+  - at: '2026-12-27T06:50:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
