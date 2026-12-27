@@ -1,9 +1,15 @@
 ---
 id: TASK-25
 title: B2 · 用拖动和键盘整理页签、跨栏移动与分栏
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T04:21:41Z'
+updated_date: '2026-12-27T08:28:50Z'
+field_updated_at:
+  status: '2026-12-27T08:28:50.983Z'
+  assignee: '2026-12-27T08:28:50.983Z'
+  content: '2026-12-27T08:28:50.983Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -23,6 +29,9 @@ ordinal: 9000
 workflow_history:
   - at: '2026-12-27T04:21:45Z'
     status: To Do
+  - at: '2026-12-27T08:28:50Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -38,3 +47,9 @@ workflow_history:
 - [ ] #3 移动或关闭最后一页后收起空栏，全部关闭显示空工作区。取消关闭保留页签与输入，关闭后台页不抢走活动栏焦点。
 - [ ] #4 在 Windows Electron 用实际拖动和键盘分别验证重排、跨栏、取消、空栏收尾和窄窗操作，记录移动前后页签数量、焦点、位置和草稿。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+以页签实例为移动单位，统一键盘、菜单、指针拖放的重排和分栏规则，保留输入与阅读位置。Windows 隐藏窗口验证真实拖动与取消、空栏收尾、焦点和窄窗。
+<!-- SECTION:PLAN:END -->
