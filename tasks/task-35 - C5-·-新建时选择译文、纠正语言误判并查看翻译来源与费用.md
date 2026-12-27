@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:31Z'
-updated_date: '2026-12-27T08:13:22Z'
+updated_date: '2026-12-27T08:45:52Z'
 field_updated_at:
   status: '2026-12-27T07:49:48.716Z'
   assignee: '2026-12-27T07:49:48.716Z'
-  content: '2026-12-27T08:13:22.696Z'
+  content: '2026-12-27T08:45:52.895Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -59,4 +59,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 受控定向用例在原版复现标题缺口三次切回触发三次请求（应为两次），且完成回执与初始快照乱序可令界面误保留生成中与缺口。首批修复定向 10/10。原版正常、刷新、重聚焦和补译流程两轮共 8/8 未复现历史间歇状态，记录落盘 finished 且缺口为零，不能将历史症状直接归因为本次两个缺陷。
+
+审查发现同名服务同协议模型可能共用翻译缓存；一条德语句子也会因单个 was 被当作英语。双栏整合与实际请求隔离验证进行中，保留规格中同输入同服务的缓存复用。
 <!-- SECTION:NOTES:END -->
