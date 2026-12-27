@@ -1,6 +1,9 @@
 import { expect, type Page } from "@playwright/test";
 
-export async function readerAction(page: Page, name: "修正原文" | "来源与诊断" | "检查来源更新" | "定位原页") {
+export async function readerAction(
+  page: Page,
+  name: "修正原文" | "来源与诊断" | "检查来源更新" | "联网刷新当前版本" | "离线重转快照" | "定位原页",
+) {
   await page.getByRole("toolbar", { name: "内容操作" }).getByRole("button", { name: "更多操作" }).click();
   await page.getByRole("menuitem", { name }).click();
 }

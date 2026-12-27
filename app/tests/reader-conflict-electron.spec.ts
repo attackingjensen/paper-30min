@@ -21,6 +21,7 @@ import type {
   ProjectCoreSnapshot,
   ProjectQuery,
   ProjectRevisionRecord,
+  SourceSnapshotRecord,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { absHtml } from "./fixtures/arxiv-abs";
@@ -43,6 +44,7 @@ let remotePageRequests: string[];
 let server: Server | null = null;
 let baseUrl = "";
 let routes: Map<string, { bytes: Buffer; mime: string }>;
+const requests: string[] = [];
 
 function fullRoutes(): Map<string, { bytes: Buffer; mime: string }> {
   return new Map([
@@ -68,7 +70,9 @@ function fullRoutes(): Map<string, { bytes: Buffer; mime: string }> {
 
 async function startServer() {
   routes = fullRoutes();
+  requests.length = 0;
   server = createServer((req, res) => {
+    requests.push(req.url ?? "");
     const route = routes.get(req.url ?? "");
     if (!route) {
       res.writeHead(404, { "content-type": "text/plain" });
@@ -232,17 +236,39 @@ async function conflictCount(host: Locator): Promise<number> {
   return count;
 }
 
+async function getUpdate() {
+  const before = requests.length;
+  await readerAction(page, "检查来源更新");
+  const result = page.locator(".reader-update-status");
+  await expect(result).toContainText(`${ID}v1`);
+  const get = result.getByRole("button", { name: `获取 ${ID}v2` });
+  await expect(get).toBeEnabled();
+  expect(requests.slice(before)).toEqual([`/abs/${ID}`]);
+  await expect(page.locator(".conflict-host")).toHaveCount(0);
+  await get.click();
+  await expect.poll(() => requests.slice(before)).toContain(`/html/${ID}v2`);
+}
+
 test("reader 冲突宿主：逐项解决前不能发布，采用 candidate 后发布并恢复新正文", async () => {
   const { root, edited } = await conflictedProject("冲突解决");
   await openFolder(root);
   const reader = page.locator(".full-reader");
   await expect(reader).toBeVisible();
   await expect(reader).toContainText("local rewrite");
-  // 显式检查更新 → v2 候选进入冲突宿主。
-  await readerAction(page, "检查来源更新");
+  await getUpdate();
   const host = reader.locator(".conflict-host");
   await expect(host).toBeVisible({ timeout: 30000 });
   await expect(host.locator(".conflict-count")).toContainText("未解决");
+  await expect(host).toContainText(`${ID}v2`);
+  for (const [label, text] of [
+    ["本地修正", "local rewrite"],
+    ["来源变化", "source rewrite"],
+  ]) {
+    const details = host.locator("details").filter({ hasText: label });
+    await details.locator("summary").click();
+    await expect(details.getByText(text, { exact: false }).first()).toBeVisible();
+    await details.locator("summary").click();
+  }
   const items = host.locator(".conflict-item");
   const count = await conflictCount(host);
   // 冲突呈现 base/current/candidate 三方内容。
@@ -284,6 +310,12 @@ test("reader 冲突宿主：逐项解决前不能发布，采用 candidate 后�
   await expect(reader).not.toContainText("local rewrite");
   const after = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(after.currentRevision?.revisionId).not.toBe(edited.revisionId);
+  const published = await query<SourceSnapshotRecord>({
+    type: "coreReadSource",
+    root,
+    sourceSnapshotId: after.currentRevision!.sourceSnapshotId,
+  });
+  expect(published).toMatchObject({ kind: "arxiv", baseId: ID, version: 2 });
   await page.screenshot({ path: "test-results/reader-conflict-published.png", fullPage: false });
 });
 
@@ -291,7 +323,7 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   const { root, edited } = await conflictedProject("解决保留");
   await openFolder(root);
   const reader = page.locator(".full-reader");
-  await readerAction(page, "检查来源更新");
+  await getUpdate();
   const host = reader.locator(".conflict-host");
   await expect(host).toBeVisible({ timeout: 30000 });
   await conflictCount(host);
@@ -300,12 +332,23 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   await first.getByRole("button", { name: "保留 current" }).click();
   await expect(first.getByRole("button", { name: "保留 current", pressed: true })).toBeDisabled();
   await expect(first.locator(".conflict-state")).toContainText("保留 current");
-  // 关闭宿主后重新检查更新：同一候选身份重载，解决状态来自存储。
   await host.getByRole("button", { name: "返回阅读" }).click();
   await expect(host).toHaveCount(0);
-  await readerAction(page, "检查来源更新");
-  const reopened = reader.locator(".conflict-host");
+  await getUpdate();
+  await expect(host.locator(`[data-conflict-id="${conflictId}"] .conflict-state`)).toContainText("保留 current");
+  await host.getByRole("button", { name: "返回阅读" }).click();
+  await closeDesktopForCleanup();
+  await launch();
+  await openFolder(root);
+  await expect(page.locator(".full-reader")).toContainText("local rewrite");
+  const before = requests.length;
+  await readerAction(page, "离线重转快照");
+  const dialog = page.getByRole("dialog", { name: "离线重转快照" });
+  await expect(dialog).toContainText(`${ID}v1`);
+  await dialog.getByRole("button", { name: new RegExp(`${ID}v2`) }).click();
+  const reopened = page.locator(".conflict-host");
   await expect(reopened).toBeVisible({ timeout: 30000 });
+  expect(requests).toHaveLength(before);
   const same = reopened.locator(`[data-conflict-id="${conflictId}"]`);
   await expect(same.getByRole("button", { name: "保留 current", pressed: true })).toBeDisabled();
   await expect(same.locator(".conflict-state")).toContainText("保留 current");
@@ -314,11 +357,89 @@ test("reader 冲突宿主：保留 current 的解决落盘，重开候选后状�
   expect(current.currentRevision?.revisionId).toBe(edited.revisionId);
 });
 
+test("reader 获取拒绝混版，重试只取选定的版本，断网后仍可重转", async () => {
+  const { root, edited } = await conflictedProject("锁定版本");
+  await openFolder(root);
+  await expect(page.locator(".full-reader")).toContainText("local rewrite");
+  const html = `/html/${ID}v2`;
+  const expected = routes.get(html)!;
+  routes.set(html, routes.get(HTML_PATH)!);
+  await getUpdate();
+  const status = page.locator(".reader-update-status");
+  await expect(status).toContainText("与指定版本不符");
+  await expect(page.locator(".conflict-host")).toHaveCount(0);
+  routes.set(html, expected);
+  routes.set(`/abs/${ID}`, { bytes: Buffer.from(absHtml({ id: ID, versions: [1, 2, 3] })), mime: "text/html" });
+  const before = requests.length;
+  await status.getByRole("button", { name: "重试更新" }).click();
+  const host = page.locator(".conflict-host");
+  await expect(host).toContainText("source rewrite");
+  expect(requests.slice(before).filter((url) => url.startsWith("/abs/") || url.startsWith("/html/" + ID))).toEqual([
+    `/abs/${ID}v2`,
+    html,
+  ]);
+  await host.getByRole("button", { name: "返回阅读" }).click();
+  await stopServer();
+  await readerAction(page, "离线重转快照");
+  await page
+    .getByRole("dialog", { name: "离线重转快照" })
+    .getByRole("button", { name: new RegExp(`${ID}v2`) })
+    .click();
+  await expect(host).toContainText("source rewrite");
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+    edited.revisionId,
+  );
+});
+
+test("reader 撤稿只读版本信息，同版刷新复用快照，来源变化后可再取同一候选", async () => {
+  const { root, edited } = await conflictedProject("刷新同版");
+  await openFolder(root);
+  await expect(page.locator(".full-reader")).toContainText("local rewrite");
+  routes.set(`/abs/${ID}`, {
+    bytes: Buffer.from(absHtml({ id: ID, versions: [1, 2], withdrawn: [2] })),
+    mime: "text/html",
+  });
+  const start = requests.length;
+  await readerAction(page, "检查来源更新");
+  const status = page.locator(".reader-update-status");
+  await expect(status).toContainText(`${ID}v2 已撤稿`);
+  await expect(status.getByRole("button", { name: /获取/ })).toHaveCount(0);
+  expect(requests.slice(start)).toEqual([`/abs/${ID}`]);
+  const snapshots = () => fs.readdir(path.join(root, "sources"));
+  const initial = await snapshots();
+  await readerAction(page, "联网刷新当前版本");
+  await expect(status).toContainText("来源内容未变化");
+  expect(await snapshots()).toEqual(initial);
+  expect(requests.slice(start)).toContain(HTML_PATH);
+  routes.set(HTML_PATH, {
+    bytes: Buffer.from(latexmlDocument().replace("We study energy and mass.", "Changed at same version.")),
+    mime: "text/html",
+  });
+  const host = page.locator(".conflict-host");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await readerAction(page, "联网刷新当前版本");
+    await expect(host).toContainText(`${ID}v1`);
+    await expect(host).toContainText("Changed at same version.");
+    await expect(host).toContainText("local rewrite");
+    expect(await snapshots()).toHaveLength(initial.length + 1);
+    await host.getByRole("button", { name: "返回阅读" }).click();
+  }
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+    edited.revisionId,
+  );
+  expect(requests.slice(start).filter((url) => url.startsWith("/html/" + ID))).toEqual([
+    HTML_PATH,
+    HTML_PATH,
+    HTML_PATH,
+  ]);
+  expect(requests.some((url) => url.includes("/pdf/"))).toBe(false);
+});
+
 test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果保留，正文仍可读", async () => {
   const { root, edited } = await conflictedProject("基线拒绝");
   await openFolder(root);
   const reader = page.locator(".full-reader");
-  await readerAction(page, "检查来源更新");
+  await getUpdate();
   await expect(reader).toBeVisible({ timeout: 30000 });
   const host = reader.locator(".conflict-host");
   await expect(host).toBeVisible({ timeout: 30000 });
