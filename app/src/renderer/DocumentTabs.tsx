@@ -99,7 +99,7 @@ export function DocumentTabs({
   const list = useRef<HTMLDivElement>(null);
   const activeIndex = tabs.findIndex((tab) => tab.key === active);
   const options = placements(activeIndex, tabs.length, otherSide);
-  const drag = useTabDrag(!otherSide && tabs.length > 1, onMove);
+  const drag = useTabDrag(tabs, otherSide, onMove);
 
   useLayoutEffect(() => {
     const strip = list.current!;

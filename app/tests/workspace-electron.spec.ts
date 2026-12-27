@@ -153,6 +153,25 @@ test("拖动页签重排、取消和跨栏保留阅读位置，窄窗移走末�
   await expect(preview).toHaveJSProperty("scrollTop", 340);
 });
 
+test("拖动中关闭来源页签后立刻撤销分栏预览，同栏其余页签仍能继续拖动", async () => {
+  const { left, right } = await openWorkspace();
+  await openNotes();
+  await selected(left).focus();
+  await dragTab(selected(left), main(left), 0.1);
+  await expect(page.getByText("向左分栏")).toBeVisible();
+  await page.keyboard.press("Delete");
+  await expect(left.getByRole("tab")).toHaveText(["原始论文", "精解.md"]);
+  await expect(page.getByText("向左分栏")).toHaveCount(0);
+  await expect(page.getByText("向右分栏")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(right).toHaveCount(0);
+  await expect(selected(left)).toBeFocused();
+  await dragTab(selected(left), main(left), 0.9);
+  await page.mouse.up();
+  await expect(selected(right)).toHaveText("精解.md");
+  await expect(selected(left)).toHaveText("原始论文");
+});
+
 test("拖动期间关闭来源窗格后恢复目标页签的滚动", async () => {
   const { left, right } = await openWorkspace();
   await openNotes();

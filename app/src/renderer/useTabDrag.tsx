@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import type { TabPlacement } from "./workspace";
+import type { Side, TabPlacement, WorkspaceTab } from "./workspace";
 
 interface Drop {
   to: TabPlacement;
@@ -16,6 +16,7 @@ interface Drop {
 }
 
 interface DragStart {
+  key: string;
   id: number;
   x: number;
   y: number;
@@ -65,7 +66,12 @@ function dropAt(button: HTMLButtonElement, hit: Element | null, x: number, canSp
   return null;
 }
 
-export function useTabDrag(canSplit: boolean, onMove: (key: string, to: TabPlacement) => void) {
+export function useTabDrag(
+  tabs: WorkspaceTab[],
+  otherSide: Side | undefined,
+  onMove: (key: string, to: TabPlacement) => void,
+) {
+  const canSplit = !otherSide && tabs.length > 1;
   const start = useRef<DragStart | null>(null);
   const moved = useRef(false);
   const [drag, setDrag] = useState<{ key: string; drop: Drop | null } | null>(null);
@@ -77,6 +83,10 @@ export function useTabDrag(canSplit: boolean, onMove: (key: string, to: TabPlace
     setDrag(null);
   }
   useLayoutEffect(() => () => restoreDrag(start), []);
+  useLayoutEffect(() => {
+    const source = start.current;
+    if (source && !tabs.some((tab) => tab.key === source.key)) cancel();
+  }, [tabs]);
   useEffect(() => {
     if (!dragging) return;
     const escape = (event: KeyboardEvent) => {
@@ -99,7 +109,7 @@ export function useTabDrag(canSplit: boolean, onMove: (key: string, to: TabPlace
       onPointerDown(event) {
         if (event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
-        start.current = { id: event.pointerId, x: event.clientX, y: event.clientY, frame: 0, scroll: new Map() };
+        start.current = { key, id: event.pointerId, x: event.clientX, y: event.clientY, frame: 0, scroll: new Map() };
         moved.current = false;
         event.currentTarget.setPointerCapture(event.pointerId);
       },
