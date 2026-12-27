@@ -320,8 +320,8 @@ export async function storeUpdateCandidate(
   });
 }
 
-function candidateWarnings(candidate: DocumentMergeCandidate): ImportDiagnostic[] {
-  const meta = candidate.metadata?.arxiv;
+export function candidateWarnings(candidate: DocumentMergeCandidate): ImportDiagnostic[] {
+  const meta = candidate.metadata?.arxiv ?? candidate.metadata?.pdfParse;
   if (meta === null || typeof meta !== "object" || !("warnings" in meta) || !Array.isArray(meta.warnings)) return [];
   return meta.warnings.map(parseImportDiagnostic);
 }

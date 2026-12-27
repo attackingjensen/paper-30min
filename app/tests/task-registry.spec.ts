@@ -34,6 +34,7 @@ test("停止只影响同工程指定任务，已发布的提交优先于迟到�
   const run = tasks.run(
     {
       type: "corePdfPublishCandidate",
+      revisionId: "published",
       operationId: "publish",
       root: translation.root,
       parseBatchId: "batch",

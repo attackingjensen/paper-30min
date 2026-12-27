@@ -18,7 +18,7 @@ import {
 } from "./document/merge.js";
 import { previewDocumentCorrections, verifyCorrectionImpact } from "./correction-preview.js";
 import { publishDocumentCorrections } from "./document/correction.js";
-import { loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
+import { candidateWarnings, loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
 import { createVerification, previewVerification, readVerificationRecords } from "./pdf/verification.js";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
 import { importArxivPdfFallback } from "./pdf/fallback-import.js";
@@ -45,7 +45,7 @@ import {
   type PdfReparseCommandResult,
 } from "../shared/contracts.js";
 import type { BaiduUploadConfirmationRequest } from "../shared/parsing.js";
-import { readDiagnosticArray, type ImportDiagnostic } from "../shared/arxiv.js";
+import type { ImportDiagnostic } from "../shared/arxiv.js";
 import { importArxivPaper, prepareArxivPdfFallback, resumeArxivImport } from "./arxiv/import.js";
 import {
   arxivSnapshotChoices,
@@ -175,13 +175,10 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
         corrections: command.corrections,
         ...(command.revisionId === undefined ? {} : { revisionId: command.revisionId }),
       });
-    case "coreCandidateLoad":
-      return candidateSummary(
-        await loadUpdateCandidate({
-          root: command.root,
-          revisionId: command.revisionId,
-        }),
-      );
+    case "coreCandidateLoad": {
+      const candidate = await loadUpdateCandidate({ root: command.root, revisionId: command.revisionId });
+      return { ...candidateSummary(candidate), warnings: candidateWarnings(candidate) };
+    }
     case "corePdfTasks":
       return listBaiduPdfParseTasks(command.root);
     case "corePdfPreviewVerification":
@@ -285,6 +282,7 @@ export async function dispatchCoreCommand(
         signal: task?.signal,
         root: command.root,
         parseBatchId: command.parseBatchId,
+        revisionId: command.revisionId,
         baseRevision: command.baseRevision,
         ...(command.resolutions === undefined ? {} : { resolutions: command.resolutions }),
       });
@@ -434,14 +432,11 @@ async function pdfReconvert(
   const task = tasks.find((entry) => entry.parseBatchId === command.parseBatchId);
   if (!task) throw new Error("PDF 云端任务不存在。");
   signal?.throwIfAborted();
-  const metadata = candidate.metadata?.pdfParse;
   return {
     outcome: "candidate",
     task,
     candidate: candidateSummary(candidate),
-    warnings: readDiagnosticArray(
-      metadata !== null && typeof metadata === "object" ? (metadata as Record<string, unknown>).warnings : undefined,
-    ),
+    warnings: candidateWarnings(candidate),
   };
 }
 

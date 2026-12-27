@@ -896,6 +896,7 @@ test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢
       type: "corePdfPublishCandidate",
       root,
       parseBatchId: result.task.parseBatchId,
+      revisionId: result.candidate.revisionId,
       baseRevision: corrected.revisionId,
     });
   const source = path.join(root, "sources", result.candidate.sourceSnapshotId);
@@ -971,6 +972,7 @@ test("pdf-import 真实 Electron 同 PDF 重解析形成候选，发布保留本
     type: "corePdfPublishCandidate",
     root,
     parseBatchId: candidate.task.parseBatchId,
+    revisionId: candidate.candidate.revisionId,
     baseRevision: corrected.revisionId,
   });
   expect(merged.revisionId).toBe(candidate.candidate.revisionId);
@@ -1025,6 +1027,7 @@ test("pdf-import 真实 Electron 本地修正与候选冲突：未选择拒绝�
       type: "corePdfPublishCandidate",
       root,
       parseBatchId: candidate.task.parseBatchId,
+      revisionId: candidate.candidate.revisionId,
       baseRevision: corrected.revisionId,
     }),
   ).rejects.toThrow(/冲突/);
@@ -1037,6 +1040,7 @@ test("pdf-import 真实 Electron 本地修正与候选冲突：未选择拒绝�
     type: "corePdfPublishCandidate",
     root,
     parseBatchId: candidate.task.parseBatchId,
+    revisionId: candidate.candidate.revisionId,
     baseRevision: corrected.revisionId,
     resolutions: [{ conflictId, choice: "candidate" }],
   });
@@ -1079,6 +1083,7 @@ test("pdf-import 真实 Electron 发布前基线变化：候选发布拒绝，cu
       type: "corePdfPublishCandidate",
       root,
       parseBatchId: candidate.task.parseBatchId,
+      revisionId: candidate.candidate.revisionId,
       baseRevision: published.revision.revisionId,
     }),
   ).rejects.toThrow(/baseRevision/);

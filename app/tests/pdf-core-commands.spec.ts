@@ -224,6 +224,7 @@ test("pdf-import corePdfReconvert + corePdfPublishCandidate：离线候选按同
 
   const published = (await dispatchCoreCommand({
     type: "corePdfPublishCandidate",
+    revisionId: summary.candidate.revisionId,
     root,
     parseBatchId: imported.task.parseBatchId,
     baseRevision: imported.revision.revisionId,
