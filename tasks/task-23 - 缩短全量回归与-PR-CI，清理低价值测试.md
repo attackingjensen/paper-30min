@@ -5,9 +5,9 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:38:39Z'
-updated_date: '2026-12-27T02:39:20Z'
+updated_date: '2026-12-27T03:01:28Z'
 field_updated_at:
-  content: '2026-12-27T02:39:20.669Z'
+  content: '2026-12-27T03:01:28.968Z'
 labels: []
 dependencies: []
 references:
@@ -39,3 +39,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 1. 定框，固定同机 npm test 十轮及近30天 PR 全程时钟，差距不超过轮间波动不宣称提速。2. 并行按模块分片检查全部测试，先核实历史失败。3. 汇总保留、精简、删除及保护清单，按约束登记后修改，逐项复验。4. 复跑本地及实际 CI，提交 PR 对照。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-27 02:38 至 12-27 02:38 UTC，47 个真实 PR 共 79 次运行、89 次尝试、178 个任务。52 次首轮通过中位 651 秒，最慢任务均为 Windows，Electron 步骤中位 576 秒。9 个提交同 SHA 重跑恢复（10 次失败），另有 4 次取消前已有失败门禁。已逐条核对 22 个失败任务。omp 5 个主会话及 16 个相关记录有窗内事件，配合 22 个验证目录及 Codex 补证。12 个分片完成 936 个 Playwright 和 4 个 Node 用例初审，逐条复核中。
+<!-- SECTION:NOTES:END -->
