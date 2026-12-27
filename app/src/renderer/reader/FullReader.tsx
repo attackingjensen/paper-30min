@@ -597,6 +597,7 @@ export function FullReader({
   const [pagePrompt, setPagePrompt] = useState<string | number[] | null>(null);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
   const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedTarget);
+  const correctionFocus = useRef(false);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
   const [preview, setPreview] = useState<ArxivPreview | null>(null);
   const update = useArxivUpdate(state, setPreview);
@@ -1178,6 +1179,7 @@ export function FullReader({
     if (!unit) return;
     setToolbar(null);
     setConfirmRetranslateFull(false);
+    correctionFocus.current = true;
     drafts.select(unit);
   }
 
@@ -1239,6 +1241,7 @@ export function FullReader({
 
   const content = correctingUnit ? (
     <CorrectionPage
+      focusRequest={correctionFocus}
       root={root}
       drafts={drafts}
       tree={state.tree}

@@ -1,9 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps } from "react";
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps, type RefObject } from "react";
 import { correctionTargets } from "./correction-draft";
 import { Button } from "../ui/Button";
 import { CorrectionHost } from "./CorrectionHost";
 
-export function CorrectionPage(editor: Omit<ComponentProps<typeof CorrectionHost>, "targets">) {
+export function CorrectionPage({
+  focusRequest,
+  ...editor
+}: Omit<ComponentProps<typeof CorrectionHost>, "targets"> & { focusRequest: RefObject<boolean> }) {
   const { tree, targetId, drafts, baseRevision } = editor;
   const list = useRef<HTMLElement>(null);
   const count = useSyncExternalStore(drafts.subscribe, () => drafts.size);
@@ -13,11 +16,14 @@ export function CorrectionPage(editor: Omit<ComponentProps<typeof CorrectionHost
     const panel = list.current;
     const current = panel?.querySelector<HTMLElement>('[aria-current="true"]');
     if (!panel || !current) return;
-    current.focus({ preventScroll: true });
+    if (focusRequest.current) {
+      focusRequest.current = false;
+      current.focus({ preventScroll: true });
+    }
     const observer = new ResizeObserver(() => current.scrollIntoView({ block: "center" }));
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [targetId]);
+  }, [targetId, focusRequest]);
   return (
     <div className="reader-editor-layout">
       <nav ref={list} aria-label="选择修正段落" className="reader-paragraphs">

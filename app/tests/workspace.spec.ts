@@ -51,3 +51,39 @@ test("收起空栏保持另一栏的实例、定位、焦点和改名后的路�
   workspace = workspaceReducer(workspace, { type: "close", key: file.key });
   expect(workspaceSnapshot(workspace)).toEqual({ tabs: [], active: "" });
 });
+
+test("重排只改变页签顺序，分栏与跨栏移动保留原实例及其定位", () => {
+  const paper = newTab({ kind: "paper" });
+  const file = newTab({ kind: "file", path: "notes/a.pdf" });
+  const copy = newTab({ kind: "file", path: "notes/a.pdf" });
+  let workspace = singlePane([paper, file, copy]);
+  workspace = workspaceReducer(workspace, { type: "activate", id: "a", tab: file, target: { page: 2 } });
+  workspace = workspaceReducer(workspace, { type: "move", key: copy.key, to: { kind: "reorder", index: 0 } });
+  expect(focusedPane(workspace).tabs).toEqual([copy, paper, file]);
+  expect(activeTab(focusedPane(workspace))).toEqual(file);
+  expect(focusedPane(workspace).target).toEqual({ page: 2 });
+  workspace = workspaceReducer(workspace, { type: "move", key: file.key, to: { kind: "split", side: "left" } });
+  expect(workspace.panes.map((pane) => pane.tabs)).toEqual([[file], [copy, paper]]);
+  expect(workspace.panes[1]?.target).toBeUndefined();
+  expect(focusedPane(workspace).target).toEqual({ page: 2 });
+  workspace = workspaceReducer(workspace, { type: "move", key: copy.key, to: { kind: "across", index: 0 } });
+  expect(workspace.panes.map((pane) => pane.tabs)).toEqual([[copy, file], [paper]]);
+  expect(activeTab(focusedPane(workspace))).toEqual(copy);
+  expect(focusedPane(workspace).target).toBeUndefined();
+  workspace = workspaceReducer(workspace, { type: "move", key: paper.key, to: { kind: "across" } });
+  expect(workspace.panes.map((pane) => pane.tabs)).toEqual([[copy, file, paper]]);
+  expect(activeTab(focusedPane(workspace))).toEqual(paper);
+});
+
+test("单页不能分栏，已有双栏不能再次分栏，失效目标不影响布局", () => {
+  const paper = newTab({ kind: "paper" });
+  const single = singlePane([paper]);
+  const split = { type: "move", key: paper.key, to: { kind: "split", side: "right" } } as const;
+  expect(workspaceReducer(single, split)).toEqual(single);
+  expect(workspaceReducer(single, { type: "move", key: paper.key, to: { kind: "across" } })).toEqual(single);
+  const notes = newTab({ kind: "notes" });
+  const dual = workspaceReducer(singlePane([paper, notes]), split);
+  expect(dual.panes.map((pane) => pane.tabs)).toEqual([[notes], [paper]]);
+  expect(workspaceReducer(dual, split)).toEqual(dual);
+  expect(workspaceReducer(dual, { type: "move", key: "closed", to: { kind: "across" } })).toEqual(dual);
+});
