@@ -2,10 +2,12 @@
 // PDF 核验四态的非评分化展示。诊断不阻塞阅读；核验覆盖度不转换为质量分数。
 import { useMemo, useState } from "react";
 import { readDiagnosticArray, type ImportDiagnostic } from "../../shared/arxiv";
+import type { Tombstone } from "../../shared/document/changeset";
 import type { ReaderDiagnostic } from "../../shared/reader/diagnostics";
 import type { VerificationRecord } from "../../shared/verification";
 import { Button } from "../ui/Button";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
+import { VerificationDetails, verificationLabels } from "./ReaderVerification";
 
 export interface SourcePanelFacts {
   title: string | null;
@@ -25,13 +27,6 @@ export interface SourcePanelFacts {
   converterVersion: string | number | null;
   warnings: ImportDiagnostic[] | null;
 }
-
-const verificationLabels: Record<string, string> = {
-  verified: "已核验（同一 PDF 且内容未变）",
-  "historical-source": "历史来源（旧 PDF）",
-  "modified-unreviewed": "内容已变化，未重新核验",
-  unrecorded: "无核验记录",
-};
 
 function factString(value: unknown): string | null {
   return typeof value === "string" && value ? value : null;
@@ -106,6 +101,7 @@ function Fact({ label, value }: { label: string; value: string | number | null }
 export function SourcePanel({
   facts,
   diagnostics,
+  tombstones,
   verification,
   verificationError = null,
   onRetryVerification,
@@ -113,6 +109,7 @@ export function SourcePanel({
 }: {
   facts: SourcePanelFacts;
   diagnostics: ReaderDiagnostic[];
+  tombstones: Tombstone[];
   verification: {
     counts: Record<string, number>;
     records: VerificationRecord[];
@@ -123,6 +120,7 @@ export function SourcePanel({
 }) {
   const [filter, setFilter] = useState<string>("all");
   const [showRecords, setShowRecords] = useState(false);
+  const removed = useMemo(() => new Map(tombstones.map((node) => [node.nodeId, node.reason])), [tombstones]);
   const codes = useMemo(() => [...new Set(diagnostics.map((entry) => entry.code))], [diagnostics]);
   const visible = filter === "all" ? diagnostics : diagnostics.filter((entry) => entry.code === filter);
   const { warnings } = facts;
@@ -219,7 +217,7 @@ export function SourcePanel({
               </li>
             ))}
           </ul>
-          <p className="source-verification-note">核验状态只描述实际核验范围，不代表全文质量结论。</p>
+          <p className="source-verification-note">统计按涉及的节点计数。局部选区只核验所选文字，不代表全文质量结论。</p>
           {verification.records.length > 0 && (
             <>
               <Button
@@ -232,26 +230,7 @@ export function SourcePanel({
               {showRecords && (
                 <ul className="source-verification-records">
                   {verification.records.map((record) => (
-                    <li key={record.verificationId}>
-                      <p>
-                        核验于 revision <code>{record.verifiedRevisionId.slice(0, 8)}</code>， 覆盖{" "}
-                        {record.coverage.length} 个节点， 执行者：
-                        {record.actor.kind === "user" ? "用户确认" : `Agent 会话 ${record.actor.sessionId.slice(0, 8)}`}
-                        ， 时间 {record.createdAt}。
-                      </p>
-                      <ul>
-                        {record.coverage.slice(0, 20).map((entry, index) => (
-                          <li key={`${entry.nodeId}-${index}`}>
-                            {entry.nodeType} <code>{entry.nodeId.slice(0, 8)}</code>：
-                            {entry.validity === "removed"
-                              ? "原内容已删除或无法继续定位"
-                              : verificationLabels[entry.validity]}
-                            {entry.quote && <blockquote>{entry.quote}</blockquote>}
-                          </li>
-                        ))}
-                        {record.coverage.length > 20 && <li>其余 {record.coverage.length - 20} 个节点略。</li>}
-                      </ul>
-                    </li>
+                    <VerificationDetails key={record.verificationId} record={record} removed={removed} />
                   ))}
                 </ul>
               )}

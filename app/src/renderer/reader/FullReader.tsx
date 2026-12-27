@@ -46,6 +46,7 @@ import { resolveReadingPosition, type ReadingPosition, type ReadingPositionAncho
 import { collectReaderDiagnostics, type ReaderDiagnostic } from "../../shared/reader/diagnostics";
 import { summarizeVerification, type VerificationRecord } from "../../shared/verification";
 import { SourcePanel, sourcePanelFacts, type SourcePanelFacts } from "./SourcePanel";
+import { ReaderVerification } from "./ReaderVerification";
 import { CorrectionPage } from "./CorrectionPage";
 import { ConflictHost } from "./ConflictHost";
 import { ReadingLanguage, TranslationControls } from "./TranslationControls";
@@ -552,6 +553,11 @@ export function FullReader({
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
   const [verification, setVerification] = useState<VerificationRecord[] | { error: string } | null>(null);
+  const [verificationTarget, setVerificationTarget] = useState<{
+    revisionId: string;
+    anchor: Extract<DocumentAnchor, { kind: "range" }>;
+    fileName: string | null;
+  } | null>(null);
   const [annotations, setAnnotations] = useState<TextAnnotation[]>([]);
   const [annotationPanel, setAnnotationPanel] = useState(false);
   const [annotationDraft, setAnnotationDraft] = useState<{
@@ -1252,6 +1258,7 @@ export function FullReader({
     );
 
   const { facts, blocks, tree, snapshot } = state;
+  const selectedSource = toolbar?.selection?.view.kind === "source" && toolbar.selection.originalAnchors[0];
   const translationBusy = translationState.waiting || translationState.running;
   const matchedPdf =
     originalPdf &&
@@ -1474,11 +1481,20 @@ export function FullReader({
           )}
         </Dialog>
       )}
+      {verificationTarget && (
+        <ReaderVerification
+          root={root}
+          {...verificationTarget}
+          onRecorded={readVerification}
+          onClose={() => setVerificationTarget(null)}
+        />
+      )}
       {panelOpen && (
         <Dialog open title="来源与诊断" className="reader-source-dialog" onClose={() => setPanelOpen(false)}>
           <SourcePanel
             facts={facts}
             diagnostics={blocks.diagnostics}
+            tombstones={state.context.tombstones}
             verification={verificationSummary}
             verificationError={verification && "error" in verification ? verification.error : null}
             onRetryVerification={() => {
@@ -1580,6 +1596,22 @@ export function FullReader({
               </Button>
               <Button onClick={() => void copyLink(toolbar.selection!)}>复制链接</Button>
               {originalPdf && <Button onClick={() => locateOriginal(toolbar.selection!)}>定位原页</Button>}
+              {matchedPdf && selectedSource && selectedSource.kind === "range" && (
+                <Button
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setVerificationTarget({
+                      revisionId: state.revisionId,
+                      anchor: selectedSource,
+                      fileName: facts.pdfFileName,
+                    });
+                    window.getSelection()?.removeAllRanges();
+                    setToolbar(null);
+                  }}
+                >
+                  登记核验
+                </Button>
+              )}
               {copyError && (
                 <InlineMessage variant="error" role="alert">
                   {copyError}
