@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import type {
+  AgentCommand,
   AgentSettings,
   ChatSession,
   ChatUpdate,
@@ -18,6 +19,7 @@ import type {
   ProjectQuery,
   ProjectRevisionRecord,
   SourceSnapshotRecord,
+  TaskStatus,
   TranslationReadCommandResult,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
@@ -227,7 +229,7 @@ async function openFolder(root: string) {
 /** 受控翻译模型端点：按请求单元返回合法译文；可门控延迟以观察渐进发布。
  * hold：全局门控；holdUnit：按单元独立门控（验证逐单元渐进可见）。 */
 function controlledServer(options: {
-  chatHold?: Promise<void>;
+  chatHold?: Promise<void> | Map<string, Promise<void>>;
   hold?: Promise<void>;
   holdUnit?: Map<string, Promise<void>>;
   failUnit?: string;
@@ -238,6 +240,8 @@ function controlledServer(options: {
   const calls: string[] = [];
   const metaCalls: string[] = [];
   const chatModels: string[] = [];
+  const chatCalls: string[] = [];
+  const interrupted: string[] = [];
   const translationModels: string[] = [];
   const firstChunk: number[] = [];
   const server: Server = createServer(async (request, response) => {
@@ -246,9 +250,24 @@ function controlledServer(options: {
     const body = JSON.parse(raw) as {
       model: string;
       tools?: unknown[];
-      messages: Array<{ role: string; content: string }>;
+      messages: Array<{ role: string; content: string | Array<{ type: string; text: string }> }>;
     };
+    const track = (id: string) =>
+      response.once("close", () => {
+        if (!response.writableEnded) interrupted.push(id);
+      });
     if (body.tools?.length && options.chatHold) {
+      const content = body.messages.findLast((message) => message.role === "user")?.content;
+      if (!content) throw new Error("受控会话缺少 user 消息");
+      const text =
+        typeof content === "string"
+          ? content
+          : content
+              .filter((part) => part.type === "text")
+              .map((part) => part.text)
+              .join("");
+      chatCalls.push(text);
+      track(text);
       chatModels.push(body.model);
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       const chunk = (delta: object, finish_reason: string | null) =>
@@ -261,14 +280,18 @@ function controlledServer(options: {
         }) +
         "\n\n";
       firstChunk.push(Date.now());
-      response.write(chunk({ role: "assistant", content: "并发回复" + chatModels.length }, null));
-      await options.chatHold;
+      const hold = options.chatHold;
+      const keyed = hold instanceof Map;
+      response.write(
+        chunk({ role: "assistant", content: keyed ? "回复" + text : "并发回复" + chatModels.length }, null),
+      );
+      await (keyed ? hold.get(text) : hold);
       response.end(chunk({ content: "已完成" }, null) + chunk({}, "stop") + "data: [DONE]\n\n");
       return;
     }
     translationModels.push(body.model);
     const userMessage = body.messages.find((message) => message.role === "user");
-    if (!userMessage) throw new Error("受控请求缺少 user 消息");
+    if (typeof userMessage?.content !== "string") throw new Error("受控请求缺少 user 消息");
     const prompt = JSON.parse(userMessage.content) as {
       unit?: { unitId: string; sentences: Array<{ sentenceId: string; content: string }> };
       paperTitle?: string | null;
@@ -300,6 +323,7 @@ function controlledServer(options: {
       return;
     }
     calls.push(prompt.unit.unitId);
+    track(prompt.unit.unitId);
     if (options.hold) await options.hold;
     const unitHold = options.holdUnit?.get(prompt.unit.unitId);
     if (unitHold) await unitHold;
@@ -324,7 +348,7 @@ function controlledServer(options: {
     );
     response.end("data: [DONE]\n\n");
   });
-  return { server, calls, metaCalls, chatModels, translationModels, firstChunk };
+  return { server, calls, metaCalls, chatModels, chatCalls, interrupted, translationModels, firstChunk };
 }
 
 async function configureModel(endpoint: string, model = "controlled-translate") {
@@ -2225,6 +2249,208 @@ for (const cancel of ["翻译", "回复"]) {
     } finally {
       chat.resolve();
       translate.resolve();
+      await stopServer(server);
+    }
+  });
+}
+
+async function createChat(root: string) {
+  const dispatch = (command: Extract<AgentCommand, { type: "create" | "open" | "send" | "stop" }>) =>
+    page.evaluate((c) => window.desktop.agent<ChatSession>(c), command);
+  const { id } = await dispatch({ type: "create", root });
+  return {
+    id,
+    send: (text: string) => dispatch({ type: "send", root, id, text }),
+    stop: () => dispatch({ type: "stop", root, id }),
+    open: async () => {
+      const state = await dispatch({ type: "open", root, id });
+      const { busy, stopping, queued, error } = state;
+      const messages = state.messages.map(({ role, text, status }) => ({ role, text, status }));
+      return { id: state.id, busy, stopping, queued, error, messages };
+    },
+  };
+}
+
+test("D6 同工程两条会话都在准备时只停止 A，B 正常回复，重开不重发", async () => {
+  const { root } = await invoke<ProjectCoreSnapshot>({ type: "coreCreate", parent: sandbox, name: "准备期停止" });
+  const { server, chatCalls } = controlledServer({ chatHold: new Map() });
+  try {
+    await configureModel(await startServer(server));
+    const a = await createChat(root);
+    const b = await createChat(root);
+    await a.send("A历史");
+    await expect.poll(async () => (await a.open()).busy).toBe(false);
+
+    const settings = await desktop.evaluateHandle(({ app }) => {
+      const load = process.getBuiltinModule("node:module").createRequire(app.getAppPath() + "/package.json");
+      const { AgentSettingsStore } = load(
+        "./dist/main/agent-settings.js",
+      ) as typeof import("../src/main/agent-settings");
+      const read = Object.getOwnPropertyDescriptors(AgentSettingsStore.prototype).read.value!;
+      const waiting: Array<() => void> = [];
+      AgentSettingsStore.prototype.read = async function () {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        return read.call(this);
+      };
+      return {
+        count: () => waiting.length,
+        release: (index: number) => waiting[index](),
+        restore() {
+          AgentSettingsStore.prototype.read = read;
+          for (const release of waiting) release();
+        },
+      };
+    });
+    try {
+      const waiting = () => settings.evaluate((gate) => gate.count());
+      const stopped = expect(a.send("A撤回")).rejects.toThrow();
+      await expect.poll(waiting).toBe(1);
+      const continuing = b.send("B提问");
+      await expect.poll(waiting).toBe(2);
+      await a.stop();
+      await settings.evaluate((gate) => gate.release(0));
+      await stopped;
+      expect(chatCalls).toEqual(["A历史"]);
+      await settings.evaluate((gate) => gate.release(1));
+      await continuing;
+    } finally {
+      await settings.evaluate((gate) => gate.restore());
+      await settings.dispose();
+    }
+    const check = async () => {
+      await expect.poll(b.open).toEqual({
+        id: b.id,
+        busy: false,
+        stopping: false,
+        queued: [],
+        messages: [
+          { role: "user", text: "B提问" },
+          { role: "assistant", text: "回复B提问已完成" },
+        ],
+      });
+      expect(await a.open()).toEqual({
+        id: a.id,
+        busy: false,
+        stopping: false,
+        queued: [],
+        messages: [
+          { role: "user", text: "A历史" },
+          { role: "assistant", text: "回复A历史已完成" },
+        ],
+      });
+      expect(chatCalls).toEqual(["A历史", "B提问"]);
+    };
+    await check();
+    await desktop.close();
+    await launch();
+    await check();
+  } finally {
+    await stopServer(server);
+  }
+});
+
+for (const target of ["A", "B", "翻译"] as const) {
+  test(`D6 同工程同时运行两条会话和翻译，只停止${target}，重开核对结果`, async () => {
+    const {
+      created: { root },
+      revision,
+      ids,
+      tree,
+    } = await englishProject("并发停止", { extraParagraph: true });
+    const translation = Promise.withResolvers<void>();
+    const replies = { A: Promise.withResolvers<void>(), B: Promise.withResolvers<void>() };
+    const { server, calls, metaCalls, chatCalls, interrupted } = controlledServer({
+      chatHold: new Map([
+        ["A", replies.A.promise],
+        ["B", replies.B.promise],
+      ]),
+      holdUnit: new Map([[ids.body, translation.promise]]),
+    });
+    try {
+      await configureModel(await startServer(server));
+      await openFolder(root);
+      await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
+      await expect.poll(() => calls).toEqual([ids.abstract, ids.body]);
+      const [task] = await query<TaskStatus[]>({ type: "coreTasks", root });
+      expect(task).toMatchObject({ command: "coreTranslationStart", phase: "running" });
+      const chats = { A: await createChat(root), B: await createChat(root) };
+      const names = ["A", "B"] as const;
+      for (const name of names) {
+        const chat = chats[name];
+        await chat.send(name);
+        await expect.poll(chat.open).toMatchObject({ busy: true, messages: [{ text: name }, { text: "回复" + name }] });
+        expect((await chat.send(name + "补充")).queued).toEqual([name + "补充"]);
+      }
+      expect(chatCalls).toEqual(["A", "B"]);
+      if (target === "翻译") {
+        await readerPanel().getByRole("button", { name: "停止翻译" }).click();
+        await expect(readerPanel().locator(".reader-translation-status")).toContainText("已停止翻译");
+      } else {
+        await chats[target].stop();
+      }
+      await expect.poll(() => interrupted).toEqual([target === "翻译" ? ids.body : target]);
+      const status = () => query<TaskStatus>({ type: "coreTaskStatus", operationId: task.operationId });
+      await expect.poll(status).toMatchObject({ phase: target === "翻译" ? "cancelled" : "running" });
+      for (const name of names) {
+        const chat = chats[name];
+        expect(await chat.open()).toMatchObject({
+          busy: name !== target,
+          queued: name === target ? [] : [name + "补充"],
+        });
+        replies[name].resolve();
+        if (name !== target) await expect.poll(async () => (await chat.open()).busy).toBe(false);
+      }
+      translation.resolve();
+      await expect.poll(status).toMatchObject({ phase: target === "翻译" ? "cancelled" : "completed" });
+      const check = async () => {
+        for (const name of names) {
+          const chat = chats[name];
+          const messages =
+            name === target
+              ? [
+                  { role: "user", text: name },
+                  { role: "assistant", text: "回复" + name, status: "aborted" },
+                  { role: "user", text: name + "补充", status: "unsent" },
+                ]
+              : [
+                  { role: "user", text: name },
+                  { role: "assistant", text: "回复" + name + "已完成" },
+                  { role: "user", text: name + "补充" },
+                  { role: "assistant", text: "回复" + name + "补充已完成" },
+                ];
+          expect(await chat.open()).toEqual({ id: chat.id, busy: false, stopping: false, queued: [], messages });
+        }
+        const projection = await query<TranslationReadCommandResult>({
+          type: "coreTranslationRead",
+          root,
+          language: "zh",
+          revisionId: revision.revisionId,
+        });
+        const translated = target === "翻译" ? [ids.abstract] : tree.sections[ids.section].unitIds;
+        expect(projection).toMatchObject({ running: false, task: { status: "finished" } });
+        expect(projection.units.map((unit) => unit.unitId)).toEqual(translated);
+        expect(projection.units.flatMap((unit) => unit.sentences)).toMatchObject(
+          translated.map((id) => ({
+            status: "ready",
+            content: [{ kind: "text", text: "译文：" + unitEditText(tree, id) }],
+          })),
+        );
+        expect(chatCalls).toEqual([...names, ...names.filter((name) => name !== target).map((name) => name + "补充")]);
+        expect(metaCalls).toHaveLength(1);
+        expect(calls).toEqual(target === "翻译" ? [ids.abstract, ids.body] : translated);
+      };
+      await check();
+      await desktop.close();
+      await launch();
+      await openFolder(root);
+      await expect(readerPanel().locator(`[data-sentence-id="${ids.abstractSentence}"]`)).toContainText(
+        "译文：We study",
+      );
+      await check();
+    } finally {
+      replies.A.resolve();
+      replies.B.resolve();
+      translation.resolve();
       await stopServer(server);
     }
   });
