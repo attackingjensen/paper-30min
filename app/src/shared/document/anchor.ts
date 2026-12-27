@@ -122,7 +122,7 @@ export function projectSentenceText(tree: DocumentTree, sentenceId: string) {
   return logicalSlice(tree, value, 0, logicalLength(value));
 }
 
-function blockUnits(block: Block) {
+export function blockUnits(block: Block) {
   switch (block.kind) {
     case "unit":
       return [block.unitId];
