@@ -1,0 +1,43 @@
+---
+id: TASK-34
+title: C4 · 在修正页合并或移动段落并替换图像
+status: To Do
+assignee: []
+created_date: '2026-12-27T06:37:28Z'
+labels: []
+milestone: m-3
+dependencies: []
+references:
+  - app/src/shared/document/correction.ts
+  - app/src/renderer/reader/CorrectionHost.tsx
+  - app/tests/reader-correction-electron.spec.ts
+  - app/tests/reader-position-electron.spec.ts
+documentation:
+  - doc-3
+  - doc-6
+  - doc-7
+  - doc-8
+  - doc-13
+decisions:
+  - decision-2
+  - decision-10
+type: feature
+ordinal: 18000
+workflow_history:
+  - at: '2026-12-27T06:37:29Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+独立修正页已有改字、行内元素、拆分和删除。已有结构修正契约仍缺读者可完成的合并、移动与换图流程。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 读者可明确选择相邻内容合并、移到目标前后或替换图像，预览顺序和新旧资产。拒绝无效目标、危险或超预算资产，原始来源不变。
+- [ ] #2 预览指出锚点、批注、译文和核验影响。移动保留可证明身份，合并退役旧身份，修改只影响相关范围，不把旧关联套给新节点。
+- [ ] #3 取消或基线变化时保留草稿与原版本，只有用户确认且重新校验成功才发布。往返恢复语言和位置，失效目标给出原因和合理回退。
+- [ ] #4 Windows Electron 串联预览、拒绝、并发修订、确认与重开。复核 TASK-3 的删除目标后阅读位置偶发错误，记录恢复时序与限制。
+<!-- AC:END -->
