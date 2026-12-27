@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import { createServer } from "node:http";
+import path from "node:path";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
 import { releaseProjectWriter } from "../src/main/project-writer";
@@ -17,7 +18,7 @@ interface Request {
   tools: { function: { name: string } }[];
 }
 
-type ToolCall = { targetId?: string; revisionId: string; offset?: number } | { path: string };
+type ToolCall = { targetId?: string; revisionId: string; offset?: number } | { path: string; page?: number };
 
 function messageText({ content }: Request["messages"][number]) {
   return typeof content === "string" ? content : content.map((part) => part.text).join("");
@@ -36,7 +37,7 @@ function translate(request: Request, prefix: string) {
   return JSON.stringify({ paperTitle: input.paperTitle, sections: input.sections, rawBlocks: input.rawBlocks });
 }
 
-async function model(answers: ToolCall[] = [], hold?: Promise<void>) {
+async function model(answers: (ToolCall | undefined)[] = [], hold?: Promise<void>) {
   const requests: Request[] = [];
   const translations: Request[] = [];
   const server = createServer(async (request, response) => {
@@ -53,7 +54,10 @@ async function model(answers: ToolCall[] = [], hold?: Promise<void>) {
               index: 0,
               id: "read-" + requests.length,
               type: "function",
-              function: { name: "path" in call ? "read" : "read_document", arguments: JSON.stringify(call) },
+              function: {
+                name: "page" in call ? "read_pdf" : "path" in call ? "read" : "read_document",
+                arguments: JSON.stringify(call),
+              },
             },
           ],
         }
@@ -75,6 +79,7 @@ async function model(answers: ToolCall[] = [], hold?: Promise<void>) {
     const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
     settings.services[0].baseUrl = `http://127.0.0.1:${port}/v1`;
     settings.models[0].model = "controlled";
+    settings.models[0].vision = true;
     await window.desktop.agent({ type: "saveSettings", settings, apiKey: "controlled-chat" });
   }, port);
   return {
@@ -136,7 +141,7 @@ async function paper(kind: "html" | "pdf" | "bilingual") {
     },
   });
   await releaseProjectWriter(root);
-  return { root, revisionId, ids, longId, tree };
+  return { root, revisionId, ids, longId, tree, sourceSnapshotId };
 }
 
 async function open(root: string) {
@@ -359,6 +364,55 @@ test("Agent 运行中正文修正后，补充和再次发送均拒绝旧选区�
     await expect(page.locator(".chat-message.assistant")).toHaveCount(2);
     expect(context(requests[1]).selections[0].excerpt).toContain("accuracy");
     expect(context(requests[1]).revisionId).not.toBe(revisionId);
+  } finally {
+    hold.resolve();
+    close();
+  }
+});
+
+test("Agent 仅为带附件的补充消息读取指定版本的 PDF，不签发来源证据", async () => {
+  const { root, sourceSnapshotId } = await paper("pdf");
+  await fs.copyFile(fixture, path.join(root, "other.pdf"));
+  await fs.copyFile(fixture, path.join(root, "changed.pdf"));
+  const pdf = { path: `sources/${sourceSnapshotId}/paper.pdf`, page: 1 };
+  const hold = Promise.withResolvers<void>();
+  const { requests, close } = await model(
+    [pdf, undefined, pdf, { path: "other.pdf", page: 1 }, { path: "changed.pdf", page: 1 }, undefined, pdf, undefined],
+    hold.promise,
+  );
+  try {
+    await open(root);
+    const input = page.getByLabel("Agent 消息");
+    await input.fill("先讨论正文");
+    await button("发送消息").click();
+    await expect.poll(() => requests.length).toBe(1);
+    for (const file of ["paper.pdf", "changed.pdf"]) {
+      await input.fill("再讨论附件 @" + file);
+      await expect(page.getByRole("listbox", { name: "选择文档或 Skill" }).getByRole("option")).toHaveCount(1);
+      await input.press("Enter");
+    }
+    await button("补充消息").click();
+    await expect(page.locator(".queued-message")).toHaveCount(1);
+    await fs.appendFile(path.join(root, "changed.pdf"), "\n");
+    await input.fill("最后继续讨论正文");
+    await button("补充消息").click();
+    await expect(page.locator(".queued-message")).toHaveCount(2);
+    hold.resolve();
+    await expect(button("停止回复")).toHaveCount(0, { timeout: 30000 });
+    expect(requests).toHaveLength(8);
+    const names = (i: number) => requests[i].tools.map((tool) => tool.function.name);
+    expect(names(0)).not.toContain("read_pdf");
+    expect(names(2)).toContain("read_pdf");
+    expect(names(6)).not.toContain("read_pdf");
+    const results = requests[7].messages.filter((message) => message.role === "tool").map(messageText);
+    expect(results[0]).toContain("只能读取本条消息指定");
+    expect(results[1]).toContain(pdf.path);
+    expect(results[1]).toContain("未核验论文来源");
+    expect(results[1]).not.toContain("evidenceId");
+    expect(JSON.stringify(requests[3])).toContain("data:image/png");
+    expect(results[2]).toContain("只能读取本条消息指定");
+    expect(results[3]).toContain("PDF 附件版本已变化");
+    expect(results[4]).toContain("只能读取本条消息指定");
   } finally {
     hold.resolve();
     close();

@@ -62,6 +62,7 @@ export async function prepareChatInput(
   if (!Array.isArray(attachments) || !Array.isArray(selections) || attachments.length + selections.length > 50)
     throw new Error("每条消息最多包含 50 个附件。");
   const sections = [text];
+  const pdfs = new Map<string, string>();
   const seen = new Set<string>();
   for (const item of attachments) {
     if (!item || typeof item.value !== "string" || item.value.length > 4096) throw new Error("聊天附件无效。");
@@ -72,9 +73,11 @@ export async function prepareChatInput(
       const project = (await projects.dispatch({ type: "refresh", root })) as Project;
       if (!project.files.some((file) => !file.directory && file.path === item.value))
         throw new Error(`指定文档已缺失或移动：${item.value}`);
-      const version = /\.pdf$/i.test(item.value)
+      const pdf = /\.pdf$/i.test(item.value);
+      const version = pdf
         ? ((await projects.dispatch({ type: "readPdf", root, path: item.value })) as PdfSource).sha256
         : (await projects.readAgentFile(root, path.resolve(root, item.value))).version;
+      if (pdf) pdfs.set(item.value, version);
       const identity = project.manifest.paper.path === item.value ? project.manifest.paper.id : undefined;
       sections.push(
         `指定工程文档：${JSON.stringify(item.value)}${identity ? `（文档 ID：${identity}）` : ""}，发送时 SHA-256 ${version}。按需读取，未附加全文；后续读取若版本变化应说明。`,
@@ -88,7 +91,8 @@ export async function prepareChatInput(
   }
   const { currentRevision } = (await projects.dispatch({ type: "projectHead", root })) as ProjectHead;
   const prompt = sections.join("\n\n");
-  if (!selections.length && (!currentRevision || tab === undefined)) return { prompt, hasDocument: !!currentRevision };
+  if (!selections.length && (!currentRevision || tab === undefined))
+    return { prompt, hasDocument: !!currentRevision, pdfs };
   async function prepare() {
     if (!currentRevision) throw new Error("正文未发布。");
     const current = await readCurrentContent(root, currentRevision);
@@ -100,7 +104,7 @@ export async function prepareChatInput(
       ...documentOutline(current.documents.document),
       selections: await checkedSelections(current, selections),
     };
-    return { prompt: prompt + documentContextLabel + JSON.stringify(context), hasDocument: true };
+    return { prompt: prompt + documentContextLabel + JSON.stringify(context), hasDocument: true, pdfs };
   }
   if (!selections.length) return prepare();
   try {

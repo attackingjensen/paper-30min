@@ -72,6 +72,7 @@ interface Conversation {
   stopRevision?: number;
   runController?: AbortController;
   unsent?: string[];
+  pendingPdfs?: { prompt: string; pdfs: ReadonlyMap<string, string> }[];
 }
 
 function textOf(message: { content: unknown }) {
@@ -104,7 +105,7 @@ function failure(message?: string) {
 // Bound cancellation independently of provider stream progress, and sanitize failures before Pi persists them.
 function guardedStream(
   stream: StreamFunction,
-  config: { apiKey: string; maxTokens: number; secrets: string[] },
+  config: { apiKey: string; maxTokens: number; secrets: string[]; attachments?: ReadonlyMap<string, string> },
   network: Dispatcher,
   runSignal: AbortSignal,
 ): StreamFunction {
@@ -160,6 +161,8 @@ function guardedStream(
       try {
         if (terminal) return;
         const messages = context.messages.map((message) => {
+          if (message.role === "system" && message.toolsAdded && config.attachments?.size === 0)
+            return { ...message, toolsAdded: message.toolsAdded.filter((tool) => tool.name !== "read_pdf") };
           if (message.role !== "assistant") return message;
           const sameModel =
             message.provider === model.provider && message.api === model.api && message.model === model.id;
@@ -378,6 +381,7 @@ export class AgentService {
     hasDocument: boolean,
   ) {
     const { selected, service, apiKey, secrets } = config;
+    const attachments = hasDocument ? new Map<string, string>() : undefined;
     const network =
       config.proxy === "custom"
         ? new ProxyAgent(config.proxyUrl)
@@ -414,6 +418,7 @@ export class AgentService {
           apiKey,
           maxTokens: selected.maxTokens,
           secrets,
+          attachments,
         },
         network,
         c.runController!.signal,
@@ -477,10 +482,16 @@ export class AgentService {
     const files = createProjectTools(project, this.projects, active, secrets);
     const customTools = hasDocument
       ? [createDocumentTool(project, this.projects, active, secrets), ...files.filter((tool) => tool.name === "read")]
-      : [
-          ...files,
-          ...createPdfTools(c.state.root, this.projects, selected.vision === true, active, { sessionId: c.state.id }),
-        ];
+      : files;
+    customTools.push(
+      ...createPdfTools(
+        c.state.root,
+        this.projects,
+        selected.vision === true,
+        active,
+        attachments ? { attachments } : { sessionId: c.state.id },
+      ),
+    );
     if (!hasDocument || config.exaKey)
       customTools.push(
         ...createWebTools(
@@ -522,12 +533,19 @@ export class AgentService {
       }
       if (event.type === "message_start") {
         this.sync(c);
-        if (event.message.role === "user")
+        if (event.message.role === "user") {
+          const text = textOf(event.message);
+          const pending = c.pendingPdfs?.shift();
+          attachments?.clear();
+          if (attachments && pending?.prompt === text) {
+            for (const [file, version] of pending.pdfs) attachments.set(file, version);
+          }
           c.state.messages.push({
             id: "pending-user",
             role: "user",
-            text: textOf(event.message),
+            text,
           });
+        }
         this.emit(c);
       }
       if (event.type === "message_update") {
@@ -696,7 +714,7 @@ export class AgentService {
     )
       throw new Error("消息不能为空或超过 100,000 字符。");
     if (c.state.stopping || c.initializing) throw new Error("会话正在准备或停止，请稍后再试。");
-    const { prompt, hasDocument } = await prepareChatInput(this.projects, root, command, this.skills);
+    const { prompt, hasDocument, pdfs } = await prepareChatInput(this.projects, root, command, this.skills);
     if (
       this.closing ||
       this.movingFiles.has(root) ||
@@ -710,12 +728,20 @@ export class AgentService {
         throw new Error("正文状态已变化，请等待当前回复完成后重新发送。");
       if (c.activeModelId !== command.config.selectedModelId)
         throw new Error("已切换模型，请等待当前回复完成后再发送。");
-      await c.session!.followUp(prompt);
+      const pending = { prompt, pdfs };
+      c.pendingPdfs?.push(pending);
+      try {
+        await c.session!.followUp(prompt);
+      } catch (error) {
+        c.pendingPdfs = c.pendingPdfs?.filter((item) => item !== pending);
+        throw error;
+      }
       c.state.queued = c.session!.getFollowUpMessages().slice();
       this.emit(c);
       return c.state;
     }
     const model = chatModel(command.config);
+    c.pendingPdfs = hasDocument ? [{ prompt, pdfs }] : undefined;
     c.initializing = true;
     c.runController = new AbortController();
     c.activeModelId = model.selected.id;
@@ -750,6 +776,7 @@ export class AgentService {
         c.state.stopping = true;
         await this.preserveQueued(c, [...(c.unsent ?? []), ...(c.session?.clearQueue().followUp ?? [])]);
         c.unsent = undefined;
+        c.pendingPdfs = undefined;
         c.unsubscribe?.();
         c.unsubscribe = undefined;
         c.session?.dispose();
