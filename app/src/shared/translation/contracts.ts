@@ -194,18 +194,32 @@ export interface TranslationProjection {
   activeModel?: { service: string; model: string };
 }
 
+const englishMarkers = new Set(
+  "the and with this that these those are were our from which their has have one first english study studies paper research results methods using show new".split(
+    " ",
+  ),
+);
+const sharedWords = new Set("a an as at be by for in is it of on or to was we".split(" "));
+
 export function detectSourceLanguage(tree: DocumentTree): TranslationLanguage | null {
   let cjk = 0;
   let latin = 0;
   let other = 0;
-  let english = false;
+  let words = 0;
+  let matches = 0;
+  let hasMarker = false;
+  const distinct = new Set<string>();
   for (const sentence of Object.values(tree.sentences)) {
     for (const part of sentence.content) {
       if (part.kind !== "text") continue;
-      english ||=
-        /\b(?:the|and|of|with|for|this|that|are|was|were|we|our|from|which|their|has|have|one|first|english)\b/i.test(
-          part.text,
-        );
+      for (const [word] of part.text.toLowerCase().matchAll(/\p{Letter}+/gu)) {
+        words++;
+        const marker = englishMarkers.has(word);
+        if (!marker && !sharedWords.has(word)) continue;
+        hasMarker ||= marker;
+        matches++;
+        distinct.add(word);
+      }
       for (const character of part.text) {
         const code = character.codePointAt(0)!;
         if (code >= 0x4e00 && code <= 0x9fff) cjk++;
@@ -217,6 +231,6 @@ export function detectSourceLanguage(tree: DocumentTree): TranslationLanguage | 
   const total = cjk + latin;
   if (total < 20 || other > total / 10) return null;
   if (cjk / total >= 0.3) return "zh";
-  if (english) return "en";
+  if (hasMarker && distinct.size >= 2 && matches / words >= 0.1) return "en";
   return null;
 }
