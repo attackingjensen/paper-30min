@@ -7,7 +7,7 @@ import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { isCoreCommand } from "../src/shared/contracts";
+import { isCoreCommand, type CoreCommand } from "../src/shared/contracts";
 import { dispatchCoreCommand } from "../src/main/core-commands";
 import { createProject, openProject, readRevisionDocument } from "../src/main/project-core";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
@@ -246,6 +246,30 @@ test("pdf-import corePdfReconvert：基线过期时拒绝，current 不变", asy
     }),
   ).rejects.toThrow(/baseRevision/);
   expect((await openProject(root)).manifest.paper.currentRevision).toBe(imported.revision.revisionId);
+});
+
+test("pdf-import 核验预览只读，读者入口拒绝冒用 Agent 身份", async () => {
+  const { imported } = await seedPublished();
+  const revisionId = imported.revision.revisionId;
+  const tree = await readRevisionDocument(root, revisionId, "document");
+  const sentenceId = firstSentence(tree);
+  const anchor = { kind: "sentence", unitId: tree.sentences[sentenceId].unitId, sentenceId };
+  const target = { root, expectedRevisionId: revisionId, anchor };
+  const preview = await dispatchCoreCommand({ type: "corePdfPreviewVerification", ...target });
+  expect(preview).toMatchObject({
+    verifiedRevisionId: revisionId,
+    parseSnapshotId: imported.revision.sourceSnapshotId,
+    pages: [1],
+    coverage: [expect.objectContaining({ nodeId: sentenceId })],
+  });
+  await expect(
+    dispatchCoreCommand({
+      type: "corePdfVerify",
+      ...target,
+      actor: { kind: "agent", sessionId: "reader", taskId: "fake", evidenceIds: [] },
+    } as unknown as CoreCommand),
+  ).rejects.toThrow(/读者/);
+  expect(await dispatchCoreCommand({ type: "corePdfReadVerification", root, revisionId })).toEqual([]);
 });
 
 test("pdf-import corePdfVerify / corePdfReadVerification：显式确认建立核验，未确认拒绝", async () => {

@@ -455,6 +455,81 @@ test("pdf-import 首页拒绝上传后重开可看原页，手动确认后正文
   await expectOriginalPage();
 });
 
+test("pdf-import 读者对照 PDF 选区后确认，修订与重开保留原范围和失效提示", async () => {
+  const root = await createFromHome();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  const reader = page.locator(".full-reader");
+  await expect(reader).toContainText("First page paragraph");
+  const { currentRevision } = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
+  if (!currentRevision) throw new Error("未发布正文");
+  const revisionId = currentRevision.revisionId;
+  const records = (id: string) =>
+    query<VerificationRecord[]>({ type: "corePdfReadVerification", root, revisionId: id });
+  const dialog = page.getByRole("dialog", { name: "登记 PDF 核验" });
+  const select = async () => {
+    await reader
+      .locator("[data-start]")
+      .filter({ hasText: "First page paragraph" })
+      .first()
+      .evaluate((node) => {
+        const text = node.firstChild!;
+        window.getSelection()!.setBaseAndExtent(text, 6, text, 10);
+      });
+    await reader.getByRole("button", { name: "登记核验" }).click();
+    await expect(dialog).toContainText("sample_paper.pdf");
+    await expect(dialog).toContainText(revisionId);
+    await expect(dialog).toContainText("第 1 页，仅页级定位");
+    await expect(dialog.locator("blockquote")).toHaveText("page");
+  };
+  await select();
+  await dialog.getByRole("button", { name: "取消" }).click();
+  expect(await records(revisionId)).toEqual([]);
+  await select();
+  await dialog.getByRole("button", { name: "我已对照此范围" }).click();
+  await expect(dialog).toContainText("已登记为读者核验");
+  await dialog.getByRole("button", { name: "完成" }).click();
+  const [record] = await records(revisionId);
+  expect(record).toMatchObject({
+    verifiedRevisionId: revisionId,
+    actor: { kind: "user", confirmed: true },
+    pages: [1],
+    coverage: [{ quote: "page", range: { start: 6, end: 10 }, validity: "verified" }],
+  });
+  await select();
+  const revised = await commitLocalCorrection(root, currentRevision, "First page paragraph corrected");
+  await expect(
+    invoke({
+      type: "corePdfVerify",
+      root,
+      expectedRevisionId: revisionId,
+      anchor: record.anchor,
+      actor: { kind: "user", confirmed: true },
+    }),
+  ).rejects.toThrow(/正文版本已变化/);
+  await expect(reader).toHaveAttribute("data-revision-id", revised.revisionId);
+  await expect(dialog).toContainText("正文版本已变化");
+  await dialog.getByRole("button", { name: "重新核对" }).click();
+  await expect(dialog).toContainText("正文版本已变化");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  expect(await records(revisionId)).toEqual([record]);
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("First page paragraph corrected");
+  await readerAction(page, "来源与诊断");
+  await page.getByRole("button", { name: /查看核验详情/ }).click();
+  const details = page.locator(".source-verification-records");
+  for (const fact of ["读者核验", revisionId, record.pdfSnapshotId, "第 1 页，仅页级定位", "内容已变化，未重新核验"])
+    await expect(details).toContainText(fact);
+  await expect(details.locator("blockquote").first()).toHaveText("page");
+  expect(await records(revised.revisionId)).toMatchObject([
+    {
+      verificationId: record.verificationId,
+      verifiedRevisionId: revisionId,
+      coverage: [{ validity: "modified-unreviewed" }],
+    },
+  ]);
+  expect(counts.posts).toBe(1);
+});
+
 test("pdf-import 根据正文与选区定位原页，窄窗翻页、缩放和旋转后可返回正文", async () => {
   const root = await createFromHome();
   await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();

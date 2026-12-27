@@ -9,6 +9,7 @@ import {
   readRevisionContext,
   readRevisionDocument,
   readSourceSnapshot,
+  RevisionChangedError,
 } from "./project-core.js";
 import {
   createDocumentMergeCandidate,
@@ -18,7 +19,7 @@ import {
 import { previewDocumentCorrections } from "./correction-preview.js";
 import { publishDocumentCorrections } from "./document/correction.js";
 import { loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
-import { createVerification, readVerificationRecords } from "./pdf/verification.js";
+import { createVerification, previewVerification, readVerificationRecords } from "./pdf/verification.js";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
 import { importArxivPdfFallback } from "./pdf/fallback-import.js";
 import { listBaiduPdfParseTasks, stopBaiduPdfParse, type BaiduPdfParseConfig } from "./parsing/baidu-task.js";
@@ -127,6 +128,12 @@ export function runCoreRequest(
   }
 }
 
+function reportVerificationFailure(error: unknown): never {
+  if (error instanceof RevisionChangedError)
+    throw new Error("正文版本已变化。请刷新正文，重新选择核验范围。", { cause: error });
+  throw error;
+}
+
 async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
   switch (command.type) {
     case "coreTasks":
@@ -174,6 +181,8 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       );
     case "corePdfTasks":
       return listBaiduPdfParseTasks(command.root);
+    case "corePdfPreviewVerification":
+      return previewVerification(command).catch(reportVerificationFailure);
     case "corePdfReadVerification":
       return readVerificationRecords(command.root, command.revisionId);
   }
@@ -276,12 +285,8 @@ export async function dispatchCoreCommand(
         ...(command.resolutions === undefined ? {} : { resolutions: command.resolutions }),
       });
     case "corePdfVerify":
-      return createVerification({
-        root: command.root,
-        expectedRevisionId: command.expectedRevisionId,
-        anchor: command.anchor,
-        actor: command.actor,
-      });
+      if (command.actor?.kind !== "user") throw new Error("此入口只接受读者本人确认的核验。");
+      return createVerification(command).catch(reportVerificationFailure);
     case "coreArxivPdfFallbackImport":
     case "corePdfImport":
     case "corePdfResume":
