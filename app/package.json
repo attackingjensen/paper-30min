@@ -72,7 +72,8 @@
     "@earendil-works/pi-codemode": "1.1.0",
     "@earendil-works/pi-coding-agent": {
       ".": "1.1.0",
-      "undici": "8.12.2"
+      "undici": "8.12.2",
+      "semver": "7.8.6"
     },
     "@earendil-works/pi-mcp": "1.1.0",
     "@earendil-works/pi-telemetry": "1.1.0",
