@@ -5,25 +5,47 @@ import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
 import { releaseProjectWriter } from "../src/main/project-writer";
 import type { AgentSettings } from "../src/shared/contracts";
-import { choose, fixture, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
+import { choose, desktop, fixture, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
+import { selectionIds, testSelectionTree } from "./fixtures/document-selection";
+import { openCorrection } from "./reader-actions";
 
 registerDesktopFixture();
 
 interface Request {
-  messages: { role: string; content: string }[];
+  messages: { role: string; content: string | { text: string }[] }[];
   tools: { function: { name: string } }[];
 }
 
 type ToolCall = { targetId?: string; revisionId: string; offset?: number } | { path: string };
 
-async function model(answers: ToolCall[] = []) {
+function messageText({ content }: Request["messages"][number]) {
+  return typeof content === "string" ? content : content.map((part) => part.text).join("");
+}
+
+function translate(request: Request, prefix: string) {
+  const input = JSON.parse(messageText(request.messages.find((message) => message.role === "user")!));
+  if (input.unit)
+    return JSON.stringify({
+      unitId: input.unit.unitId,
+      sentences: input.unit.sentences.map((sentence: { sentenceId: string; content: string }) => ({
+        ...sentence,
+        content: prefix + sentence.content,
+      })),
+    });
+  return JSON.stringify({ paperTitle: input.paperTitle, sections: input.sections, rawBlocks: input.rawBlocks });
+}
+
+async function model(answers: ToolCall[] = [], hold?: Promise<void>) {
   const requests: Request[] = [];
+  const translations: Request[] = [];
   const server = createServer(async (request, response) => {
     let raw = "";
     for await (const part of request) raw += part;
-    requests.push(JSON.parse(raw));
-    const call = answers.shift();
+    const payload: Request & { model: string } = JSON.parse(raw);
+    const chat = !!payload.tools?.length;
+    (chat ? requests : translations).push(payload);
+    const call = chat ? answers.shift() : undefined;
     const delta = call
       ? {
           tool_calls: [
@@ -35,13 +57,15 @@ async function model(answers: ToolCall[] = []) {
             },
           ],
         }
-      : { content: "已完成讨论" };
+      : { content: chat ? "已完成讨论" : translate(payload, payload.model === "controlled" ? "受控译文" : "修订译文") };
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     const chunk = (delta: object, finish_reason: string | null) =>
       "data: " +
       JSON.stringify({ id: "reading", model: "controlled", choices: [{ index: 0, delta, finish_reason }] }) +
       "\n\n";
-    response.end(chunk(delta, null) + chunk({}, call ? "tool_calls" : "stop") + "data: [DONE]\n\n");
+    response.write(chunk(delta, null));
+    if (chat && hold) await hold;
+    response.end(chunk({}, call ? "tool_calls" : "stop") + "data: [DONE]\n\n");
   });
   const ready = Promise.withResolvers<void>();
   server.listen(0, "127.0.0.1", ready.resolve);
@@ -55,6 +79,7 @@ async function model(answers: ToolCall[] = []) {
   }, port);
   return {
     requests,
+    translations,
     close: () => {
       server.closeAllConnections();
       server.close();
@@ -62,17 +87,30 @@ async function model(answers: ToolCall[] = []) {
   };
 }
 
-async function paper(kind: "html" | "pdf") {
+async function paper(kind: "html" | "pdf" | "bilingual") {
   const { root, manifest } = await createProject({ parent: sandbox, name: "讨论" + kind });
-  const { tree, ids } = complexReaderTree(manifest.paper.id);
+  const built = complexReaderTree(manifest.paper.id);
+  const { ids } = built;
+  const tree = kind === "bilingual" ? testSelectionTree(manifest.paper.id) : built.tree;
+  if (kind === "bilingual") {
+    tree.atoms = {};
+    tree.sections[selectionIds.section].title = "Study results";
+    tree.sentences[selectionIds.sentence].content = [{ kind: "text", text: "Reading papers requires context." }];
+    tree.sentences[selectionIds.secondSentence].content = [
+      { kind: "text", text: "The second result improves precision." },
+    ];
+    tree.sentences[selectionIds.thirdSentence].content = [
+      { kind: "text", text: "The third result confirms our hypothesis." },
+    ];
+  }
   for (const block of tree.blocks) {
     if (block.kind === "figure") {
       block.asset = null;
       block.warning = "未保存图片，仅提供图注。";
     }
   }
-  const longId = tree.units[ids.longUnit].sentenceIds[0];
-  tree.sentences[longId].content = [{ kind: "text", text: "未请求的长句".repeat(2400) + "末尾校验词" }];
+  const longId = tree.units[ids.longUnit]?.sentenceIds[0];
+  if (longId) tree.sentences[longId].content = [{ kind: "text", text: "未请求的长句".repeat(2400) + "末尾校验词" }];
   let sourceSnapshotId;
   if (kind === "pdf") {
     const pdf = await snapshotLocalPdf({ root, source: fixture });
@@ -98,7 +136,7 @@ async function paper(kind: "html" | "pdf") {
     },
   });
   await releaseProjectWriter(root);
-  return { root, revisionId, ids, longId };
+  return { root, revisionId, ids, longId, tree };
 }
 
 async function open(root: string) {
@@ -106,6 +144,226 @@ async function open(root: string) {
   await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
   await expect(page.locator(".full-reader [data-sentence-id]").first()).toBeVisible();
 }
+
+function button(name: string) {
+  return page.getByRole("button", { name, exact: true });
+}
+
+async function ask(selector: string, start: number, end: number) {
+  await page.locator(".full-reader " + selector).scrollIntoViewIfNeeded();
+  await page.locator(".full-reader " + selector).evaluate(
+    (element, { start, end }) => {
+      const text = element.firstChild!;
+      window.getSelection()!.setBaseAndExtent(text, start, text, end);
+    },
+    { start, end },
+  );
+  await page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "提问" }).click();
+}
+
+function sentence(id: string) {
+  return `[data-sentence-id="${id}"] [data-start="0"]`;
+}
+
+function context(request: Request) {
+  const message = request.messages.findLast((message) => message.role === "user")!;
+  return JSON.parse(messageText(message).split("\n").at(-1)!);
+}
+
+test("Agent 选区保留块级降级位置，切到笔记和增删选区不触发请求", async () => {
+  const { root, revisionId, ids } = await paper("html");
+  const { requests, close } = await model();
+  try {
+    await open(root);
+    const composer = page.getByLabel("Agent 消息");
+    await composer.fill("请比较");
+    await ask(sentence(ids.inlineMathSentence), 0, 2);
+    await ask(".reader-raw-html blockquote strong", 0, 3);
+    await page.getByRole("button", { name: "预览选区" }).last().click();
+    const preview = page.getByRole("region", { name: "选区预览" });
+    await expect(preview).toContainText("无法精确定位");
+    await expect(preview).toContainText("Quoted source line.");
+    await expect(preview).toContainText("复杂排版按白名单投影");
+    await page.getByRole("button", { name: "移除选区" }).first().click();
+    await button("笔记").click();
+    await expect(composer).toHaveValue(/^请比较[\s\S]*附整块内容/);
+    expect(requests).toHaveLength(0);
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toContainText("已完成讨论");
+    expect(requests).toHaveLength(1);
+    const snapshot = context(requests[0]);
+    expect(snapshot.tab).toBe("笔记");
+    expect(snapshot.revisionId).toBe(revisionId);
+    expect(snapshot.selections).toHaveLength(1);
+    expect(snapshot.selections[0].selection.originalAnchors).toEqual([{ kind: "block", blockId: ids.rawBlock }]);
+    expect(snapshot.selections[0].excerpt).toContain("Quoted source line.");
+    expect(JSON.stringify(requests[0])).not.toContain("Energy stays");
+  } finally {
+    close();
+  }
+});
+
+test("Agent 原译文选区同发，单元重译后旧摘录拒发，重开历史和分支无需模型", async () => {
+  const { root, revisionId } = await paper("bilingual");
+  const { requests, translations, close } = await model();
+  const { secondSentence, unit } = selectionIds;
+  const currentTranslation = () =>
+    page.evaluate(
+      ({ root, revisionId }) => window.desktop.query({ type: "coreTranslationRead", root, revisionId, language: "zh" }),
+      { root, revisionId },
+    );
+  try {
+    await open(root);
+    const composer = page.getByLabel("Agent 消息");
+    await ask(sentence(secondSentence), 4, 10);
+    await button("中文").click();
+    const translated = page.locator(`.full-reader [data-sentence-id="${secondSentence}"]`);
+    await expect(translated).toContainText("受控译文The second", { timeout: 30000 });
+    await expect.poll(async () => (await currentTranslation()).running).toBe(false);
+    const { translationRevision } = await currentTranslation();
+    await ask(sentence(secondSentence), 0, 4);
+    await page.getByRole("button", { name: "预览选区" }).last().click();
+    const preview = page.getByRole("region", { name: "选区预览" });
+    await expect(preview).toContainText("受控译文");
+    await expect(preview).toContainText("The second result improves precision.");
+    await expect(preview).toContainText("Study results");
+    await expect(preview).toContainText(unit);
+    await expect(preview).toContainText("Reading papers requires context.");
+    await expect(preview).toContainText("The third result confirms our hypothesis.");
+    await button("原文").click();
+    await composer.fill((await composer.inputValue()) + "请说明意思");
+    expect(requests).toHaveLength(0);
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toContainText("已完成讨论");
+    const snapshot = context(requests[0]);
+    expect(snapshot.selections).toHaveLength(2);
+    const [source, translation] = snapshot.selections;
+    expect(source.selection.originalAnchors[0].quote.text).toBe("second");
+    expect(translation.selection.view).toMatchObject({
+      kind: "translation",
+      translationRevision,
+      quote: { text: "受控译文" },
+    });
+    expect(translation.excerpt).toContain("The second result improves precision.");
+    expect(translation.selection.originalAnchors).toEqual([
+      { kind: "sentence", unitId: unit, sentenceId: secondSentence },
+    ]);
+    const sessions = page.getByLabel("会话", { exact: true });
+    const originalId = await sessions.inputValue();
+    const { projectId, paperId } = snapshot;
+    const wrongSource = structuredClone(source);
+    wrongSource.selection.originalAnchors[0].quote.text = "wrong";
+    const wrongTranslation = structuredClone(translation);
+    wrongTranslation.selection.view.quote.text = "伪造译文";
+    for (const reference of [
+      { ...source, projectId: paperId },
+      { ...source, paperId: projectId },
+      { ...translation, excerpt: "伪造对应原句" },
+      wrongSource,
+      wrongTranslation,
+    ]) {
+      await expect(
+        page.evaluate(
+          ({ root, id, selection }) =>
+            window.desktop.agent({ type: "send", root, id, text: "核对摘录", selections: [selection] }),
+          { root, id: originalId, selection: { projectId, paperId, ...reference } },
+        ),
+      ).rejects.toThrow(/重新选取/);
+    }
+    expect(requests).toHaveLength(1);
+    await button("从此消息分支").last().click();
+    await expect(sessions).not.toHaveValue(originalId);
+    const branchId = await sessions.inputValue();
+    await button("中文").click();
+    await expect(translated).toContainText("受控译文");
+    await ask(sentence(secondSentence), 0, 4);
+    const saved = await composer.inputValue();
+    await page.evaluate(async () => {
+      const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
+      settings.models[0].model = "controlled-new";
+      await window.desktop.agent({ type: "saveSettings", settings });
+    });
+    await page
+      .locator(`.full-reader [data-unit-id="${unit}"]`)
+      .getByRole("button", { name: /重译单元/ })
+      .click();
+    await expect(translated).toContainText("修订译文", { timeout: 30000 });
+    await expect.poll(async () => (await currentTranslation()).running).toBe(false);
+    expect((await currentTranslation()).translationRevision).not.toBe(translationRevision);
+    const generated = translations.length;
+    await button("发送消息").click();
+    await expect(page.locator(".agent-error")).toContainText("重新选取");
+    await expect(composer).toHaveValue(saved);
+    await expect(button("移除选区")).toBeVisible();
+    expect(requests).toHaveLength(1);
+    await page.evaluate(async () => {
+      const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
+      settings.models[0].model = "";
+      await window.desktop.agent({ type: "saveSettings", settings, clearKeyIds: [settings.services[0].id] });
+    });
+    await desktop.close();
+    await launch();
+    await open(root);
+    await expect(button("选择模型")).toContainText("选择模型");
+    for (const id of [originalId, branchId]) {
+      await page.getByLabel("会话", { exact: true }).selectOption(id);
+      await expect(page.locator(".chat-message.user .message-text")).toContainText("请说明意思");
+      const detail = page.locator(".chat-message.user details");
+      if (!(await detail.evaluate((element) => element.hasAttribute("open")))) await detail.locator("summary").click();
+      await expect(detail).toContainText(translationRevision!);
+      await expect(detail).toContainText(revisionId);
+      await expect(detail).toContainText("受控译文");
+      await expect(detail).not.toContainText("修订译文");
+    }
+    expect(requests).toHaveLength(1);
+    expect(translations).toHaveLength(generated);
+  } finally {
+    close();
+  }
+});
+
+test("Agent 运行中正文修正后，补充和再次发送均拒绝旧选区并保留输入", async () => {
+  const { root, revisionId } = await paper("bilingual");
+  const hold = Promise.withResolvers<void>();
+  const { requests, close } = await model([], hold.promise);
+  try {
+    await open(root);
+    const composer = page.getByLabel("Agent 消息");
+    await composer.fill("开始讨论");
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toContainText("已完成讨论");
+    await ask(sentence(selectionIds.secondSentence), 4, 10);
+    await composer.fill((await composer.inputValue()) + "补充问题");
+    const saved = await composer.inputValue();
+    await openCorrection(page, selectionIds.unit);
+    const editor = page.locator(".correction-host .correction-text");
+    await editor.fill((await editor.inputValue()).replace("precision", "accuracy"));
+    await button("预览修正").click();
+    await button("确认发布").click();
+    await expect(page.locator(".full-reader")).not.toHaveAttribute("data-revision-id", revisionId);
+    await expect(page.locator(sentence(selectionIds.secondSentence))).toContainText("accuracy");
+    await button("补充消息").click();
+    await expect(page.locator(".agent-error")).toContainText("重新选取");
+    await expect(composer).toHaveValue(saved);
+    await expect(page.locator(".queued-message")).toHaveCount(0);
+    hold.resolve();
+    await expect(button("停止回复")).toHaveCount(0);
+    await button("发送消息").click();
+    await expect(page.locator(".agent-error")).toContainText("重新选取");
+    await expect(composer).toHaveValue(saved);
+    expect(requests).toHaveLength(1);
+    await button("移除选区").click();
+    await expect(composer).toHaveValue("补充问题");
+    await ask(sentence(selectionIds.secondSentence), 4, 10);
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toHaveCount(2);
+    expect(context(requests[1]).selections[0].excerpt).toContain("accuracy");
+    expect(context(requests[1]).revisionId).not.toBe(revisionId);
+  } finally {
+    hold.resolve();
+    close();
+  }
+});
 
 for (const kind of ["html", "pdf"] as const)
   test(`Agent ${kind} 普通讨论按需读取当前正文，不上传全文或生成成果`, async () => {
@@ -140,7 +398,7 @@ for (const kind of ["html", "pdf"] as const)
       expect(requests[0].tools.map((tool) => tool.function.name).sort()).toEqual(["read", "read_document"]);
       const tools = requests.at(-1)!.messages.filter((message) => message.role === "tool");
       expect(tools.at(-1)!.content).toContain("只支持普通文件");
-      const results = tools.slice(0, -1).map((message) => JSON.parse(message.content));
+      const results = tools.slice(0, -1).map((message) => JSON.parse(messageText(message)));
       if (kind === "html") {
         expect(results).toHaveLength(7);
         expect(results[0].text).toContain("附录 A 证明");

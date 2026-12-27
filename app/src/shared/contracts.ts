@@ -7,6 +7,7 @@ import type {
 import type { ArxivReference, ImportDiagnostic, PdfFallbackRequest } from "./arxiv.js";
 
 import type { ChatAttachment } from "./chat-input.js";
+import type { ChatSelection } from "./chat-selection.js";
 import type { DocumentTree } from "./document/tree.js";
 import type { DocumentMergeResult } from "./document/merge.js";
 import type { VerificationActorInput, VerificationPreview } from "./verification.js";
@@ -936,6 +937,7 @@ export type AgentCommand =
       id: string;
       text: string;
       tab?: string;
+      selections?: ChatSelection[];
       attachments?: ChatAttachment[];
     }
   | { type: "stop"; root: string; id: string };

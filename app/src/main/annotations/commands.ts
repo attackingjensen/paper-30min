@@ -8,18 +8,22 @@ import { buildReaderProjection } from "../../shared/reader/projection.js";
 import { buildTranslationUnitViews, readerProjectionUnits } from "../../shared/reader/translation-view.js";
 import { buildTranslationSelectionIndex, translationQuote } from "../../shared/reader/translation-selection.js";
 import { canonical } from "../../shared/canonical-json.js";
-import { openProject, readRevisionDocument } from "../project-core.js";
+import { openProject, readCurrentContent } from "../project-core.js";
 import { readTranslationProjection } from "../translation/store.js";
 import { readAnnotationStore, writeAnnotationStore } from "./store.js";
 
 const selectionSchema = Schema.Compile(ReaderSelectionSchema);
 
 /** Validate renderer selections against the current document and translation. */
-export async function validateSelection(root: string, value: unknown) {
+export async function validateSelection(
+  root: string,
+  value: unknown,
+  current?: Awaited<ReturnType<typeof readCurrentContent>>,
+) {
   if (!selectionSchema.Check(value)) throw new Error("批注选区结构无效。");
-  const opened = await openProject(root);
-  if (opened.currentRevision?.revisionId !== value.baseRevision) throw new Error("批注选区 revision 已变化。");
-  const tree = await readRevisionDocument(opened.root, value.baseRevision, "document");
+  const opened = current ?? (await readCurrentContent(root, value.baseRevision));
+  if (opened.revision.revisionId !== value.baseRevision) throw new Error("批注选区 revision 已变化。");
+  const tree = opened.documents.document;
   const sentences = new Set(
     value.originalAnchors.flatMap((anchor) =>
       documentAnchorDependencies(tree, anchor)

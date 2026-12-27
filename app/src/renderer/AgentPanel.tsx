@@ -260,6 +260,7 @@ export function AgentPanel({
         id: submitted.active,
         text,
         tab: tab?.path || tab?.title || "未打开页签",
+        selections: submitted.selections.map(({ reference }) => reference),
         attachments,
       })
     ) {

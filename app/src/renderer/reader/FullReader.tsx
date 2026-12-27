@@ -31,6 +31,7 @@ import "./reader.css";
 import type { DocumentTree } from "../../shared/document/tree";
 import { createRangeAnchor, type DocumentAnchor } from "../../shared/document/anchor";
 import type { ReaderSelection } from "../../shared/reader/reader-selection";
+import { selectionContext, type SelectionQuestion } from "../../shared/chat-selection";
 import type { AnnotationSidecar, TextAnnotation } from "../../shared/annotations/records";
 import type { AnnotationMutation } from "../../shared/annotations/commands";
 import { buildReaderProjection, type ReaderItem, type ReaderProjection } from "../../shared/reader/projection";
@@ -481,10 +482,6 @@ const ReaderBlocks = memo(function ReaderBlocks({
 
 interface SelectionToolbarState {
   range: Range;
-  quote: string;
-  context: string;
-  degraded: boolean;
-  view: "source" | "translation";
   selection: ReaderSelection | null;
 }
 
@@ -562,7 +559,7 @@ export function FullReader({
   onLocateResult: (card: ResultCard) => void;
   originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
-  onAsk?: (action: { text: string }) => void;
+  onAsk?: (action: SelectionQuestion) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
   savedPosition?: ReadingPosition | null;
   /** 位置捕获回调：workspace 决定持久化时机；reader 不直接写文件。 */
@@ -834,16 +831,11 @@ export function FullReader({
       setToolbar(null);
       return;
     }
-    let quote = "";
-    let context = "";
-    let degraded = mapping.degraded.length > 0;
     let annotationSelection: ReaderSelection | null = null;
     if (mapping.ranges.length > 0) {
       try {
         const source = inTranslation ? null : createRangeAnchor(current.tree, mapping.ranges);
         const snapshot = source?.quote ?? translationQuote(translationIndex!, mapping.ranges);
-        quote = snapshot.text;
-        context = [snapshot.before, snapshot.text, snapshot.after].filter(Boolean).join("");
         if (mapping.degraded.length === 0) {
           if (inTranslation && translation?.translationRevision && language) {
             annotationSelection = {
@@ -870,19 +862,12 @@ export function FullReader({
           }
         }
       } catch {
-        // 映射与树/译文投影不一致（受损字节或投影已推进）：不伪造 quote，按降级处理。
-        degraded = true;
+        setToolbar(null);
+        return;
       }
     }
     setCopyError("");
-    setToolbar({
-      range,
-      quote,
-      context,
-      degraded: degraded || quote === "",
-      view: inTranslation ? "translation" : "source",
-      selection: annotationSelection,
-    });
+    setToolbar({ range, selection: annotationSelection });
   }, [active, state, language, translation, translationIndex]);
 
   useEffect(() => {
@@ -1016,13 +1001,55 @@ export function FullReader({
   }, [language]);
 
   function ask(mode: "解释" | "提问") {
-    if (!toolbar || !onAsk) return;
-    const target = toolbar.view === "translation" ? "译文" : "原文";
+    if (!toolbar || !onAsk || !state) return;
+    const { tree, revisionId } = state;
+    let selection = toolbar.selection;
+    let translatedBlock;
+    if (!selection) {
+      const blocks = Array.from(articleRef.current!.querySelectorAll<HTMLElement>("[data-block-id]")).filter(
+        (element) => toolbar.range.intersectsNode(element),
+      );
+      if (!blocks.length) return;
+      selection = {
+        baseRevision: revisionId,
+        originalAnchors: blocks.map((element) => ({ kind: "block", blockId: element.dataset.blockId! })),
+        view: { kind: "source" },
+      };
+      if (
+        translation?.translationRevision &&
+        blocks.some((block) => {
+          const translated = block.querySelector("[data-raw-translation-status]");
+          return translated && toolbar.range.intersectsNode(translated);
+        })
+      )
+        translatedBlock = translation;
+    }
+    const target = selection.view.kind === "translation" || translatedBlock ? "译文" : "原文";
     const header = mode === "解释" ? `请解释以下${target}选区：` : `关于以下${target}选区，我想提问：`;
-    const body = toolbar.quote
-      ? `> ${toolbar.quote.split("\n").join("\n> ")}\n\n（上下文：${toolbar.context}）`
-      : "（该选区包含无法精确映射的内容，已按块级锚点降级。）";
-    onAsk({ text: `${header}\n${body}\n\n` });
+    const quote = selectionExcerpt(selection);
+    const body = quote ? `> ${quote.split("\n").join("\n> ")}` : "（无法精确定位，已附整块内容。）";
+    try {
+      const excerpt = selectionContext(tree, selection, translatedBlock);
+      if (excerpt.length > 100000) throw new Error("选区过长，请缩小范围后重新选择。");
+      onAsk({
+        text: `${header}\n${body}\n\n`,
+        reference: {
+          projectId: state.context.revision.projectId,
+          paperId: tree.paperId,
+          selection,
+          excerpt,
+          ...(translatedBlock && {
+            blockTranslation: {
+              language: translatedBlock.language,
+              translationRevision: translatedBlock.translationRevision!,
+            },
+          }),
+        },
+      });
+    } catch (error) {
+      setCopyError((error as Error).message);
+      return;
+    }
     window.getSelection()?.removeAllRanges();
     setToolbar(null);
   }
@@ -1440,7 +1467,7 @@ export function FullReader({
       </footer>
       {active && toolbar && (
         <SelectionToolbar range={toolbar.range} onDismiss={dismissSelection}>
-          {toolbar.degraded && (
+          {!toolbar.selection && (
             <span className="reader-selection-degraded" role="note">
               含不可精确映射内容
             </span>
@@ -1483,12 +1510,12 @@ export function FullReader({
                   登记核验
                 </Button>
               )}
-              {copyError && (
-                <InlineMessage variant="error" role="alert">
-                  {copyError}
-                </InlineMessage>
-              )}
             </>
+          )}
+          {copyError && (
+            <InlineMessage variant="error" role="alert">
+              {copyError}
+            </InlineMessage>
           )}
         </SelectionToolbar>
       )}

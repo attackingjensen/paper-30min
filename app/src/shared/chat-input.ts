@@ -20,6 +20,10 @@ export function splitDocumentContext(text: string) {
           if (section.title) lines.push(section.title);
         }
         if (context.sectionCount > context.sections.length) lines.push(`… 共 ${context.sectionCount} 节`);
+        for (const item of context.selections ?? []) {
+          if (typeof item.excerpt !== "string") return { text };
+          lines.push("", item.excerpt);
+        }
         return { text: text.slice(0, index), preview: lines.join("\n") };
       }
     } catch {

@@ -1,8 +1,8 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import Type from "typebox";
-import { IdSchema, projectSentenceText } from "../shared/document/anchor.js";
+import { IdSchema } from "../shared/document/anchor.js";
 import type { DocumentTree } from "../shared/document/tree.js";
-import { projectAtom } from "../shared/reader/projection.js";
+import { blockText, sentenceText, unitText } from "../shared/document-text.js";
 import { redact } from "./agent-tools.js";
 import { readCurrentContent } from "./project-core.js";
 import type { AgentProject, ProjectService } from "./project-service.js";
@@ -24,51 +24,6 @@ export function documentOutline(tree: DocumentTree) {
     if (first.length === 8) break;
   }
   return { sections: first, sectionCount: Object.keys(tree.sections).length };
-}
-
-function* sentenceText(tree: DocumentTree, id: string) {
-  yield `原句 ${id}  ${projectSentenceText(tree, id)}\n`;
-  for (const part of tree.sentences[id].content) {
-    if (part.kind !== "atom") continue;
-    const atom = projectAtom(tree.atoms[part.atomId]);
-    if ("source" in atom) yield `${atom.kind} ${atom.id}（${atom.source.format}）${atom.source.value}\n`;
-    if (atom.warning) yield `限制  ${atom.warning}\n`;
-  }
-}
-
-function* unitText(tree: DocumentTree, id: string) {
-  const unit = tree.units[id];
-  yield `单元 ${id}（${unit.kind}）\n`;
-  for (const sentenceId of unit.sentenceIds) yield* sentenceText(tree, sentenceId);
-}
-
-function* blockText(tree: DocumentTree, block: DocumentTree["blocks"][number]) {
-  yield `块 ${block.id}（${block.kind}）\n`;
-  switch (block.kind) {
-    case "unit":
-      yield* unitText(tree, block.unitId);
-      break;
-    case "formula":
-      yield `公式（${block.source.format}）${block.source.value}\n${block.text}\n`;
-      break;
-    case "figure":
-      yield `仅提供图注，未读取图像。${block.warning ?? ""}\n`;
-      if (block.captionUnitId) yield* unitText(tree, block.captionUnitId);
-      break;
-    case "table":
-      if (block.captionUnitId) yield* unitText(tree, block.captionUnitId);
-      for (const [index, row] of block.rows.entries()) {
-        yield `第 ${index + 1} 行\n`;
-        for (const cell of row) {
-          yield `跨 ${cell.rowSpan} 行 ${cell.columnSpan} 列  `;
-          yield* unitText(tree, cell.unitId);
-        }
-      }
-      break;
-    case "raw":
-      yield `降级文本  ${block.limitations.join(" ")}\n${block.text}\n`;
-      break;
-  }
 }
 
 function* documentText(tree: DocumentTree, id?: string) {
@@ -141,10 +96,11 @@ export function createDocumentTool(
         if (text.length > limit) break;
       }
       if (skip) throw new Error("读取位置超出正文范围。");
-      const nextOffset = text.length > limit ? offset + limit : null;
+      const end = text.length > limit && /[\ud800-\udbff]/.test(text[limit - 1]) ? limit - 1 : limit;
+      const nextOffset = text.length > end ? offset + end : null;
       const details = { revisionId, targetId, offset, nextOffset };
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...details, text: text.slice(0, limit) }) }],
+        content: [{ type: "text", text: JSON.stringify({ ...details, text: text.slice(0, end) }) }],
         details,
       };
     },

@@ -1,10 +1,43 @@
 import path from "node:path";
 import { documentContextLabel, type ChatAttachment } from "../shared/chat-input.js";
 import type { AgentCommand, Project, PdfSource, ProjectHead } from "../shared/contracts.js";
-import { readCurrentContent } from "./project-core.js";
+import { selectionContext, type ChatSelection } from "../shared/chat-selection.js";
+import { validateSelection } from "./annotations/commands.js";
+import { readCurrentContent, withProjectWriteLock } from "./project-core.js";
+import { readTranslationProjection } from "./translation/store.js";
 import { documentOutline } from "./document-tool.js";
 import type { ProjectService } from "./project-service.js";
 import { ProductSkills } from "./product-skills.js";
+
+async function checkedSelections(current: Awaited<ReturnType<typeof readCurrentContent>>, selections: ChatSelection[]) {
+  const { revision, root } = current;
+  const verified = [];
+  for (const item of selections) {
+    if (item?.projectId !== revision.projectId || item.paperId !== revision.paperId)
+      throw new Error("选区来自其他工程或论文。");
+    const { selection, tree } = await validateSelection(root, item.selection, current);
+    let translated;
+    if (item.blockTranslation) {
+      if (selection.originalAnchors[0].kind !== "block") throw new Error("译文块锚点无效。");
+      translated = await readTranslationProjection(root, revision.revisionId, item.blockTranslation.language);
+      if (
+        !translated.translationRevision ||
+        translated.translationRevision !== item.blockTranslation.translationRevision
+      )
+        throw new Error("译文块已更新。");
+    }
+    const excerpt = selectionContext(tree, selection, translated);
+    if (item.excerpt !== excerpt) throw new Error("选区摘录已变化。");
+    verified.push({
+      selection,
+      excerpt,
+      ...(translated && {
+        blockTranslation: { language: translated.language, translationRevision: translated.translationRevision },
+      }),
+    });
+  }
+  return verified;
+}
 
 export async function chatMaterials(
   projects: ProjectService,
@@ -22,11 +55,12 @@ export async function chatMaterials(
 export async function prepareChatInput(
   projects: ProjectService,
   root: string,
-  { text, tab, attachments = [] }: Extract<AgentCommand, { type: "send" }>,
+  { text, tab, attachments = [], selections = [] }: Extract<AgentCommand, { type: "send" }>,
   skills = new ProductSkills(),
 ) {
   if (tab !== undefined && (typeof tab !== "string" || tab.length > 4096)) throw new Error("当前页签无效。");
-  if (!Array.isArray(attachments) || attachments.length > 50) throw new Error("每条消息最多包含 50 个附件。");
+  if (!Array.isArray(attachments) || !Array.isArray(selections) || attachments.length + selections.length > 50)
+    throw new Error("每条消息最多包含 50 个附件。");
   const sections = [text];
   const seen = new Set<string>();
   for (const item of attachments) {
@@ -54,15 +88,24 @@ export async function prepareChatInput(
   }
   const { currentRevision } = (await projects.dispatch({ type: "projectHead", root })) as ProjectHead;
   const prompt = sections.join("\n\n");
-  if (!currentRevision) return { prompt, hasDocument: false };
-  if (tab === undefined) return { prompt, hasDocument: true };
-  const { documents, revision } = await readCurrentContent(root, currentRevision);
-  const context = {
-    tab,
-    projectId: revision.projectId,
-    paperId: revision.paperId,
-    revisionId: currentRevision,
-    ...documentOutline(documents.document),
-  };
-  return { prompt: prompt + documentContextLabel + JSON.stringify(context), hasDocument: true };
+  if (!selections.length && (!currentRevision || tab === undefined)) return { prompt, hasDocument: !!currentRevision };
+  async function prepare() {
+    if (!currentRevision) throw new Error("正文未发布。");
+    const current = await readCurrentContent(root, currentRevision);
+    const context = {
+      tab: tab ?? "未打开页签",
+      projectId: current.revision.projectId,
+      paperId: current.revision.paperId,
+      revisionId: currentRevision,
+      ...documentOutline(current.documents.document),
+      selections: await checkedSelections(current, selections),
+    };
+    return { prompt: prompt + documentContextLabel + JSON.stringify(context), hasDocument: true };
+  }
+  if (!selections.length) return prepare();
+  try {
+    return await withProjectWriteLock(root, prepare, "operation");
+  } catch (error) {
+    throw new Error("工程、正文或译文与选区不符。请移除旧选区并重新选取，输入已保留。", { cause: error });
+  }
 }
