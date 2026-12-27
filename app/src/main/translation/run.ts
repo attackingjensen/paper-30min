@@ -150,7 +150,9 @@ export async function runProjectTranslation(
 
   running.set(key, {
     activeModel:
-      model.selected && model.service ? { model: model.selected.model, service: model.service.name } : undefined,
+      model.selected && model.service
+        ? { model: model.selected.model, service: model.service.name, serviceFingerprint: model.service.fingerprint }
+        : undefined,
   });
   try {
     return await execute({ ...options, model }, task, opened.root, baseRevision);

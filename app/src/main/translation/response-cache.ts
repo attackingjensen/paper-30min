@@ -28,8 +28,7 @@ const cacheEntrySchema = Schema.Compile(
   ),
 );
 
-/** 缓存 generator 事实：协议三版本必须齐全（模型输入与 session.generator 均满足）。 */
-export type TranslationCacheGenerator = TranslationGenerator & { normalizationVersion: number };
+export type TranslationCacheGenerator = Required<TranslationGenerator>;
 
 /** 缓存键：模型实际收到的 prompt 全文（含 unit/atom 占位、上下文、语言、schema）
  * ＋generator 与协议版本＋atom 完整逻辑内容（占位符隐藏的部分）＋unit/sentence 身份。

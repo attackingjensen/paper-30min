@@ -105,6 +105,7 @@ export function createTranslationModelSession(config: ModelSnapshot): Translatio
     generator: {
       provider: service.api,
       service: service.name,
+      serviceFingerprint: service.fingerprint,
       model: selected.model,
       promptVersion: translationProtocolVersions.promptVersion,
       schemaVersion: translationProtocolVersions.schemaVersion,

@@ -28,6 +28,7 @@ export type TranslationSentenceStatus = "ready" | "gap" | "stale";
 export interface TranslationGenerator {
   provider: string;
   service?: string;
+  serviceFingerprint?: string;
   model: string;
   promptVersion: number;
   schemaVersion: number;
@@ -191,7 +192,7 @@ export interface TranslationProjection {
   /** 该 root＋baseRevision＋language 是否有在途任务（主进程 activeTasks 权威）；
    * renderer 以此落定 busy，不依赖 invoke 生命周期。缺省（旧格式/离线）为 false。 */
   running?: boolean;
-  activeModel?: { service: string; model: string };
+  activeModel?: Pick<Required<TranslationGenerator>, "service" | "serviceFingerprint" | "model">;
 }
 
 const englishMarkers = new Set(

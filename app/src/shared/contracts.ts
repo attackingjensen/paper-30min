@@ -832,6 +832,7 @@ interface AgentServiceSettings {
   name: string;
   api: AgentApi;
   baseUrl: string;
+  fingerprint?: string;
   hasKey: boolean;
   keyError?: boolean;
 }

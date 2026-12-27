@@ -22,6 +22,7 @@ import { parseDocumentTree, type DocumentTree } from "../src/shared/document/tre
 import { createDocumentChangeset } from "../src/shared/document/changeset";
 import { defaultAgentSettings, type TranslationStartCommandResult } from "../src/shared/contracts";
 import type { ModelConfig } from "../src/main/agent-settings";
+import { controlledServer } from "./fixtures/translation-server";
 
 let sandbox: string;
 
@@ -828,6 +829,7 @@ async function metaProject(name: string) {
 const generatedBy = {
   provider: "openai-completions",
   service: "受控",
+  serviceFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
   model: "controlled-translate",
   promptVersion: 3,
   schemaVersion: 2,
@@ -954,6 +956,12 @@ test("generate 只请求 gap 元数据：ready 的论文标题不重译、不被
     if (result.status !== "finished") throw new Error("任务未完成。");
     // 论文标题非目标：保留旧译文与旧 generator，不被本次模型覆盖。
     expect(result.projection.paperTitle).toMatchObject({ status: "ready", content: "旧标题译文" });
+    expect(result.projection.paperTitle?.generator).toEqual({
+      provider: "controlled",
+      model: "old-model",
+      promptVersion: 3,
+      schemaVersion: 2,
+    });
     expect(result.projection.sections).toEqual([
       {
         sectionId: ids.section,
@@ -974,6 +982,46 @@ test("generate 只请求 gap 元数据：ready 的论文标题不重译、不被
 test.describe("translation 模型响应缓存", () => {
   const sentenceStatuses = (projection: { units: Array<{ sentences: Array<{ status: string }> }> }) =>
     projection.units.flatMap((unit) => unit.sentences.map((sentence) => sentence.status));
+
+  test("同名同模型换服务或修改端点分别请求，回切等价端点复用原响应", { tag: "@good" }, async () => {
+    const { created, revision } = await metaProject("同名服务");
+    const first = controlledServer({ prefix: "甲译：" });
+    const second = controlledServer({ prefix: "乙译：" });
+    const initial = await startServer(first.server);
+    const other = await startServer(second.server);
+    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+    try {
+      const config = modelConfig(initial);
+      const input = { root: created.root, language: "zh", config, expectedBaseRevision: revision.revisionId } as const;
+      const retranslate = () => runProjectTranslation({ ...input, mode: "retranslate", scope: { kind: "full" } });
+      const generated = await runProjectTranslation(input);
+      expect(first.directions).toEqual(["en-zh", "en-zh"]);
+      config.services.push({ ...config.services[0], id: "second", baseUrl: other });
+      config.models.push({ ...config.models[0], id: "second", serviceId: "second" });
+      config.keys.second = config.keys.default;
+      config.selectedModelId = "second";
+      const changed = await retranslate();
+      expect(second.directions).toEqual(["en-zh", "en-zh"]);
+      expect(changed.projection?.paperTitle?.content).toBe("乙译：Progressive Reading");
+      expect(changed.projection?.units[0].sentences[0].content).toEqual([
+        { kind: "text", text: "乙译：We study progressive reading." },
+      ]);
+      config.services[1].baseUrl = initial;
+      const moved = await retranslate();
+      expect(first.directions).toHaveLength(4);
+      expect(moved.projection?.paperTitle?.content).toBe("甲译：Progressive Reading");
+      expect(moved.projection?.paperTitle?.generator).not.toEqual(generated.projection?.paperTitle?.generator);
+      expect(moved.projection?.paperTitle?.generator).not.toEqual(changed.projection?.paperTitle?.generator);
+      config.services[1].baseUrl = other + "/";
+      const restored = await retranslate();
+      expect(second.directions).toHaveLength(2);
+      expect(restored.projection?.paperTitle).toEqual(changed.projection?.paperTitle);
+      expect(restored.projection?.units).toEqual(changed.projection?.units);
+    } finally {
+      delete process.env.PAPER30MIN_TEST_WINDOW;
+      await Promise.all([stopServer(first.server), stopServer(second.server)]);
+    }
+  });
 
   test("完整合法响应写入缓存；手动补译命中零新增请求且投影一致", async () => {
     const { tree } = englishTree(randomUUID());

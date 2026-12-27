@@ -8,21 +8,24 @@ import os from "node:os";
 import { expect, test } from "@playwright/test";
 import { parseDocumentTree } from "../src/shared/document/tree";
 import { buildReaderProjection, type ReaderUnitContent } from "../src/shared/reader/projection";
-import type { TranslationGenerator } from "../src/shared/translation/contracts";
 import {
   createTranslationMetaInput,
   createTranslationModelInput,
   translationProtocolVersions,
 } from "../src/main/translation/model-io";
-import { createTranslationResponseCache, translationCacheKey } from "../src/main/translation/response-cache";
+import {
+  createTranslationResponseCache,
+  translationCacheKey,
+  type TranslationCacheGenerator,
+} from "../src/main/translation/response-cache";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
 
 const budget = { contextWindow: 128_000, maxTokens: 4096, safetyMarginTokens: 1024 };
 
-type CacheGenerator = TranslationGenerator & { normalizationVersion: number };
-
-const generator: CacheGenerator = {
+const generator: TranslationCacheGenerator = {
   provider: "openai-completions",
+  service: "受控",
+  serviceFingerprint: "a".repeat(64),
   model: "controlled-translate",
   ...translationProtocolVersions,
 };
@@ -80,6 +83,7 @@ test.describe("translation 响应缓存键", () => {
     };
 
     record(translationCacheKey({ generator: { ...generator, provider: "anthropic-messages" }, input: baseInput }));
+    record(translationCacheKey({ generator: { ...generator, serviceFingerprint: "b".repeat(64) }, input: baseInput }));
     record(translationCacheKey({ generator: { ...generator, model: "other-model" }, input: baseInput }));
     record(
       translationCacheKey({

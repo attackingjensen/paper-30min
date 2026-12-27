@@ -46,6 +46,7 @@ const GeneratorSchema = Type.Object(
   {
     provider: Type.String({ minLength: 1 }),
     service: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    serviceFingerprint: Type.Optional(Type.String({ pattern: "^[a-f0-9]{64}$" })),
     model: Type.String({ minLength: 1 }),
     promptVersion: Type.Integer({ minimum: 1 }),
     schemaVersion: Type.Integer({ minimum: 1 }),

@@ -1,11 +1,19 @@
+import { createHash } from "node:crypto";
 import type { ModelConfig } from "./agent-settings.js";
+
+export function serviceFingerprint(service: ModelConfig["services"][number]) {
+  const endpoint = new URL(service.baseUrl).href.replace(/\/$/, "");
+  return createHash("sha256")
+    .update(JSON.stringify([service.id, service.api, endpoint]))
+    .digest("hex");
+}
 
 export function modelSnapshot(config: ModelConfig) {
   const selected = config.models.find((model) => model.id === config.selectedModelId);
   const service = config.services.find((entry) => entry.id === selected?.serviceId);
   return {
     selected: selected && structuredClone(selected),
-    service: service && { ...service },
+    service: service?.baseUrl ? { ...service, fingerprint: serviceFingerprint(service) } : undefined,
     apiKey: service && config.keys[service.id],
     unreadable: service && config.unreadableKeys.includes(service.id),
     proxy: config.proxy,

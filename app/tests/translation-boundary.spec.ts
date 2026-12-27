@@ -180,6 +180,11 @@ test.describe("translation 缓存、凭据与机器配置边界", () => {
       expect(sidecar).not.toContain(secret);
       expect(sidecar).not.toContain("proxy-pass");
       expect(sidecar).not.toContain("proxyUrl");
+      expect(sidecar).not.toContain(endpoint);
+      expect(sidecar).not.toContain("127.0.0.1");
+      const cache = await allFileContents(path.join(created.root, ".paper30min", "cache", "translation"));
+      expect(cache).not.toContain(endpoint);
+      expect(cache).not.toContain(secret);
       expect(sidecar).toContain("controlled-translate");
       const projection = await readTranslationProjection(created.root, revision.revisionId, "zh");
       expect(projection.units.find((candidate) => candidate.unitId === unit.unitId)?.sentences[0].status).toBe("ready");
@@ -309,6 +314,7 @@ test.describe("translation 缓存、凭据与机器配置边界", () => {
     expect(session.generator).toEqual({
       provider: "openai-completions",
       service: "受控",
+      serviceFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
       model: "controlled-translate",
       promptVersion: 3,
       schemaVersion: 2,
