@@ -265,6 +265,8 @@ test.describe("translation 任务编排", () => {
         null,
       ],
       ["We study progressive reading.", "en"],
+      ["We propose a novel approach to multilingual summarization.", "en"],
+      ["We present an efficient algorithm for sentiment classification.", "en"],
       ["Our results show improved performance.", "en"],
       ["The paper describes a new algorithm.", "en"],
     ] as const) {

@@ -196,9 +196,9 @@ export interface TranslationProjection {
 }
 
 const englishMarkers = new Set(
-  "the and with this that these those are were our from which their has have one first english study studies paper research results methods using show new".split(
-    " ",
-  ),
+  `the and with this that these those are were our from which their has have one first english
+   study studies paper research results methods approach using show new
+   propose present describe compare examine introduce investigate evaluate demonstrate`.split(/\s+/),
 );
 const sharedWords = new Set("a an as at be by for in is it of on or to was we".split(" "));
 
