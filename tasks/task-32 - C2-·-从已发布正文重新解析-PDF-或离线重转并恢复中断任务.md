@@ -1,9 +1,15 @@
 ---
 id: TASK-32
 title: C2 · 从已发布正文重新解析 PDF 或离线重转并恢复中断任务
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:22Z'
+updated_date: '2026-12-27T08:13:51Z'
+field_updated_at:
+  status: '2026-12-27T08:13:51.455Z'
+  assignee: '2026-12-27T08:13:51.455Z'
+  content: '2026-12-27T08:13:51.455Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -24,6 +30,9 @@ ordinal: 16000
 workflow_history:
   - at: '2026-12-27T06:37:22Z'
     status: To Do
+  - at: '2026-12-27T08:13:51Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -39,3 +48,9 @@ workflow_history:
 - [ ] #3 候选保留原件与手工修正，冲突可逐项解决，用户确认且基线仍有效才发布。拒绝、失败和重开不破坏上次可读版本。
 - [ ] #4 Windows Electron 使用受控解析服务，从界面核对请求次数、任务号、离线候选、冲突处理、发布与中断恢复。真实服务验收归 F3。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在读者正文菜单区分复用已下载结果、逐次确认重新上传和恢复原任务。复用已有任务号与发布候选，受控 Windows 服务实际核对零请求、拒绝、冲突、并发基线变化和重开。
+<!-- SECTION:PLAN:END -->
