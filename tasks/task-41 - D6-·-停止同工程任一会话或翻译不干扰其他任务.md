@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:38:03Z'
-updated_date: '2026-12-27T06:56:41Z'
+updated_date: '2026-12-27T07:07:08Z'
 field_updated_at:
   status: '2026-12-27T06:50:08.146Z'
   assignee: '2026-12-27T06:50:08.146Z'
-  content: '2026-12-27T06:56:41.873Z'
+  content: '2026-12-27T07:07:08.463Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -53,3 +53,9 @@ TASK-1 已临时验证两条会话和同工程翻译的定向停止。将这些�
 <!-- SECTION:PLAN:BEGIN -->
 在 test/task-41-stop 分支用回环服务区分两个会话和同一工程翻译。Windows Electron 对照三种停止目标、准备时停止、重开后的请求与落盘内容。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+分支 test/task-41-stop，62d3f8a。Windows Electron 定向 15 项、非桌面 12 项、构建、类型、架构、凭据、lint 和差异检查通过。准备阶段停止 A 后 A 新请求 0、B 1。流式分别停 A、B、翻译时，受控服务实收 A/B/翻译请求为 1/2/4、2/1/4、2/2/3，翻译含 1 次元数据。仅目标连接中断，重开不重发，停止的会话保留片段与未发送标识。临时原型生成的 Electron Local State 曾触发凭据扫描，按生命周期清理后原门禁通过。未调用付费模型。待独立验收与 CI。
+<!-- SECTION:NOTES:END -->
