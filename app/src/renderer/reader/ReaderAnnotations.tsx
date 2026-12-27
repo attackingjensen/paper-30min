@@ -9,6 +9,7 @@ import type { TranslationLanguage } from "../../shared/translation/contracts";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
+import { registerHighlights } from "./highlights";
 
 const reason = {
   "source-changed": "原文已变化",
@@ -97,22 +98,17 @@ export function ReaderAnnotations({
   useLayoutEffect(() => {
     const root = article.current;
     if (!root || !entries.length) return;
-    const exact = new Highlight();
-    const related = new Highlight();
+    const exact: Range[] = [];
+    const related: Range[] = [];
     for (const entry of entries) {
       for (const slice of entry.slices ?? []) {
         const sentence = root.querySelector<HTMLElement>(`[data-sentence-id="${slice.sentenceId}"]`);
         if (!sentence) continue;
         for (const range of sentenceRanges(sentence, entry.exact ? slice : undefined))
-          (entry.exact ? exact : related).add(range);
+          (entry.exact ? exact : related).push(range);
       }
     }
-    CSS.highlights.set("reader-annotation", exact);
-    CSS.highlights.set("reader-related", related);
-    return () => {
-      CSS.highlights.delete("reader-annotation");
-      CSS.highlights.delete("reader-related");
-    };
+    return registerHighlights({ "reader-annotation": exact, "reader-related": related });
   }, [article, entries]);
   if (!open) return null;
   return (
