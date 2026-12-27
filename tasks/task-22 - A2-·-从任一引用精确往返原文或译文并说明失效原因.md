@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:21:57Z'
-updated_date: '2026-12-27T03:32:34Z'
+updated_date: '2026-12-27T03:41:27Z'
 field_updated_at:
   status: '2026-12-27T03:32:34.686Z'
   assignee: '2026-12-27T03:32:34.686Z'
-  content: '2026-12-27T03:32:34.686Z'
+  content: '2026-12-27T03:41:27.418Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -55,3 +55,9 @@ TASK-4 盘点确认 reader-electron 已覆盖长文原文引用和打开第二�
 <!-- SECTION:PLAN:BEGIN -->
 先核对格式 2、稳定锚点和 Markdown 位置证据。独立工作树实现精确范围、指定链接复核与失效诊断。再用同一工程跑 Windows Electron 宽窄窗往返，复核差异后提交一个 PR。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+从 origin/main 53a6503 新建 feat/task-22-citation-navigation。Windows Electron 在原版同一工程中创建、编辑、删除批注和打开引用式第二处成功，返回后未标出跨段三个实际片段。新用例将这组操作与原译文切换、相交标记和修订诊断串联。
+<!-- SECTION:NOTES:END -->
