@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:40Z'
-updated_date: '2026-12-27T06:56:39Z'
+updated_date: '2026-12-27T07:13:37Z'
 field_updated_at:
   status: '2026-12-27T06:50:03.984Z'
   assignee: '2026-12-27T06:50:03.984Z'
-  content: '2026-12-27T06:56:39.328Z'
+  content: '2026-12-27T07:13:37.026Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -18,6 +18,7 @@ references:
   - app/src/main/chat-materials.ts
   - app/src/renderer/session-drafts.ts
   - app/tests/desktop-agent-model-electron.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/224
 documentation:
   - doc-3
   - doc-6
@@ -62,4 +63,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 原版 6609e99 的 npm audit 返回 5 项低中危、0 项高危及严重。Pi 固定 semver 7.8.5 使 M4 超出历史基线 1 项，单独核验仅对齐到项目已有的 7.8.6 的影响。
+
+PR #224（5b1a729）仅覆盖 Pi 的 semver。独立工作树重新 npm ci，Pi、Electron 下载器及 dependency-cruiser 都解析 7.8.6。npm audit 从 569 包中 5 项低中危回到 568 包中 4 项，均无高危和严重项。SDK 未升级。正文工具与选区在 feat/task-36-context 另行验证。
 <!-- SECTION:NOTES:END -->
