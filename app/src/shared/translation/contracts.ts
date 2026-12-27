@@ -1,3 +1,4 @@
+import { francAll } from "franc-min";
 import type { DocumentTree } from "../document/tree.js";
 
 export type TranslationLanguage = "en" | "zh";
@@ -195,32 +196,43 @@ export interface TranslationProjection {
   activeModel?: Pick<Required<TranslationGenerator>, "service" | "serviceFingerprint" | "model">;
 }
 
-const englishMarkers = new Set(
-  `the and with this that these those are were our from which their has have one first english
+const englishWords = new Set(
+  `a an as at be by for in is it of on or to was we
+   the and with this that these those are were our from which their has have one first english
    study studies paper research results methods approach using show new
    propose present describe compare examine introduce investigate evaluate demonstrate`.split(/\s+/),
 );
-const sharedWords = new Set("a an as at be by for in is it of on or to was we".split(" "));
+
+function isEnglish(texts: string[]) {
+  const length = texts.reduce((total, text) => total + text.length + 1, 0);
+  const excerptLength = 512;
+  const stride = Math.max(excerptLength, Math.ceil(length / 4));
+  let sample = "";
+  let offset = 0;
+  for (const text of texts) {
+    for (let start = Math.floor(offset / stride) * stride; start < offset + text.length; start += stride) {
+      const end = start + excerptLength - offset;
+      if (end > 0) sample += " " + text.slice(Math.max(0, start - offset), end);
+    }
+    offset += text.length + 1;
+  }
+  const [best, second] = francAll(sample);
+  const shortEnglishCandidate = sample.length < 100 && second?.[0] === "eng" && second[1] >= 0.9;
+  if (best[0] !== "eng" && !shortEnglishCandidate) return false;
+  const words = sample.toLowerCase().match(/[a-z]+/g) ?? [];
+  const evidence = new Set(words.filter((word) => englishWords.has(word)));
+  return evidence.size >= 2;
+}
 
 export function detectSourceLanguage(tree: DocumentTree): TranslationLanguage | null {
   let cjk = 0;
   let latin = 0;
   let other = 0;
-  let words = 0;
-  let matches = 0;
-  let hasMarker = false;
-  const distinct = new Set<string>();
+  const texts: string[] = [];
   for (const sentence of Object.values(tree.sentences)) {
     for (const part of sentence.content) {
       if (part.kind !== "text") continue;
-      for (const [word] of part.text.toLowerCase().matchAll(/\p{Letter}+/gu)) {
-        words++;
-        const marker = englishMarkers.has(word);
-        if (!marker && !sharedWords.has(word)) continue;
-        hasMarker ||= marker;
-        matches++;
-        distinct.add(word);
-      }
+      texts.push(part.text);
       for (const character of part.text) {
         const code = character.codePointAt(0)!;
         if (code >= 0x4e00 && code <= 0x9fff) cjk++;
@@ -232,6 +244,5 @@ export function detectSourceLanguage(tree: DocumentTree): TranslationLanguage | 
   const total = cjk + latin;
   if (total < 20 || other > total / 10) return null;
   if (cjk / total >= 0.3) return "zh";
-  if (hasMarker && distinct.size >= 2 && matches / words >= 0.1) return "en";
-  return null;
+  return isEnglish(texts) ? "en" : null;
 }

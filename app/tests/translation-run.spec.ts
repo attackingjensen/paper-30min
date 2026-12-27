@@ -259,9 +259,18 @@ test.describe("translation 任务编排", () => {
     for (const [text, language] of [
       ["Was wir wissen und was wir in Zukunft untersuchen wollen.", null],
       ["We weten nog niet of deze methode veilig was voor de deelnemers.", null],
+      ["Wir zeigen, was dieses Paper zu aktuellen Fragen beiträgt.", null],
+      ["Les auteurs citent «The Study» dans une longue liste de travaux récents.", null],
       [
         "Les auteurs citent «The Study» dans une longue liste de travaux récents. " +
           "Ils proposent ensuite une nouvelle approche pour leurs expériences et présentent leurs résultats.",
+        null,
+      ],
+      [
+        "We study progressive reading of scientific papers. ".repeat(50) +
+          "Wir zeigen, wie die Ergebnisse unserer Forschung im Zusammenhang mit bisherigen Untersuchungen stehen. ".repeat(
+            140,
+          ),
         null,
       ],
       ["We study progressive reading.", "en"],
@@ -298,31 +307,31 @@ test.describe("translation 任务编排", () => {
     expect(same).toMatchObject({ status: "skipped", reason: "same-language" });
   });
 
-  test("德语正文中的 was 不代表英文，选择中文时标题和正文均不发送", { tag: "@good" }, async () => {
-    const { tree, ids } = metaTree(randomUUID());
-    tree.sentences[ids.sentence].content = [
-      {
-        kind: "text",
-        text: "Diese Studie zeigt, was neue Methoden bewirken und wie unsere Ergebnisse zu verstehen sind.",
-      },
-    ];
-    const { created, revision } = await projectWithTree("德语正文", tree);
-    const { server, calls } = metaModelServer();
-    const config = modelConfig(await startServer(server));
-    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
-    try {
-      const input = { root: created.root, language: "zh", config } as const;
-      const result = await runProjectTranslation(input);
-      expect(calls).toEqual([]);
-      expect(result).toMatchObject({ status: "skipped", reason: "unknown-language" });
-      expect((await readTranslationProjection(created.root, revision.revisionId, "zh")).task).toBeNull();
-      expect(await runProjectTranslation({ ...input, sourceLanguage: "en" })).toMatchObject({ status: "finished" });
-      expect(calls.map((call) => call.kind)).toEqual(["meta", "unit"]);
-    } finally {
-      delete process.env.PAPER30MIN_TEST_WINDOW;
-      await stopServer(server);
-    }
-  });
+  for (const [name, text] of [
+    ["德语正文中的 was", "Diese Studie zeigt, was neue Methoden bewirken und wie unsere Ergebnisse zu verstehen sind."],
+    ["德语正文中的 was 和 Paper", "Wir zeigen, was dieses Paper zu aktuellen Fragen beiträgt."],
+    ["法语正文中的英文引用", "Les auteurs citent «The Study» dans une longue liste de travaux récents."],
+  ])
+    test(`${name} 不代表英文，选择中文时标题和正文均不发送`, { tag: "@good" }, async () => {
+      const { tree, ids } = metaTree(randomUUID());
+      tree.sentences[ids.sentence].content = [{ kind: "text", text }];
+      const { created, revision } = await projectWithTree(name, tree);
+      const { server, calls } = metaModelServer();
+      const config = modelConfig(await startServer(server));
+      process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+      try {
+        const input = { root: created.root, language: "zh", config } as const;
+        const result = await runProjectTranslation(input);
+        expect(calls).toEqual([]);
+        expect(result).toMatchObject({ status: "skipped", reason: "unknown-language" });
+        expect((await readTranslationProjection(created.root, revision.revisionId, "zh")).task).toBeNull();
+        expect(await runProjectTranslation({ ...input, sourceLanguage: "en" })).toMatchObject({ status: "finished" });
+        expect(calls.map((call) => call.kind)).toEqual(["meta", "unit"]);
+      } finally {
+        delete process.env.PAPER30MIN_TEST_WINDOW;
+        await stopServer(server);
+      }
+    });
 
   test("未知或不支持的正文不提交，更正原文语言后才按指定方向翻译", async () => {
     const { tree } = englishTree(randomUUID());
