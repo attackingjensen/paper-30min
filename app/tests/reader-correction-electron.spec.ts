@@ -1,4 +1,4 @@
-import { openCorrection, selectCorrectionUnit } from "./reader-actions";
+import { openCorrection, readerAction, selectCorrectionUnit } from "./reader-actions";
 import { measureWorkspace } from "./workspace-sample";
 // 原文修正宿主真实 Electron 回归（SPEC-reader §8，paper-30min-qa3.4）：
 // 默认只读、显式单元修正、atom 受保护占位、changeset 预览、草稿取消与基线保护；
@@ -14,7 +14,8 @@ import {
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { PNG } from "pngjs";
 import type {
   ProjectCommand,
   ProjectCoreSnapshot,
@@ -139,9 +140,22 @@ function correctionTree(paperId: string) {
   return { tree, ids: { section, unitA, unitB, sentenceA, sentenceB, atom, blockA, blockB } };
 }
 
-async function correctionProject(name: string) {
+async function correctionProject(name: string, image?: Buffer) {
   const created = await invoke<ProjectCoreSnapshot>({ type: "coreCreate", parent: sandbox, name });
   const { tree, ids } = correctionTree(created.manifest.paper.id);
+  const assets: Record<string, Uint8Array> = {};
+  if (image) {
+    const sha256 = createHash("sha256").update(image).digest("hex");
+    const path = `assets/${sha256}.png`;
+    assets[path] = new Uint8Array(image);
+    tree.blocks.push({
+      kind: "figure",
+      id: randomUUID(),
+      sectionId: ids.section,
+      asset: { path, sha256, mime: "image/png" },
+      captionUnitId: null,
+    });
+  }
   const source = await page.evaluate<SourceSnapshotRecord, { root: string }>(
     ({ root }) =>
       window.desktop.invoke({
@@ -163,6 +177,7 @@ async function correctionProject(name: string) {
       root: created.root,
       sourceSnapshotId: source.sourceSnapshotId,
       files: {
+        ...assets,
         "document.json": json(tree),
         "source-base.json": json(tree),
         "tombstones.json": json([]),
@@ -392,6 +407,160 @@ test("reader 先改字再拆分/删除可预览发布：结构命令以中间文
   await expect(host).toHaveCount(0);
   await expect(reader).toContainText("First edited part.");
   await expect(reader).toContainText("Second edited part.");
+});
+
+test("reader 结构修正合并相邻段落，保留公式与修改后的文字，旧身份不再渲染", async () => {
+  const { created, ids, tree, revision } = await correctionProject("合并相邻段落");
+  await openFolder(created.root);
+  await openCorrection(page, ids.unitB);
+  const host = page.locator(".correction-host");
+  await host.getByLabel("段落文字").fill("Edited second paragraph.");
+  await host.getByRole("button", { name: "与上段合并" }).click();
+  await expect(host.getByRole("status")).toContainText("Energy equals");
+  await host.getByRole("button", { name: "预览修正" }).click();
+  const preview = host.locator(".correction-preview");
+  await expect(preview).toContainText("Energy equals E=mc² in this study. Edited second paragraph.");
+  await expect(preview).toContainText("旧段落的身份将退役");
+  await expect(preview.getByRole("list").first().getByRole("listitem")).toHaveCount(1);
+  await host.getByRole("button", { name: "取消修正" }).click();
+  await page.getByRole("button", { name: "继续编辑" }).click();
+  await expect(preview).toBeVisible();
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root })).currentRevision?.revisionId).toBe(
+    revision.revisionId,
+  );
+  await host.getByRole("button", { name: "确认发布" }).click();
+  const reader = page.locator(".full-reader");
+  await expect(reader.locator("[data-unit-id]")).toHaveCount(1);
+  await expect(reader.locator("[data-unit-id]")).toContainText("in this study. Edited second paragraph.");
+  await expect(reader.locator(".katex")).toBeVisible();
+  await expect(
+    reader.locator(`[data-unit-id="${ids.unitA}"], [data-unit-id="${ids.unitB}"], [data-atom-id="${ids.atom}"]`),
+  ).toHaveCount(0);
+  const revisionId = (await reader.getAttribute("data-revision-id"))!;
+  expect(await query({ type: "coreReadDocument", root: created.root, revisionId, tree: "source-base" })).toEqual(tree);
+});
+
+test("reader 结构修正移动目标消失后保留原选择和输入，不能沿用预览发布", async () => {
+  const {
+    created: { root },
+    ids,
+    tree,
+    revision,
+  } = await correctionProject("移动目标消失");
+  await openFolder(root);
+  await openCorrection(page, ids.unitA);
+  const host = page.locator(".correction-host");
+  const draft = unitEditText(tree, ids.unitA) + " Keep this change.";
+  await host.locator(".correction-text").fill(draft);
+  await host.getByRole("button", { name: "选择移动目标" }).click();
+  await page
+    .getByRole("dialog", { name: "选择移动目标" })
+    .getByRole("button", { name: /Second paragraph stays plain/ })
+    .click();
+  await expect(host.getByRole("button", { name: "移到目标之前" })).toBeDisabled();
+  await host.getByRole("button", { name: "移到目标之后" }).click();
+  await host.getByRole("button", { name: "预览修正" }).click();
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeEnabled();
+  const command = {
+    root,
+    baseRevision: revision.revisionId,
+    corrections: [{ type: "unit-delete", unitId: ids.unitB, expected: unitEditText(tree, ids.unitB) }],
+  };
+  const { revisionId } = await query<{ revisionId: string }>({ type: "coreCorrectionPreview", ...command });
+  await invoke({ type: "coreCorrectionPublish", ...command, revisionId });
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", revisionId);
+  await expect(host).toContainText("基线已变化");
+  await expect(host).toContainText("目标段落已删除");
+  await expect(host).toContainText("Second paragraph stays plain.");
+  await expect(host.locator(".correction-text")).toHaveValue(draft);
+  await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
+  await expect(host.getByRole("button", { name: "预览修正" })).toBeDisabled();
+  await page.getByRole("button", { name: "返回阅读" }).click();
+  await openCorrection(page, ids.unitA);
+  await expect(host.locator(".correction-text")).toHaveValue(draft);
+  await expect(host).toContainText("Second paragraph stays plain.");
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(revisionId);
+});
+
+test("reader 结构修正拒绝伪造和超限图片，预览新旧图，确认后重开仍能对照来源", async () => {
+  const image = (width: number) => {
+    const png = new PNG({ width, height: 16 });
+    png.data.fill(width === 32 ? 120 : 242);
+    return PNG.sync.write(png);
+  };
+  const original = image(32);
+  const replacement = image(64);
+  const {
+    created: { root },
+    revision,
+    tree,
+    ids,
+  } = await correctionProject("替换图片", original);
+  const width = (image: Locator) => image.evaluate((node: HTMLImageElement) => node.naturalWidth);
+  await openFolder(root);
+  const reader = page.locator(".full-reader");
+  const published = reader.getByRole("img", { name: "图片", exact: true });
+  await expect.poll(() => width(published)).toBe(32);
+  await readerAction(page, "修正原文");
+  const imageTarget = page.getByRole("button", { name: /图片 1.*无图注/ });
+  await imageTarget.click();
+  const host = page.locator(".correction-host");
+  const input = host.getByLabel("选择替换图片");
+  const preview = host.getByRole("button", { name: "预览修正" });
+  const confirm = host.getByRole("button", { name: "确认发布" });
+  await input.setInputFiles({
+    name: "伪装.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("<svg><script>alert(1)</script></svg>"),
+  });
+  await preview.click();
+  await expect(host.locator(".correction-error")).toContainText("格式不符");
+  await expect(confirm).toBeDisabled();
+  const oversized = path.join(sandbox, "超限.png");
+  await fs.writeFile(oversized, original);
+  await fs.truncate(oversized, 32 * 1024 * 1024 + 1);
+  await input.setInputFiles(oversized);
+  await preview.click();
+  await expect(host.locator(".correction-error")).toContainText("32 MiB");
+  await expect(confirm).toBeDisabled();
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    host.getByRole("button", { name: "选择替换图片" }).click(),
+  ]);
+  await chooser.setFiles({ name: "替换.png", mimeType: "image/png", buffer: replacement });
+  await preview.click();
+  const before = host.getByRole("img", { name: "原图" });
+  const after = host.getByRole("img", { name: "替换后的图片" });
+  await expect.poll(() => width(before)).toBe(32);
+  await expect.poll(() => width(after)).toBe(64);
+  await expect(host.locator(".correction-preview")).toContainText("锚点 1 处");
+  await expect(host.locator(".correction-preview")).toContainText("译文 0 句");
+  await selectCorrectionUnit(page, ids.unitB);
+  await imageTarget.click();
+  await expect.poll(() => width(after)).toBe(64);
+  await page.getByRole("button", { name: "返回阅读" }).click();
+  await expect.poll(() => width(published)).toBe(32);
+  await expect(reader).toHaveAttribute("data-revision-id", revision.revisionId);
+  await readerAction(page, "修正原文");
+  await imageTarget.click();
+  await expect(host.getByRole("status")).toContainText("已选择 替换.png");
+  await confirm.click();
+  await expect.poll(() => width(published)).toBe(64);
+  await page.getByRole("button", { name: "所有工程" }).click();
+  await openFolder(root);
+  await expect.poll(() => width(published)).toBe(64);
+  const current = (await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision!;
+  expect(current.sourceSnapshotId).toBe(revision.sourceSnapshotId);
+  expect(await query({ type: "coreReadDocument", root, revisionId: current.revisionId, tree: "source-base" })).toEqual(
+    tree,
+  );
+  expect(await query({ type: "coreReadDocument", root, revisionId: revision.revisionId, tree: "document" })).toEqual(
+    tree,
+  );
+  for (const bytes of [original, replacement]) {
+    const name = createHash("sha256").update(bytes).digest("hex") + ".png";
+    expect(await fs.readFile(path.join(root, current.path, "assets", name))).toEqual(bytes);
+  }
 });
 
 test("reader 外部推进发生在预览之前：草稿仍保留，基线变化禁止发布", async () => {

@@ -1,16 +1,22 @@
 import { Code } from "lucide-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DocumentTree } from "../../shared/document/tree";
 import {
   atomPlaceholderToken,
   unitEditText,
-  unitLogicalText,
   summarizeCorrectionChangeset,
   type AtomEdit,
-  type DocumentCorrection,
 } from "../../shared/document/correction";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import type { CorrectionDrafts, CorrectionDraft, CorrectionAtomEditorDraft } from "./correction-draft";
+import {
+  draftCorrections,
+  draftPreview,
+  type CorrectionDrafts,
+  type CorrectionDraft,
+  type CorrectionAtomEditorDraft,
+  type CorrectionTarget,
+} from "./correction-draft";
+import { CorrectionStructure, FigureComparison } from "./CorrectionStructure";
 import { Button } from "../ui/Button";
 import { ChoiceOption } from "../ui/Choice";
 import { InlineMessage } from "../ui/Feedback";
@@ -165,27 +171,36 @@ export function CorrectionHost({
   drafts,
   tree,
   baseRevision,
-  unitId,
+  targetId,
+  targets,
   onPublished,
 }: {
   root: string;
   drafts: CorrectionDrafts;
   tree: DocumentTree;
   baseRevision: string;
-  unitId: string;
+  targetId: string;
+  targets: CorrectionTarget[];
   onPublished: (revisionId: string) => void;
 }) {
-  const unit = tree.units[unitId];
-  const saved = useSyncExternalStore(drafts.subscribe, () => drafts.get(unitId));
-  const original = useMemo(() => (unit ? unitEditText(tree, unitId) : ""), [unit, tree, unitId]);
+  const unit = tree.units[targetId];
+  const figure = useMemo(
+    () => (unit ? undefined : tree.blocks.find((block) => block.kind === "figure" && block.id === targetId)),
+    [tree, targetId, unit],
+  );
+  const saved = useSyncExternalStore(drafts.subscribe, () => drafts.get(targetId));
+  const original = useMemo(() => (unit ? unitEditText(tree, targetId) : ""), [unit, tree, targetId]);
   const draft: CorrectionDraft = saved ?? {
     baseRevision,
     text: original,
-    operations: [],
+    atoms: [],
+    operation: null,
     atomEditor: null,
     preview: null,
   };
-  const { text, operations: extraEdits, atomEditor } = draft;
+  const { text, atoms: savedAtoms, operation, atomEditor } = draft;
+  const file = operation?.type === "figure-asset" ? operation.file : null;
+  const picker = useRef<HTMLInputElement>(null);
   const atomEditing = atomEditor?.atomId ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -194,8 +209,8 @@ export function CorrectionHost({
   const baselineBroken = conflict || draft.baseRevision !== baseRevision;
   const preview = baselineBroken ? null : draft.preview;
   const checked = preview !== null && !Object.values(preview.impact).includes(null);
-  function edit(changes: Partial<Pick<CorrectionDraft, "text" | "operations" | "atomEditor">>) {
-    drafts.save(unitId, { ...draft, preview: null, ...changes });
+  function edit(changes: Partial<Pick<CorrectionDraft, "text" | "operation" | "atoms" | "atomEditor">>) {
+    drafts.save(targetId, { ...draft, preview: null, ...changes });
     setError("");
   }
 
@@ -224,79 +239,76 @@ export function CorrectionHost({
       </Button>
       {discarding && (
         <ConfirmDialog
-          title="丢弃本段草稿？"
-          description="这会清除本段的文字和行内元素修正。要保留草稿，请选择返回阅读。"
+          title={file ? "丢弃换图草稿？" : "丢弃本段草稿？"}
+          description="这会清除当前草稿中的所有修正。要保留草稿，请选择返回阅读。"
           confirmLabel="丢弃草稿"
           cancelLabel="继续编辑"
-          onConfirm={() => drafts.discard(unitId)}
+          onConfirm={() => drafts.discard(targetId)}
           onClose={() => setDiscarding(false)}
         />
       )}
     </>
   );
-  if (!unit) {
+  if (!unit && !figure) {
     return (
       <section className="correction-host" role="alert">
-        <p>原段落已删除。请复制需要保留的内容。</p>
-        <textarea className="ui-input correction-text" aria-label="原段落草稿" readOnly value={text} />
-        {recovery}
-        {extraEdits
-          .filter((op) => op.type === "atom")
-          .map((op) => (
-            <textarea
-              key={op.atomId}
-              aria-label="已保存的行内修正"
-              readOnly
-              value={[op.text, createAtomEditorDraft(op).value].join("\n")}
-            />
-          ))}
+        {file ? (
+          <p>原图片已删除。换图草稿已保留 · {file.name}</p>
+        ) : (
+          <>
+            <p>原段落已删除。请复制需要保留的内容。</p>
+            <textarea className="ui-input correction-text" aria-label="原段落草稿" readOnly value={text} />
+            {recovery}
+            {savedAtoms.map((op) => (
+              <textarea
+                key={op.atomId}
+                aria-label="已保存的行内修正"
+                readOnly
+                value={[op.text, createAtomEditorDraft(op).value].join("\n")}
+              />
+            ))}
+          </>
+        )}
         {cancel}
       </section>
     );
   }
 
-  function corrections(): DocumentCorrection[] {
-    const edits: DocumentCorrection[] = [];
-    const split = extraEdits.find((edit) => edit.type === "unit-split");
-    const intermediate = split ? split.parts.join(" ") : text;
-    if (intermediate !== original) edits.push({ type: "unit-text", unitId, expected: original, text: intermediate });
-    for (const edit of extraEdits) {
-      if (edit.type === "unit-split" || edit.type === "unit-delete") edits.push({ ...edit, expected: intermediate });
-      else edits.push(edit);
-    }
-    return edits;
+  function updateAtomEditor(next: CorrectionAtomEditorDraft | null) {
+    drafts.save(targetId, { ...draft, atomEditor: next });
   }
 
-  function updateAtomEditor(next: CorrectionAtomEditorDraft | null) {
-    drafts.save(unitId, { ...draft, atomEditor: next });
+  function failure(error: unknown) {
+    if (drafts.get(targetId) !== saved) return;
+    const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
+    if (draft.preview) drafts.save(targetId, { ...draft, preview: null });
+    setError(message);
+    if (/baseRevision/.test(message)) setConflict(true);
   }
 
   async function runPreview() {
-    const edits = corrections();
-    if (!edits.length) {
-      setError("没有需要发布的修正：内容与原文一致。");
-      return;
-    }
     setBusy(true);
     setError("");
     try {
+      const edits = await draftCorrections(tree, targetId, draft);
+      if (!edits.length) throw new Error("内容与原文一致，没有需要发布的修正。");
       const result = await desktop.query({
         type: "coreCorrectionPreview",
         root,
         baseRevision,
         corrections: edits,
       });
-      if (drafts.get(unitId) !== saved) return;
-      const { document, ...summary } = result;
-      const split = edits.find((edit) => edit.type === "unit-split");
-      const revisedText = document.units[unitId]
-        ? unitLogicalText(document, unitId)
-        : (split?.parts.join("\n\n") ?? null);
-      drafts.save(unitId, { ...draft, preview: { ...summary, revisedText, edits } });
-    } catch (e) {
-      const message = (e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
-      setError(message);
-      if (/baseRevision/.test(message)) setConflict(true);
+      const preview = draftPreview(result, edits, targetId);
+      const replacement = edits.find((edit) => edit.type === "figure-asset");
+      if (replacement) {
+        preview.image = new Blob([new Uint8Array(replacement.bytes)], { type: replacement.mime });
+        const decoded = await createImageBitmap(preview.image).catch(() => null);
+        if (!decoded) throw new Error("图片无法显示，请选择其他 PNG 或 JPEG 图片。");
+        decoded.close();
+      }
+      if (drafts.get(targetId) === saved) drafts.save(targetId, { ...draft, preview });
+    } catch (error) {
+      failure(error);
     } finally {
       setBusy(false);
     }
@@ -319,132 +331,123 @@ export function CorrectionHost({
         corrections: preview.edits,
         expectedImpact: preview.impact,
       });
-      if (drafts.get(unitId) === saved) drafts.discard(unitId);
+      if (drafts.get(targetId) === saved) drafts.discard(targetId);
       onPublished(revision.revisionId);
-    } catch (e) {
-      const message = (e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
-      setError(message);
-      if (/baseRevision/.test(message)) setConflict(true);
+    } catch (error) {
+      failure(error);
     } finally {
       setBusy(false);
     }
   }
 
-  const structural = extraEdits.some((edit) => edit.type === "unit-delete" || edit.type === "unit-split");
+  const incomplete = figure ? !file : operation?.type === "unit-move" && !operation.position;
   const counts = preview ? summarizeCorrectionChangeset(preview.changeset) : null;
 
   return (
     <section className="correction-host" aria-label="原文修正">
       <header className="correction-header">
-        <h2>编辑原文</h2>
+        <h2>{figure ? "替换图片" : "编辑原文"}</h2>
         {cancel}
       </header>
       {baselineBroken && (
         <InlineMessage variant="error" className="correction-error">
-          原文基线已变化，草稿已保留。请先复制需要的内容，再对照新版本修正。
+          原文基线已变化，草稿已保留。
+          {operation && "target" in operation && !tree.units[operation.target.id] && "目标段落已删除。"}
+          请对照新版本重新修正。
         </InlineMessage>
       )}
-      <label className="correction-text-label">
-        段落文字{atoms.length > 0 && "（按原顺序保留行内元素占位符）"}
-        <textarea
-          className="ui-input correction-text"
-          value={text}
-          rows={5}
-          onChange={(e) =>
-            edit({ text: e.target.value, operations: extraEdits.filter((op) => op.type !== "unit-split") })
-          }
-        />
-      </label>
-      {recovery}
-      <div className="correction-atoms" role="group" aria-label="行内元素修正">
-        {atoms.map((atom) => (
-          <div key={atom.id} className="correction-atom-row">
-            <span className="correction-atom-placeholder" data-atom-id={atom.id}>
-              {atom.text} · {atomPlaceholderToken(atom.id)}
-            </span>
-            <Button
-              type="button"
-              disabled={atomEditing !== null && atomEditing !== atom.id}
-              onClick={() => {
-                const pending = extraEdits.find((op): op is AtomEdit => op.type === "atom" && op.atomId === atom.id);
-                updateAtomEditor(atom.id === atomEditing ? null : createAtomEditorDraft(pending ?? atom));
-              }}
-            >
-              {atom.id === atomEditing ? "收起" : "修正行内元素"}
+      {figure?.kind === "figure" ? (
+        <>
+          {!preview && <FigureComparison root={root} revisionId={baseRevision} figure={figure} />}
+          <div className="correction-actions">
+            <Button disabled={busy || baselineBroken} onClick={() => picker.current?.click()}>
+              选择替换图片
             </Button>
-            {atom.id === atomEditing && atomEditor && (
-              <AtomEditor
-                atom={atom}
-                draft={atomEditor}
-                onChange={updateAtomEditor}
-                onCancel={() => updateAtomEditor(null)}
-                onSave={(atomEdit) => {
-                  const next = [
-                    ...extraEdits.filter((entry) => !(entry.type === "atom" && entry.atomId === atomEdit.atomId)),
-                    atomEdit,
-                  ];
-                  edit({ operations: next, atomEditor: null });
-                }}
-              />
+            <input
+              ref={picker}
+              hidden
+              aria-label="选择替换图片"
+              type="file"
+              accept="image/png,image/jpeg"
+              disabled={busy || baselineBroken}
+              onChange={(event) => {
+                const selected = event.target.files?.[0];
+                if (!selected) return;
+                event.currentTarget.value = "";
+                edit({ operation: { type: "figure-asset", file: selected } });
+              }}
+            />
+            {file && (
+              <span role="status">
+                已选择 {file.name} · {file.size} 字节
+              </span>
             )}
           </div>
-        ))}
-      </div>
-      <div className="correction-structure" role="group" aria-label="结构操作">
-        <Button
-          type="button"
-          disabled={atoms.length > 0 || structural}
-          title={atoms.length > 0 ? "含行内元素的段落暂不支持拆分" : undefined}
-          onClick={() => {
-            const parts = text
-              .split(/\n{2,}/)
-              .map((part) => part.trim())
-              .filter(Boolean);
-            if (parts.length < 2) {
-              setError("请用空行将文字分成至少两段。");
-              return;
-            }
-            const next: DocumentCorrection[] = [
-              ...extraEdits,
-              { type: "unit-split", unitId, expected: original, parts },
-            ];
-            edit({ operations: next });
-          }}
-        >
-          按空行拆分
-        </Button>
-        <Button
-          type="button"
-          variant="danger"
-          disabled={structural}
-          onClick={() => {
-            const next: DocumentCorrection[] = [...extraEdits, { type: "unit-delete", unitId, expected: original }];
-            edit({ operations: next });
-          }}
-        >
-          删除本段
-        </Button>
-        {structural && (
-          <Button
-            type="button"
-            onClick={() => {
-              edit({ operations: extraEdits.filter((edit) => edit.type === "atom") });
-            }}
-          >
-            清除结构操作
-          </Button>
-        )}
-      </div>
-      {extraEdits.length > 0 && (
-        <ul className="correction-pending">
-          {extraEdits.map((edit, index) => (
-            <li key={index}>
-              {edit.type === "atom" && `已修改${atomNames[edit.kind]}`}
-              {edit.type === "unit-delete" && "将删除本段"}
-              {edit.type === "unit-split" && `将拆分本段（${edit.parts.length} 段）`}
-            </li>
-          ))}
-        </ul>
+          <p className="tw:text-muted">支持 PNG、JPEG。单张最多 32 MiB、1600 万像素。图注保持不变。</p>
+        </>
+      ) : (
+        <>
+          <label className="correction-text-label">
+            段落文字{atoms.length > 0 && "（按原顺序保留行内元素占位符）"}
+            <textarea
+              className="ui-input correction-text"
+              value={text}
+              rows={5}
+              onChange={(e) =>
+                edit({ text: e.target.value, operation: operation?.type === "unit-split" ? null : operation })
+              }
+            />
+          </label>
+          {recovery}
+          <div className="correction-atoms" role="group" aria-label="行内元素修正">
+            {atoms.map((atom) => (
+              <div key={atom.id} className="correction-atom-row">
+                <span className="correction-atom-placeholder" data-atom-id={atom.id}>
+                  {atom.text} · {atomPlaceholderToken(atom.id)}
+                </span>
+                <Button
+                  type="button"
+                  disabled={atomEditing !== null && atomEditing !== atom.id}
+                  onClick={() => {
+                    const pending = savedAtoms.find((op) => op.atomId === atom.id);
+                    updateAtomEditor(atom.id === atomEditing ? null : createAtomEditorDraft(pending ?? atom));
+                  }}
+                >
+                  {atom.id === atomEditing ? "收起" : "修正行内元素"}
+                </Button>
+                {atom.id === atomEditing && atomEditor && (
+                  <AtomEditor
+                    atom={atom}
+                    draft={atomEditor}
+                    onChange={updateAtomEditor}
+                    onCancel={() => updateAtomEditor(null)}
+                    onSave={(atomEdit) => {
+                      const next = [...savedAtoms.filter((entry) => entry.atomId !== atomEdit.atomId), atomEdit];
+                      edit({ atoms: next, atomEditor: null });
+                    }}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+          <CorrectionStructure
+            tree={tree}
+            targets={targets}
+            targetId={targetId}
+            text={text}
+            hasAtoms={atoms.length > 0}
+            operation={operation}
+            onChange={(operation) => edit({ operation })}
+            onError={setError}
+          />
+          {savedAtoms.length > 0 && (
+            <ul className="correction-pending">
+              {savedAtoms.map((atom) => (
+                <li key={atom.atomId}>已修改{atomNames[atom.kind]}</li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
       {error && (
         <InlineMessage variant="error" className="correction-error">
@@ -454,7 +457,27 @@ export function CorrectionHost({
       {preview && counts && (
         <div className="correction-preview" aria-label="修正预览">
           <h3>修正预览</h3>
-          <p className="tw:my-2 tw:whitespace-pre-wrap">{preview.revisedText ?? "将删除本段。"}</p>
+          {figure?.kind === "figure" ? (
+            <FigureComparison root={root} revisionId={baseRevision} figure={figure} replacement={preview.image} />
+          ) : (
+            !preview.order && <p className="tw:my-2 tw:whitespace-pre-wrap">{preview.revisedText ?? "将删除本段。"}</p>
+          )}
+          {preview.order && (
+            <>
+              <h4>修正后的阅读顺序</h4>
+              <ol className="correction-order">
+                {preview.order.map(({ label, text, current }) => (
+                  <li key={label} aria-current={current}>
+                    <span>{label}</span>
+                    <span>{text}</span>
+                  </li>
+                ))}
+              </ol>
+              {operation?.type === "unit-move" && (
+                <p>内容未变的单段批注和译文随原句移动。跨段选区若不再连续，需重新定位。</p>
+              )}
+            </>
+          )}
           {preview.edits.map(
             (edit) =>
               edit.type === "atom" && (
@@ -491,7 +514,8 @@ export function CorrectionHost({
           </ul>
           {counts.removed > 0 && (
             <p className="correction-removed-note">
-              删除或拆分后将保留 {counts.removed} 条旧锚点记录，原选区不会自动移到新段落。
+              {operation?.type === "unit-merge" ? "合并后旧段落的身份将退役。" : null}
+              保留 {counts.removed} 条旧锚点记录，原选区不会自动移到新段落。
             </p>
           )}
           {preview.assets.length > 0 && (
@@ -508,7 +532,7 @@ export function CorrectionHost({
       <div className="correction-actions">
         <Button
           variant={checked ? "secondary" : "primary"}
-          disabled={busy || baselineBroken || !!atomEditor}
+          disabled={busy || baselineBroken || incomplete || !!atomEditor}
           onClick={() => void runPreview()}
         >
           预览修正

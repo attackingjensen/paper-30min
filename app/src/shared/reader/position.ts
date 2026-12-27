@@ -98,16 +98,19 @@ export function resolveReadingPosition(
   if (!exists || status === "removed" || status === "conflicted") {
     const tombstone =
       tombstones.find((entry) => entry.nodeType === primary.nodeType && entry.nodeId === primary.nodeId) ?? null;
-    const parentAlive = position.parentSectionId !== null && Boolean(tree.sections[position.parentSectionId]);
+    const parent = position.parentSectionId === null ? null : tree.sections[position.parentSectionId];
+    const reason =
+      tombstone?.reason === "merged"
+        ? "原段落已合并"
+        : tombstone?.reason === "split"
+          ? "原段落已拆分"
+          : "目标内容已被删除";
     return {
       status: "removed",
-      notice: parentAlive
-        ? "原阅读位置已失效：目标内容已被删除，已回到所属章节开头。"
-        : "原阅读位置已失效：目标内容与所属章节均已删除，已回到文首。",
+      notice: `原阅读位置已失效。${reason}，已回到${parent?.title ? "所属章节开头" : "文首"}。`,
       excerpt: position.excerpt,
       tombstone,
-      fallback:
-        parentAlive && position.parentSectionId ? { kind: "section", sectionId: position.parentSectionId } : null,
+      fallback: parent ? { kind: "section", sectionId: parent.id } : null,
     };
   }
   if (covered) {

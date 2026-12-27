@@ -23,6 +23,7 @@ import type {
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
+import { readerAction } from "./reader-actions";
 
 let sandbox: string;
 let desktop: ElectronApplication;
@@ -342,6 +343,82 @@ test("reader revision 删除目标单元：显式失效提示＋摘录＋回到�
   // 回退到父 section（body 无标题，回退表现为文首区域），不挂到相似 filler。
   await expect.poll(scrollTop, { timeout: 8000 }).toBeLessThan(200);
   expect(await page.locator(`.full-reader [data-unit-id="${target}"]`).count()).toBe(0);
+});
+
+test("reader 结构修正移到目标前后，恢复语言和锚点，合并后说明失效并回到文首", async () => {
+  const {
+    created: { root },
+    filler,
+    revision,
+  } = await publish("修正往返位置");
+  const id = filler[20];
+  const target = page.locator(`[data-unit-id="${id}"]`);
+  const reader = page.locator(".full-reader");
+  const offset = () =>
+    target.evaluate((element) =>
+      Math.abs(
+        element.getBoundingClientRect().top -
+          document.querySelector(".main > .toolbar")!.getBoundingClientRect().bottom,
+      ),
+    );
+  await scrollToUnit(root, id);
+  await page.getByRole("button", { name: "中文", exact: true }).click();
+  await expect(reader).toHaveAttribute("data-language-view", "zh");
+  await expect.poll(offset).toBeLessThan(3);
+  await readerAction(page, "修正原文");
+  const current = page.locator(`button[data-correction-unit="${id}"]`);
+  await expect(current).toHaveAttribute("aria-current", "true");
+  const host = page.locator(".correction-host");
+  await host.getByRole("button", { name: "选择移动目标" }).click();
+  const choices = page.getByRole("dialog", { name: "选择移动目标" });
+  await choices.getByRole("textbox").fill("Filler paragraph 12.");
+  await choices.getByRole("button", { name: /Filler paragraph 12/ }).click();
+  const preview = host.getByRole("button", { name: "预览修正" });
+  const confirm = host.getByRole("button", { name: "确认发布" });
+  const order = host.locator(".correction-preview").getByRole("list").first();
+  await expect(preview).toBeDisabled();
+  await host.getByRole("button", { name: "移到目标之前" }).click();
+  await preview.click();
+  await expect(order.getByRole("listitem")).toHaveText([
+    /Filler paragraph 11/,
+    /Filler paragraph 20/,
+    /Filler paragraph 12/,
+  ]);
+  await host.getByRole("button", { name: "移到目标之后" }).click();
+  await expect(confirm).toBeDisabled();
+  await preview.click();
+  await expect(order.getByRole("listitem")).toHaveText([
+    /Filler paragraph 12/,
+    /Filler paragraph 20/,
+    /Filler paragraph 13/,
+  ]);
+  await expect(order.locator('[aria-current="true"]')).toContainText("Filler paragraph 20.");
+  await page.getByRole("button", { name: "返回阅读" }).click();
+  await expect(reader).toHaveAttribute("data-revision-id", revision.revisionId);
+  await expect(reader).toHaveAttribute("data-language-view", "zh");
+  await expect.poll(offset).toBeLessThan(3);
+  await readerAction(page, "修正原文");
+  await expect(current).toHaveAttribute("aria-current", "true");
+  await confirm.click();
+  await expect(reader).not.toHaveAttribute("data-revision-id", revision.revisionId);
+  await expect(reader).toHaveAttribute("data-language-view", "zh");
+  await expect.poll(offset).toBeLessThan(3);
+  const following = () => target.evaluate((element) => element.previousElementSibling?.getAttribute("data-unit-id"));
+  await expect.poll(following).toBe(filler[12]);
+  await page.getByRole("button", { name: "所有工程" }).click();
+  await openFolder(root);
+  await expect(reader).toHaveAttribute("data-language-view", "zh");
+  await expect.poll(offset).toBeLessThan(3);
+  await expect.poll(following).toBe(filler[12]);
+  await readerAction(page, "修正原文");
+  await host.getByRole("button", { name: "与下段合并" }).click();
+  await preview.click();
+  await confirm.click();
+  await expect(page.locator(".reader-position-notice")).toContainText("原段落已合并");
+  await expect(page.locator(".reader-position-excerpt")).toContainText("Filler paragraph 20.");
+  await expect.poll(scrollTop).toBeLessThan(200);
+  await expect(reader).toHaveAttribute("data-language-view", "zh");
+  await expect(target).toHaveCount(0);
 });
 
 test("reader revision 移动目标单元（moved）：仍恢复原锚点", async () => {
