@@ -14,7 +14,6 @@ type Registration =
   | { phase: "ready" | "saving" | "saved"; preview: VerificationPreview };
 
 function errorMessage(error: Error) {
-  if (error.message.includes("baseRevision 已变化")) return "正文版本已变化。请刷新正文，重新选择核验范围。";
   return error.message.replace(/^Error invoking remote method '[^']+': Error: /, "");
 }
 

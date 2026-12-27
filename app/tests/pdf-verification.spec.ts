@@ -607,6 +607,31 @@ test("pdf-verification Agent 核验：主进程来源证据覆盖请求页时建
   expect(record.pdfSnapshotId).toBe(pdf.sourceSnapshotId);
 });
 
+test("pdf-verification 页码超出原件时拒绝整个范围，不能用部分页面证据登记", async () => {
+  const base = withAliases(testSelectionTree(randomUUID()));
+  base.sentences[selectionIds.sentence].sourceAliases = ["page-1/b0", "page-99/b1"];
+  const { root, pdf, revision } = await pdfProject("部分有效的页码", base);
+  const evidence = await recordReadPdfEvidence({
+    root,
+    pdfSha256: pdf.sha256,
+    page: 1,
+    png: Buffer.from("rendered-page-1"),
+    sessionId: "session-1",
+    taskId: "task-1",
+  });
+  if (!evidence) throw new Error("缺少第 1 页证据");
+  const target = { root, expectedRevisionId: revision.revisionId, anchor: unitAnchor() };
+  const actor = {
+    kind: "agent" as const,
+    sessionId: "session-1",
+    taskId: "task-1",
+    evidenceIds: [evidence.evidenceId],
+  };
+  await expect(createVerification({ ...target, actor })).rejects.toThrow(/页码/);
+  await expect(createVerification({ ...target, actor: USER })).rejects.toThrow(/页码/);
+  expect(await readVerificationRecords(root, revision.revisionId)).toEqual([]);
+});
+
 test("pdf-verification 证据一次性：核验成功后重放同一 evidenceId 被拒绝，失败不消费", async () => {
   const base = withAliases(testSelectionTree(randomUUID()));
   const { root, pdf, revision } = await pdfProject("证据重放", base);

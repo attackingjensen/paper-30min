@@ -9,6 +9,7 @@ import {
   readRevisionContext,
   readRevisionDocument,
   readSourceSnapshot,
+  RevisionChangedError,
 } from "./project-core.js";
 import {
   createDocumentMergeCandidate,
@@ -127,6 +128,12 @@ export function runCoreRequest(
   }
 }
 
+function reportVerificationFailure(error: unknown): never {
+  if (error instanceof RevisionChangedError)
+    throw new Error("正文版本已变化。请刷新正文，重新选择核验范围。", { cause: error });
+  throw error;
+}
+
 async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
   switch (command.type) {
     case "coreTasks":
@@ -175,7 +182,7 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
     case "corePdfTasks":
       return listBaiduPdfParseTasks(command.root);
     case "corePdfPreviewVerification":
-      return previewVerification(command);
+      return previewVerification(command).catch(reportVerificationFailure);
     case "corePdfReadVerification":
       return readVerificationRecords(command.root, command.revisionId);
   }
@@ -279,7 +286,7 @@ export async function dispatchCoreCommand(
       });
     case "corePdfVerify":
       if (command.actor?.kind !== "user") throw new Error("此入口只接受读者本人确认的核验。");
-      return createVerification(command);
+      return createVerification(command).catch(reportVerificationFailure);
     case "coreArxivPdfFallbackImport":
     case "corePdfImport":
     case "corePdfResume":

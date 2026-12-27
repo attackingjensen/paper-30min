@@ -877,10 +877,12 @@ export async function readCurrentRevisionId(root: string) {
   return (await readManifest(await canonicalRoot(root))).manifest.paper.currentRevision;
 }
 
+export class RevisionChangedError extends Error {}
+
 export async function readCurrentContent(root: string, baseRevision: string) {
   const { snapshot, content } = await inspectProject(await canonicalRoot(root));
   if (!content || content.revision.revisionId !== baseRevision)
-    throw new Error(
+    throw new RevisionChangedError(
       `baseRevision 已变化：读取基线为 ${baseRevision}，current 为 ${snapshot.manifest.paper.currentRevision}。`,
     );
   return { root: snapshot.root, ...content };

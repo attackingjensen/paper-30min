@@ -136,8 +136,10 @@ function requiredPages(tree: DocumentTree, coverage: VerificationCoverageEntry[]
   const pages = new Set<number>();
   for (const entry of coverage) {
     for (const alias of nodeAliases(tree, entry.nodeType, entry.nodeId) ?? []) {
+      if (!alias.startsWith("page-")) continue;
       const match = /^page-([1-9]\d*)(?:\/b\d+)?$/.exec(alias);
-      if (match && Number(match[1]) <= pageCount) pages.add(Number(match[1]));
+      if (!match || Number(match[1]) > pageCount) throw new Error("核验范围包含无效页码，请核对 PDF 来源。");
+      pages.add(Number(match[1]));
     }
   }
   return [...pages].sort((a, b) => a - b);

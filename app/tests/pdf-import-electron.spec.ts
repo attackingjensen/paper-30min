@@ -505,7 +505,7 @@ test("pdf-import 读者对照 PDF 选区后确认，修订与重开保留原范�
       anchor: record.anchor,
       actor: { kind: "user", confirmed: true },
     }),
-  ).rejects.toThrow(/current/);
+  ).rejects.toThrow(/正文版本已变化/);
   await expect(reader).toHaveAttribute("data-revision-id", revised.revisionId);
   await expect(dialog).toContainText("正文版本已变化");
   await dialog.getByRole("button", { name: "重新核对" }).click();
