@@ -295,6 +295,21 @@ test("document-core 合并多句段落后改字，阅读、编辑和句内公式
   }
 });
 
+test("document-core 合并后一次改两句不拆开前句的缩写和公式", () => {
+  const tree = testSelectionTree(randomUUID());
+  const unitIds = [selectionIds.unit, selectionIds.secondUnit];
+  const expected = unitIds.map((id) => unitEditText(tree, id));
+  const { document } = apply(tree, [{ type: "unit-merge", unitIds, expected }]);
+  const [unitId] = document.sections[selectionIds.section].unitIds;
+  const ids = document.units[unitId].sentenceIds;
+  const original = unitEditText(document, unitId);
+  const text = original.replace("Second", "New second").replace("Next", "New next");
+  const result = apply(document, [{ type: "unit-text", unitId, expected: original, text }]);
+  expect(result.document.units[unitId].sentenceIds).toEqual(ids);
+  expect(result.document.sentences[ids[0]]).toEqual(document.sentences[ids[0]]);
+  expect(unitEditText(result.document, unitId)).toBe(text);
+});
+
 test("document-core 新增句子后按输入保留句间空白", () => {
   const tree = testSelectionTree(randomUUID());
   const unitId = selectionIds.secondUnit;

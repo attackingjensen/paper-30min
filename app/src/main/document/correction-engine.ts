@@ -112,24 +112,40 @@ function trySentencePreservingEdit(
   tree: DocumentTree,
   { unitId, expected, text }: Extract<DocumentCorrection, { type: "unit-text" }>,
 ): boolean {
-  if (expected === text) return true;
-  let cursor = 0;
+  const changes = new Map<string, InlinePart[]>();
+  const terminators = /[.!?](?=\s|$)|[。！？]/g;
+  let oldEnd = 0;
+  let end = 0;
   for (const { sentenceId, gap, text: original } of projectUnitSentences(tree, unitId, atomPlaceholderToken)) {
-    if (!text.startsWith(gap, cursor)) return false;
-    const start = cursor + gap.length;
-    cursor = start + original.length;
-    if (cursor < expected.length && text.startsWith(original, start)) continue;
-    const end = cursor + text.length - expected.length;
-    if (end <= start || !text.endsWith(expected.slice(cursor))) return false;
+    if (!text.startsWith(gap, end)) return false;
+    const start = end + gap.length;
+    oldEnd += gap.length + original.length;
+    if (oldEnd < expected.length && text.startsWith(original, start)) {
+      end = start + original.length;
+      continue;
+    }
+    const count = original.match(terminators)?.length ?? 0;
+    const suffix = expected.slice(oldEnd);
+    if (text.endsWith(suffix)) {
+      end = text.length - suffix.length;
+    } else {
+      const tail = /[.!?。！？](\s*)$/.exec(original);
+      if (!tail) return false;
+      terminators.lastIndex = start;
+      for (let i = 0; i < count; i++) if (!terminators.exec(text)) return false;
+      if (!text.startsWith(tail[1], terminators.lastIndex)) return false;
+      end = terminators.lastIndex + tail[1].length;
+    }
     const edited = text.slice(start, end);
-    const terminators = (value: string) => (value.match(/[.!?](?=\s|$)|[。！？]/g) ?? []).length;
-    if (terminators(edited) !== terminators(original)) return false;
-    const sentence = tree.sentences[sentenceId];
-    const atomIds = sentence.content.flatMap((part) => (part.kind === "atom" ? [part.atomId] : []));
-    sentence.content = rebuildParts(atomIds, edited);
-    return true;
+    if (!edited || (edited.match(terminators)?.length ?? 0) !== count) return false;
+    if (edited === original) continue;
+    const atomIds = tree.sentences[sentenceId].content.flatMap((part) => (part.kind === "atom" ? [part.atomId] : []));
+    if (!atomIds.every((id) => edited.includes(atomPlaceholderToken(id)))) return false;
+    changes.set(sentenceId, rebuildParts(atomIds, edited));
   }
-  return false;
+  if (end !== text.length) return false;
+  for (const [sentenceId, content] of changes) tree.sentences[sentenceId].content = content;
+  return true;
 }
 
 function replaceUnitSentences(
