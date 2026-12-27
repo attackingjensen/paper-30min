@@ -4,9 +4,10 @@
 // 纯类型＋运行时校验，进程中立；不读磁盘、不渲染。
 import type { DocumentTree } from "./tree.js";
 import type { DocumentChangeset, Tombstone } from "./changeset.js";
+import type { TranslationLanguage } from "../translation/contracts.js";
 
 type AtomNode = DocumentTree["atoms"][string];
-type InlinePart = DocumentTree["sentences"][string]["content"][number];
+type InternalReference = Extract<AtomNode, { targetUnitId: string | null }>;
 
 /** 单元文字修正：atom 以受保护占位表达，只改文本；句子按确定性分段重切。 */
 interface UnitTextEdit {
@@ -87,17 +88,24 @@ export type DocumentCorrection =
   | FigureAssetEdit
   | RawTextEdit;
 
-export function unitLogicalText(tree: DocumentTree, unitId: string): string {
+export function* projectUnitSentences(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
   const unit = tree.units[unitId];
   if (!unit) throw new Error(`修正目标单元不存在：${unitId}。`);
-  return unit.sentenceIds
-    .map((sentenceId) => {
-      const sentence = tree.sentences[sentenceId];
-      return sentence.content
-        .map((part: InlinePart) => (part.kind === "text" ? part.text : tree.atoms[part.atomId].text))
-        .join("");
-    })
-    .join(" ");
+  for (const sentenceId of unit.sentenceIds) {
+    const { content } = tree.sentences[sentenceId];
+    const text = content.map((part) => (part.kind === "text" ? part.text : atom(part.atomId))).join("");
+    yield { sentenceId, text };
+  }
+}
+
+function projectUnitText(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
+  let result = "";
+  for (const { text } of projectUnitSentences(tree, unitId, atom)) result += text;
+  return result;
+}
+
+export function unitLogicalText(tree: DocumentTree, unitId: string): string {
+  return projectUnitText(tree, unitId, (id) => tree.atoms[id].text);
 }
 
 /** atom 占位令牌：携带稳定 atom ID，普通文本无法伪造或歧义匹配。
@@ -109,15 +117,7 @@ export function atomPlaceholderToken(atomId: string): string {
 /** 单元的可编辑文本投影：atom 以占位令牌表达，普通文字原样保留。
  * 修正宿主与引擎共用同一投影，expected 校验也按此口径。 */
 export function unitEditText(tree: DocumentTree, unitId: string): string {
-  const unit = tree.units[unitId];
-  if (!unit) throw new Error(`修正目标单元不存在：${unitId}。`);
-  return unit.sentenceIds
-    .map((sentenceId) =>
-      tree.sentences[sentenceId].content
-        .map((part: InlinePart) => (part.kind === "text" ? part.text : atomPlaceholderToken(part.atomId)))
-        .join(""),
-    )
-    .join(" ");
+  return projectUnitText(tree, unitId, atomPlaceholderToken);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -273,6 +273,8 @@ export interface CorrectionPreview {
     anchors: number;
     annotations: number | null;
     translatedSentences: number | null;
+    removedTitleTranslations?: Array<{ sectionId: string; language: TranslationLanguage; title: string }> | null;
+    redirectedReferences?: Array<Pick<InternalReference, "id" | "kind" | "text" | "targetUnitId">>;
     verifications: number | null;
   };
   changeset: DocumentChangeset;
