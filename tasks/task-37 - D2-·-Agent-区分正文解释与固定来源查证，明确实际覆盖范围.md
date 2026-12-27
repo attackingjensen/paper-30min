@@ -1,0 +1,45 @@
+---
+id: TASK-37
+title: D2 · Agent 区分正文解释与固定来源查证，明确实际覆盖范围
+status: To Do
+assignee: []
+created_date: '2026-12-27T06:37:43Z'
+labels: []
+milestone: m-4
+dependencies:
+  - TASK-36
+references:
+  - app/src/main/agent-tools.ts
+  - app/src/main/pdf-tools.ts
+  - app/src/main/pdf/verification.ts
+  - app/tests/pdf-tools.spec.ts
+documentation:
+  - doc-3
+  - doc-4
+  - doc-5
+  - doc-10
+  - doc-13
+  - doc-16
+decisions:
+  - decision-1
+  - decision-10
+type: feature
+ordinal: 21000
+workflow_history:
+  - at: '2026-12-27T06:37:47Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+精确引用、核对数字公式和看图需要能查到锁定来源。已有整页 PDF 工具与部分证据校验，仍要覆盖 HTML、原始资产和任务内的真实读取。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 按需区分已修正正文、固定版本 HTML、原始资产和 PDF。逐字引用或精确查证先读取相应来源。网页搜索、旧消息和本地转录不能替代来源。
+- [ ] #2 读取结果可核对工程、来源快照、正文版本、会话、任务、读取方式和实际范围。失败、停止或没有实际读取不得生成可用证据。
+- [ ] #3 文字证据不能证明视觉内容。无视觉、缺原件、部分读取或来源已变时明确列出已查与未查，不声称一致，不自动下载、上传或重解析。
+- [ ] #4 受控 Windows Electron 核对固定 HTML、图片、公式和扫描页，验证工具卡呈现真实输入、结果和限制，普通讨论不额外查证。
+<!-- AC:END -->
