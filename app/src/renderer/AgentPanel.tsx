@@ -358,7 +358,7 @@ export function AgentPanel({
                 <div className="thinking-content">{m.thinking}</div>
               </details>
             )}
-            <AgentMessage text={m.text} role={m.role} onError={setError} />
+            <AgentMessage text={m.text} preview={m.preview} role={m.role} onError={setError} />
             {m.tools?.map((tool) => (
               <ToolProcess key={tool.id} tool={tool} onOpenFile={onOpenFile} />
             ))}
@@ -384,7 +384,11 @@ export function AgentPanel({
             <span>
               <Clock3 /> 待补充
             </span>
-            <AgentMessage text={message} role="user" onError={setError} />
+            <AgentMessage
+              {...(typeof message === "string" ? { text: message } : message)}
+              role="user"
+              onError={setError}
+            />
           </div>
         ))}
         {(error || current?.error) && (

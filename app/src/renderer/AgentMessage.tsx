@@ -2,7 +2,8 @@ import { memo, useMemo } from "react";
 import MarkdownIt from "markdown-it";
 import katex from "@vscode/markdown-it-katex";
 import "katex/dist/katex.min.css";
-import { splitDocumentContext, userMessageDisplayText } from "../shared/chat-input";
+import { userMessageDisplayText } from "../shared/chat-input";
+import type { ChatMessage } from "../shared/contracts";
 
 const mathPlugin = typeof katex === "function" ? katex : (katex as { default: typeof katex }).default;
 const markdown = new MarkdownIt({
@@ -15,18 +16,13 @@ markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tok
 
 export const AgentMessage = memo(function AgentMessage({
   text,
+  preview,
   role,
   onError,
-}: {
-  text: string;
-  role: "user" | "assistant";
+}: Pick<ChatMessage, "text" | "preview" | "role"> & {
   onError: (message: string) => void;
 }) {
-  const { html, preview } = useMemo(() => {
-    if (role !== "user") return { html: markdown.render(text) };
-    const message = splitDocumentContext(text);
-    return { html: markdown.render(userMessageDisplayText(message.text)), preview: message.preview };
-  }, [text, role]);
+  const html = useMemo(() => markdown.render(role === "user" ? userMessageDisplayText(text) : text), [text, role]);
   return (
     <>
       <div

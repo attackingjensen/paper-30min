@@ -75,6 +75,11 @@ interface Conversation {
   pendingPdfs?: { prompt: string; pdfs: ReadonlyMap<string, string> }[];
 }
 
+function queuedMessage(prompt: string) {
+  const message = splitDocumentContext(prompt);
+  return message.preview ? message : message.text;
+}
+
 function textOf(message: { content: unknown }) {
   return typeof message.content === "string"
     ? message.content
@@ -276,7 +281,7 @@ export class AgentService {
     const pending = new Map<string, ChatTool>();
     for (const entry of c.manager.getBranch()) {
       if (entry.type === "custom" && entry.customType === unsentEntryType && typeof entry.data === "string") {
-        messages.push({ id: entry.id, role: "user", text: entry.data, status: "unsent" });
+        messages.push({ id: entry.id, role: "user", ...splitDocumentContext(entry.data), status: "unsent" });
       }
       if (entry.type !== "message") continue;
       const m = entry.message;
@@ -303,8 +308,8 @@ export class AgentService {
           : undefined;
       messages.push({
         id: entry.id,
-        role: m.role as "user" | "assistant",
-        text: textOf(m),
+        role: m.role,
+        ...(m.role === "user" ? splitDocumentContext(textOf(m)) : { text: textOf(m) }),
         thinking: m.role === "assistant" ? thinkingOf(m) : undefined,
         status,
         tools:
@@ -326,7 +331,7 @@ export class AgentService {
     }
     c.state.messages = messages;
     const first = c.state.messages.find((m) => m.role === "user");
-    c.state.title = (first && splitDocumentContext(first.text).text.slice(0, 40)) || "新会话";
+    c.state.title = first?.text.slice(0, 40) || "新会话";
   }
   private add({ root, sessionId }: AgentProject, manager: SessionManager) {
     const c: Conversation = {
@@ -525,7 +530,7 @@ export class AgentService {
         this.emit(c);
       }
       if (event.type === "queue_update") {
-        c.state.queued = [...event.followUp];
+        c.state.queued = event.followUp.map(queuedMessage);
         this.emit(c);
       }
       if (event.type === "message_start") {
@@ -540,7 +545,7 @@ export class AgentService {
           c.state.messages.push({
             id: "pending-user",
             role: "user",
-            text,
+            ...splitDocumentContext(text),
           });
         }
         this.emit(c);
@@ -733,7 +738,7 @@ export class AgentService {
         c.pendingPdfs = c.pendingPdfs?.filter((item) => item !== pending);
         throw error;
       }
-      c.state.queued = c.session!.getFollowUpMessages().slice();
+      c.state.queued = c.session!.getFollowUpMessages().map(queuedMessage);
       this.emit(c);
       return c.state;
     }
@@ -748,7 +753,7 @@ export class AgentService {
     c.state.messages.push({
       id: "pending-user",
       role: "user",
-      text: prompt,
+      ...splitDocumentContext(prompt),
     });
     this.emit(c);
     const previousUser = c.manager

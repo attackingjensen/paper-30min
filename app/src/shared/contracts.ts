@@ -881,6 +881,7 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  preview?: string;
   thinking?: string;
   status?: "error" | "aborted" | "unsent";
   tools?: ChatTool[];
@@ -900,7 +901,7 @@ export interface ChatSession {
   messages: ChatMessage[];
   busy: boolean;
   stopping: boolean;
-  queued: string[];
+  queued: (string | { text: string; preview: string })[];
   error?: string;
   revision: number;
   compacting?: boolean;

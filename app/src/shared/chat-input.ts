@@ -10,8 +10,11 @@ export function splitDocumentContext(text: string) {
     try {
       const context = JSON.parse(text.slice(index + documentContextLabel.length));
       if (
-        typeof context?.revisionId === "string" &&
+        typeof context?.projectId === "string" &&
+        typeof context.paperId === "string" &&
+        typeof context.revisionId === "string" &&
         typeof context.tab === "string" &&
+        Number.isSafeInteger(context.sectionCount) &&
         Array.isArray(context.sections)
       ) {
         const lines = [`当前页签  ${context.tab}`, `正文版本  ${context.revisionId}`, "可能含本地修正，未核对来源。"];

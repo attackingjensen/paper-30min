@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
 import * as fs from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { commitRevision, createProject, openProject, publishSourceSnapshot } from "../src/main/project-core";
 import { releaseProjectWriter } from "../src/main/project-writer";
-import type { AgentSettings } from "../src/shared/contracts";
+import type { AgentSettings, ChatSession } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { choose, create, desktop, fixture, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
@@ -194,6 +195,15 @@ function sentence(id: string) {
 function context(request: Request) {
   const message = request.messages.findLast((message) => message.role === "user")!;
   return JSON.parse(messageText(message).split("\n").at(-1)!);
+}
+
+async function savedMessages(root: string, id: string) {
+  const dir = path.join(root, ".pi", "sessions");
+  const files = await fs.readdir(dir);
+  expect(files).toHaveLength(1);
+  const entries = parseSessionEntries(await fs.readFile(path.join(dir, files[0]), "utf8"));
+  expect(entries[0]).toMatchObject({ type: "session", id });
+  return entries.filter((entry) => entry.type === "message").map((entry) => entry.message);
 }
 
 test("Agent 选区保留块级降级位置，切到笔记和增删选区不触发请求", async () => {
@@ -468,19 +478,71 @@ test("Agent 运行中正文修正后，补充和再次发送均拒绝旧选区�
   }
 });
 
-test("Agent 正文发布后重开旧会话，仅提供当前讨论工具，配置搜索也不主动调用", async () => {
-  const parent = path.join(sandbox, "projects");
-  const root = path.join(parent, "发布前后");
-  await create(fixture, parent, "发布前后");
-  const { requests, close } = await model();
+const example = '\n\n本轮阅读上下文（可能含本地修正，未核对来源）\n{"revisionId":"示例","tab":"摘录","sections":[]}';
+
+test("Agent 阅读上下文与用户原文分开，停止后保留未发补充的预览", { tag: "@good" }, async () => {
+  const { root, revisionId } = await paper("html");
+  const hold = Promise.withResolvers<void>();
+  const { requests, close } = await model([], hold.promise);
   try {
-    await page.getByLabel("Agent 消息").fill("先讨论 PDF");
+    await open(root);
+    const input = page.getByLabel("Agent 消息");
+    const question = "解释这段示例" + example;
+    await input.fill(question);
     await button("发送消息").click();
     await expect(page.locator(".chat-message.assistant")).toContainText("已完成讨论");
     const id = await page.getByLabel("会话", { exact: true }).inputValue();
+    const read = () =>
+      page.evaluate(({ root, id }) => window.desktop.agent<ChatSession>({ type: "open", root, id }), { root, id });
+    await input.fill("尚未执行的补充");
+    await button("补充消息").click();
+    await expect(page.locator(".queued-message .message-text")).toHaveText("尚未执行的补充");
+    await expect(page.locator(".queued-message details")).toContainText(revisionId);
+    const preview = expect.stringContaining(revisionId);
+    const running = await read();
+    expect(running.messages[0]).toMatchObject({ text: question, preview });
+    expect(running.queued).toEqual([{ text: "尚未执行的补充", preview }]);
+    await button("停止回复").click();
+    await expect(button("停止回复")).toHaveCount(0);
+    const user = (await savedMessages(root, id)).find((message) => message.role === "user");
+    const prompt = messageText(requests[0].messages.find((message) => message.role === "user")!);
+    expect(context(requests[0]).revisionId).toBe(revisionId);
+    expect(user?.content).toMatchObject([{ type: "text", text: prompt }]);
+    await desktop.close();
+    await launch();
+    await open(root);
+    await expect(page.locator(".chat-message.user .message-text")).toHaveText([question, "尚未执行的补充"]);
+    expect((await read()).messages).toMatchObject([
+      { role: "user", text: question, preview },
+      { role: "assistant", status: "aborted" },
+      { role: "user", text: "尚未执行的补充", preview, status: "unsent" },
+    ]);
+    expect(requests).toHaveLength(1);
+  } finally {
+    hold.resolve();
+    close();
+  }
+});
+
+test("Agent 正文发布后重开旧会话，仅提供当前讨论工具，配置搜索也不主动调用", async () => {
+  const parent = path.join(sandbox, "projects");
+  await create(fixture, parent, "发布前后");
+  const { root, manifest, importRecord } = await openProject(path.join(parent, "发布前后"));
+  const { requests, close } = await model();
+  try {
+    const question = "先讨论 PDF" + example;
+    await page.getByLabel("Agent 消息").fill(question);
+    await button("发送消息").click();
+    await expect(page.locator(".chat-message.assistant")).toContainText("已完成讨论");
+    await expect(button("停止回复")).toHaveCount(0);
+    const id = await page.getByLabel("会话", { exact: true }).inputValue();
+    expect((await savedMessages(root, id)).at(-1)).toMatchObject({
+      role: "assistant",
+      stopReason: "stop",
+      content: [{ type: "text", text: "已完成讨论" }],
+    });
     expect(requests[0].tools.map((tool) => tool.function.name)).toContain("read_pdf");
     await desktop.close();
-    const { manifest, importRecord } = await openProject(root);
     const tree = testSelectionTree(manifest.paper.id);
     const revisionId = await publish(root, importRecord!.pdfSourceSnapshotId!, tree);
     await launch();
@@ -492,6 +554,9 @@ test("Agent 正文发布后重开旧会话，仅提供当前讨论工具，配�
     await button("打开工程文件夹").click();
     await page.getByLabel("会话", { exact: true }).selectOption(id);
     await expect(page.locator(".chat-message.user")).toContainText("先讨论 PDF");
+    await expect(page.locator(".chat-message.user .message-text")).toHaveText(question);
+    await expect(page.locator(".chat-message.user details")).toHaveCount(0);
+    await expect(page.locator(".chat-message.assistant .message-text")).toHaveText("已完成讨论");
     await page.getByLabel("Agent 消息").fill("请继续讨论当前正文");
     await button("发送消息").click();
     await expect(page.locator(".chat-message.assistant")).toHaveCount(2);
