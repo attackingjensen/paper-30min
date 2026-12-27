@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:21:53Z'
-updated_date: '2026-12-27T03:47:42Z'
+updated_date: '2026-12-27T04:04:41Z'
 field_updated_at:
   status: '2026-12-27T03:47:42.683Z'
   assignee: '2026-12-27T03:33:44.599Z'
-  content: '2026-12-27T03:47:42.683Z'
+  content: '2026-12-27T04:04:41.676Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -74,6 +74,8 @@ Windows Electron 同一格式 2 工程实测
 复验与限制
 - app 下 npm run build 后执行 npx playwright test tests/reader-electron.spec.ts -g 在正文丢弃 --repeat-each 3。原版失败，期望外部版本 出处，实得草稿笔记 出处。修复后连续三次通过，另有 5 项 Markdown 和工程通知专项通过。受控延迟与整理长流程只作本次专项验收，未增加常驻长测试。文件移动经工程内改名或移动命令验证，未推断外部任意重命名的文件身份。
 - npm run test:fast 全部 721 项通过。check:fast、check:architecture、check:lint:type-aware、check:dependencies、构建、改动文件格式和 git diff --check 通过。依赖审计有 5 项低或中等级，零高危或严重，本次未改依赖。为避开并行桌面测试的系统剪贴板操作，本地只跑相关 Windows 专项。创建 PR 时 Linux 与 Windows CI 均在运行，未合并或发布。
+
+2026-12-27 合入完成。PR #221 的 6625fff 通过 Electron CI 的 Ubuntu 和 Windows 两项检查，无待解决评审线程。独立 Windows Electron 对照验收 PASS，53a6503 丢弃后仍显示草稿笔记，6625fff 恢复为外部版本单卡，磁盘文件保持不变。已通过 gh 确认 #221 于 04:04:12 UTC 合入 main，压缩提交 6801bd5 与验收版本文件树一致。已执行 validation finish 和 merged，未发布。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
