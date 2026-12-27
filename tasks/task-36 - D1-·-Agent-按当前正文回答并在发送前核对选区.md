@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:40Z'
-updated_date: '2026-12-27T07:23:45Z'
+updated_date: '2026-12-27T07:54:39Z'
 field_updated_at:
   status: '2026-12-27T06:50:03.984Z'
   assignee: '2026-12-27T06:50:03.984Z'
-  content: '2026-12-27T07:23:45.581Z'
+  content: '2026-12-27T07:54:39.243Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -70,4 +70,6 @@ workflow_history:
 PR #224（5b1a729）仅覆盖 Pi 的 semver。独立工作树重新 npm ci，Pi、Electron 下载器及 dependency-cruiser 都解析 7.8.6。npm audit 从 569 包中 5 项低中危回到 568 包中 4 项，均无高危和严重项。SDK 未升级。正文工具与选区在 feat/task-36-context 另行验证。
 
 前置 PR #224 在独立的全新安装中通过 10/10 Windows Pi、停止、切换和历史回归。提交版静态门禁、构建、716 项非桌面和 210 项桌面通过，3 项沿用规定的 W2 环境跳过。CI 两平台均通过（actions/runs/52073007541）。main 确认合入 a9b5863，未发布版本。TASK-36 主体仍在验证。
+
+D1 接入已发布当前正文和选区。初版 7 个受控模型新场景、37 条快速契约通过。重启运行时两项旧用例在高并发环境失败，独立串行重验中。独立核对 73ea088 发现多根章节在三方合并后按对象顺序排列，可能与正文不一致。已将阅读块首次出现的章节顺序与正文校验统一，并在受控 HTML 工程中刻意反转存储顺序。
 <!-- SECTION:NOTES:END -->
