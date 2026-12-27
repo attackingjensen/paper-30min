@@ -671,7 +671,7 @@ export function App() {
                 }
               : undefined
           }
-          markdownDrafts={documents.drafts}
+          unsavedDrafts={documents.unsavedDrafts}
           onOpenResult={(path, location) => {
             const request = ++navigationRequest.current;
             void openPath(

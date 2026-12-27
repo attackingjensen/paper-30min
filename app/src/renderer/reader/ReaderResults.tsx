@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import type { ReaderProjection } from "../../shared/reader/projection";
 import type { ReadingPositionAnchor } from "../../shared/reader/position";
 import { resultIssues, type ResultCard, type ResultLocation, type ResultScan } from "../../shared/results";
-import { isDirty, type MarkdownDraft } from "../useMarkdownDocuments";
+import type { ResultDrafts } from "../useMarkdownDocuments";
 import { Button } from "../ui/Button";
 import { InlineMessage } from "../ui/Feedback";
 
@@ -43,7 +43,7 @@ function groupCards(projection: ReaderProjection, cards: ResultCard[]) {
 export function useReaderResults(
   root: string,
   reader: { revisionId: string; projection: ReaderProjection } | null,
-  drafts: ReadonlyMap<string, MarkdownDraft>,
+  drafts: ResultDrafts,
   epoch: number,
 ) {
   const [snapshot, setSnapshot] = useState<{ reader: typeof reader; scan?: ResultScan; error?: string } | null>(null);
@@ -53,8 +53,7 @@ export function useReaderResults(
     if (!reader) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      const sources = [...drafts.values()].filter(isDirty).map(({ path, text }) => ({ path, text }));
-      void window.desktop.query({ type: "coreResultCards", root, revisionId: reader.revisionId, drafts: sources }).then(
+      void window.desktop.query({ type: "coreResultCards", root, revisionId: reader.revisionId, drafts }).then(
         (result) => {
           if (!active) return;
           setSnapshot({ reader, scan: result });

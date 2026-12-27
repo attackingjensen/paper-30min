@@ -666,3 +666,43 @@ test("reader 从译文段中进入修正页，切段和返回阅读保留两份�
   const project = await query<ProjectCoreSnapshot>({ type: "coreOpen", root: created.root });
   expect(project.currentRevision?.revisionId).toBe(revision.revisionId);
 });
+
+test("reader 在正文丢弃后台笔记的冲突草稿后，成果卡恢复磁盘版本", async () => {
+  const { created, revision, ids } = await complexProject("成果草稿工程");
+  const { root } = created;
+  await openFolder(root);
+  const link = await query<string>({
+    type: "coreCreateAnchorLink",
+    root,
+    selection: {
+      baseRevision: revision.revisionId,
+      originalAnchors: [{ kind: "unit", unitId: ids.abstract }],
+      view: { kind: "source" },
+    },
+  });
+  const note = path.join(root, "notes/result.md");
+  const external = `外部版本 [出处](${link})`;
+  await fs.mkdir(path.dirname(note), { recursive: true });
+  await fs.writeFile(note, `笔记 [出处](${link})`);
+  const cards = page.getByRole("complementary", { name: "关联成果" });
+  const open = cards.getByRole("button", { name: "打开成果" });
+  await open.click();
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Markdown 源码" });
+  await editor.press("Control+Home");
+  await page.keyboard.insertText("草稿");
+  await fs.writeFile(note, external);
+  await page.getByRole("button", { name: "查看双方内容" }).click();
+  await expect(page.getByLabel("我的未保存内容")).toHaveValue(`草稿笔记 [出处](${link})`);
+  await expect(page.getByLabel("当前磁盘内容")).toHaveValue(external);
+  await page.getByRole("button", { name: "返回编辑器" }).click();
+
+  await page.getByRole("tab", { name: "原始论文" }).click();
+  await expect(cards).toContainText("草稿笔记 出处");
+  await expect(open).toHaveCount(1);
+  await page.getByRole("button", { name: "关闭 result.md" }).click();
+  await page.getByRole("button", { name: "放弃并离开" }).click();
+  await expect(cards).toContainText("外部版本 出处");
+  await expect(open).toHaveCount(1);
+  expect(await fs.readFile(note, "utf8")).toBe(external);
+});
