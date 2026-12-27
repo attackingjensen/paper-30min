@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:40Z'
-updated_date: '2026-12-27T07:13:37Z'
+updated_date: '2026-12-27T07:23:45Z'
 field_updated_at:
   status: '2026-12-27T06:50:03.984Z'
   assignee: '2026-12-27T06:50:03.984Z'
-  content: '2026-12-27T07:13:37.026Z'
+  content: '2026-12-27T07:23:45.581Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -29,6 +29,9 @@ decisions:
   - decision-1
   - decision-2
   - decision-10
+modified_files:
+  - app/package.json
+  - app/package-lock.json
 type: feature
 ordinal: 20000
 workflow_history:
@@ -65,4 +68,6 @@ workflow_history:
 原版 6609e99 的 npm audit 返回 5 项低中危、0 项高危及严重。Pi 固定 semver 7.8.5 使 M4 超出历史基线 1 项，单独核验仅对齐到项目已有的 7.8.6 的影响。
 
 PR #224（5b1a729）仅覆盖 Pi 的 semver。独立工作树重新 npm ci，Pi、Electron 下载器及 dependency-cruiser 都解析 7.8.6。npm audit 从 569 包中 5 项低中危回到 568 包中 4 项，均无高危和严重项。SDK 未升级。正文工具与选区在 feat/task-36-context 另行验证。
+
+前置 PR #224 在独立的全新安装中通过 10/10 Windows Pi、停止、切换和历史回归。提交版静态门禁、构建、716 项非桌面和 210 项桌面通过，3 项沿用规定的 W2 环境跳过。CI 两平台均通过（actions/runs/52073007541）。main 确认合入 a9b5863，未发布版本。TASK-36 主体仍在验证。
 <!-- SECTION:NOTES:END -->
