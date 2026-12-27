@@ -3,6 +3,18 @@ import type { AgentSettings, ThinkingLevel } from "../shared/contracts";
 
 const listeners = new Set<(settings: AgentSettings) => void>();
 
+export function serviceTag(fingerprint: string) {
+  return fingerprint.slice(0, 10);
+}
+
+export function modelServiceLabel(catalog: AgentSettings | null | undefined, id: string) {
+  const services = catalog?.services ?? [];
+  const service = services.find((entry) => entry.id === id);
+  if (!service?.fingerprint || !services.some((entry) => entry.id !== id && entry.name === service.name))
+    return service?.name;
+  return `#${serviceTag(service.fingerprint)} · ${service.name}`;
+}
+
 export async function selectConfiguredModel(modelId: string, thinking?: ThinkingLevel) {
   const settings = await window.desktop.agent<AgentSettings>({ type: "selectModel", modelId, thinking });
   for (const receive of listeners) receive(settings);

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { AgentMessage } from "./AgentMessage";
 import { AgentReferences } from "./AgentReferences";
-import { selectConfiguredModel, useModelCatalog } from "./useModelCatalog";
+import { modelServiceLabel, selectConfiguredModel, useModelCatalog } from "./useModelCatalog";
 import { ChoiceMenu, ChoiceOption } from "./ui/Choice";
 import { Button, IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
@@ -504,7 +504,7 @@ export function AgentPanel({
                   value: model.id,
                   icon: Cpu,
                   label: model.name || model.model,
-                  detail: catalog?.services.find((item) => item.id === model.serviceId)?.name,
+                  detail: modelServiceLabel(catalog, model.serviceId),
                   keywords: model.model,
                   selected: model === selectedModel,
                 }))}

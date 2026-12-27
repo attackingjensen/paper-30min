@@ -360,6 +360,88 @@ test("translation 运行中切换默认模型，本次来源保持不变，已�
   }
 });
 
+test("translation 双栏切换同名服务，运行快照与局部重译保留各自来源", { tag: "@good" }, async () => {
+  const { created, revision, ids } = await englishProject("同名服务");
+  const hold = Promise.withResolvers<void>();
+  const first = controlledServer({ hold: hold.promise, prefix: "甲译：" });
+  const second = controlledServer({ prefix: "乙译：" });
+  try {
+    await configureModel(await startServer(first.server));
+    const services = await page.evaluate(
+      async (baseUrl) => {
+        const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
+        settings.services.push({ ...settings.services[0], id: "second", baseUrl });
+        settings.models.push({ ...settings.models[0], id: "second", serviceId: "second" });
+        const saved = await window.desktop.agent<AgentSettings>({
+          type: "saveSettings",
+          settings,
+          apiKeys: { second: "controlled-key" },
+        });
+        return saved.services.map((service) => service.fingerprint);
+      },
+      await startServer(second.server),
+    );
+    const [a, b] = services.map((fingerprint) => {
+      expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+      return fingerprint!.slice(0, 10);
+    });
+    expect(a).not.toBe(b);
+    await openFolder(created.root);
+    const reader = page.locator(".full-reader");
+    const status = reader.locator(".reader-translation-status");
+    await readerPanel().getByRole("button", { name: "中文", exact: true }).click();
+    await expect.poll(() => first.metaCalls.length).toBe(1);
+    await expect(status).toContainText(a);
+    await page.getByRole("button", { name: "在右侧打开 笔记", exact: true }).click();
+    await expect(page.getByRole("region", { name: "右侧窗格" }).getByRole("tab", { selected: true })).toHaveText(
+      "笔记",
+    );
+    await page.getByRole("button", { name: "选择模型", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "选择模型" });
+    await expect(picker).toContainText(`#${a} · 受控翻译服务`);
+    await picker
+      .getByRole("button")
+      .filter({ hasText: `#${b} · 受控翻译服务` })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(async () => (await window.desktop.agent<AgentSettings>({ type: "settings" })).selectedModelId),
+      )
+      .toBe("second");
+    await expect(status).toContainText(a);
+    await expect(status).not.toContainText(b);
+    hold.resolve();
+    await expectTranslationPublished(created.root, revision.revisionId, "双栏在途切换同名服务", first);
+    expect(first.directions).toEqual(["en-zh", "en-zh", "en-zh"]);
+    expect(second.directions).toEqual([]);
+    await expect(status).toContainText(b);
+    await reader
+      .locator(`[data-unit-id="${ids.body}"]`)
+      .getByRole("button", { name: /重译单元/ })
+      .click();
+    await expect(reader).toContainText("乙译：Translations appear");
+    await expect(status).toContainText("单元重译完成");
+    expect(second.calls).toEqual([ids.body]);
+    expect(second.metaCalls).toHaveLength(1);
+    const disk = await readTranslationProjection(created.root, revision.revisionId, "zh");
+    expect(disk.paperTitle?.generator?.serviceFingerprint).toBe(services[1]);
+    expect(
+      Object.fromEntries(disk.units.map((unit) => [unit.unitId, unit.sentences[0].generator?.serviceFingerprint])),
+    ).toEqual({
+      [ids.abstract]: services[0],
+      [ids.body]: services[1],
+    });
+    await reader.getByRole("button", { name: "查看译文来源" }).click();
+    const items = page.getByRole("dialog", { name: "译文来源" }).getByRole("listitem");
+    await expect(items.filter({ hasText: "甲译：We study" })).toContainText(a);
+    await expect(items.filter({ hasText: "乙译：Translations appear" })).toContainText(b);
+    await expect(items.filter({ hasText: "乙译：Progressive Reading" })).toContainText(b);
+  } finally {
+    hold.resolve();
+    await Promise.all([stopServer(first.server), stopServer(second.server)]);
+  }
+});
+
 test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、离线重开与不重复请求", { tag: "@good" }, async () => {
   const { created, ids } = await englishProject("翻译工程", { long: true });
   const abstractHold = Promise.withResolvers<void>();
@@ -1304,10 +1386,13 @@ test("translation 单元重译入口：只替换目标单元；失败单元保�
       expect(ok.calls).toEqual([ids.body]);
       await expect(abstractUnit).toContainText("译文：We study progressive reading");
       await expect(reader.locator(".reader-translation-status")).toContainText("单元重译完成");
-      await expect(bodySentence).toHaveAttribute("title", "译文来源 · 第二翻译服务 · controlled-translate-v2");
+      await expect(bodySentence).toHaveAttribute(
+        "title",
+        /^译文来源 · 第二翻译服务 · controlled-translate-v2 · 服务标识 [0-9a-f]{10}$/,
+      );
       await expect(abstractUnit.locator("[data-sentence-id]").first()).toHaveAttribute(
         "title",
-        "译文来源 · 受控翻译服务 · controlled-translate",
+        /^译文来源 · 受控翻译服务 · controlled-translate · 服务标识 [0-9a-f]{10}$/,
       );
       await reader.getByRole("button", { name: "查看译文来源" }).click();
       const details = page.getByRole("dialog", { name: "译文来源" });

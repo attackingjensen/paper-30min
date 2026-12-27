@@ -5,7 +5,7 @@ import {
   type TranslationSource,
   type TranslationProjection,
 } from "../../shared/translation/contracts";
-import { TranslationService } from "../TranslationTarget";
+import { translationModelLabel, TranslationService } from "../TranslationTarget";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { InlineMessage } from "../ui/Feedback";
@@ -225,9 +225,7 @@ function TranslationSources({ projection, onClose }: { projection: TranslationPr
               generator && (
                 <li key={index} className="tw:rounded-control tw:bg-surface-subtle tw:p-3">
                   <p>{content}</p>
-                  <strong>
-                    {generator.service ?? "旧译文未记录服务名"} · {generator.model}
-                  </strong>
+                  <strong>{translationModelLabel(generator)}</strong>
                   <div className="tw:text-muted">
                     {generator.provider} · 提示词 v{generator.promptVersion} · 协议 v{generator.schemaVersion}
                     {generator.normalizationVersion && <> · 规范化 v{generator.normalizationVersion}</>}

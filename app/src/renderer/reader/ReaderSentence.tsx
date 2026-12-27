@@ -4,6 +4,7 @@ import { createContext, memo, use, useMemo, useState } from "react";
 import katex from "katex";
 import type { ReaderAtom, ReaderInlinePart, ReaderSentence, ReaderUnitContent } from "../../shared/reader/projection";
 import type { TranslationSentenceView, TranslationUnitView } from "../../shared/reader/translation-view";
+import { translationModelLabel } from "../TranslationTarget";
 import { Button } from "../ui/Button";
 
 const desktop = window.desktop;
@@ -75,7 +76,7 @@ function SentenceBody({
     <span
       data-sentence-id={sentence.sentenceId}
       data-translation-status={translation ? status : undefined}
-      title={origin && `译文来源 · ${origin.service ?? origin.provider} · ${origin.model}`}
+      title={origin && `译文来源 · ${translationModelLabel(origin)}`}
       className={status === "stale" ? "reader-sentence-stale" : undefined}
     >
       {renderParts(parts)}

@@ -1,12 +1,22 @@
 import {
   isTranslationLanguage,
+  type TranslationGenerator,
   type TranslationLanguage,
   type TranslationProjection,
 } from "../shared/translation/contracts";
 import { Button } from "./ui/Button";
-import { useModelCatalog } from "./useModelCatalog";
+import { serviceTag, useModelCatalog } from "./useModelCatalog";
 
 export type TranslationTarget = TranslationLanguage | null;
+
+export function translationModelLabel({
+  service,
+  serviceFingerprint,
+  model,
+}: Pick<TranslationGenerator, "service" | "serviceFingerprint" | "model">) {
+  const id = serviceFingerprint ? `服务标识 ${serviceTag(serviceFingerprint)}` : "未记录服务标识";
+  return `${service ?? "旧译文未记录服务名"} · ${model} · ${id}`;
+}
 
 export function TranslationService({
   activeModel,
@@ -15,12 +25,7 @@ export function TranslationService({
   activeModel?: TranslationProjection["activeModel"];
   onSettings?: () => void;
 }) {
-  if (activeModel)
-    return (
-      <span>
-        本次 · {activeModel.service} · {activeModel.model}
-      </span>
-    );
+  if (activeModel) return <span>本次 · {translationModelLabel(activeModel)}</span>;
   return <ConfiguredModel onSettings={onSettings} />;
 }
 
@@ -42,7 +47,8 @@ function ConfiguredModel({ onSettings }: { onSettings?: () => void }) {
     );
   return (
     <span>
-      当前设置 · {service.name} · {model.model}
+      当前设置 ·{" "}
+      {translationModelLabel({ service: service.name, serviceFingerprint: service.fingerprint, model: model.model })}
     </span>
   );
 }
