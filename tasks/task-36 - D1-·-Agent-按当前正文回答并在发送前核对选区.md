@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:40Z'
-updated_date: '2026-12-27T08:45:45Z'
+updated_date: '2026-12-27T09:07:07Z'
 field_updated_at:
   status: '2026-12-27T06:50:03.984Z'
   assignee: '2026-12-27T06:50:03.984Z'
-  content: '2026-12-27T08:45:45.518Z'
+  content: '2026-12-27T09:07:07.794Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -19,6 +19,7 @@ references:
   - app/src/renderer/session-drafts.ts
   - app/tests/desktop-agent-model-electron.spec.ts
   - https://github.com/attackingjensen/paper-30min/pull/224
+  - https://github.com/attackingjensen/paper-30min/pull/229
 documentation:
   - doc-3
   - doc-6
@@ -76,4 +77,6 @@ D1 接入已发布当前正文和选区。初版 7 个受控模型新场景、37
 第一轮独立受控验证捕获存储属性顺序影响目录。改为与正文校验共用阅读顺序，增加反转根章节对象与真实工具响应断言。45 非桌面和 34 Windows 桌面（含 TASK-41 并发停止四例）通过，继续验证双栏切换后发送保留的选区和活动页签。
 
 独立复验 3284d08 发现中译文选区横跨独立公式时仅附原文。4e37f94 已将降级整块中的原句、译句及版本一起核对，重译后拒发且保留输入。16 非桌面、16 Windows Electron 通过。独立工作树原复现同脚本再次执行，实际模型请求和预览均含两侧译文。待最终独立复验和 CI。
+
+PR #229 4e37f94 复核章节顺序及跨公式译文选区，新增 Windows 重译后拒发旧摘录并保留输入。独立 17 非桌面、9 Windows 桌面和旧失败脚本通过，与 #230 组合静态、构建、53 非桌面及 12 桌面通过。首次 CI 52084208254 Ubuntu 通过，Windows 旧会话选择等待超时、R7 历史用户文字多出阅读上下文。暂停合并，排查跨会话持久化与模型输入边界。
 <!-- SECTION:NOTES:END -->
