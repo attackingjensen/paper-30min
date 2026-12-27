@@ -24,19 +24,13 @@ import {
 } from "lucide-react";
 import { AgentMessage } from "./AgentMessage";
 import { AgentReferences } from "./AgentReferences";
+import { selectConfiguredModel, useModelCatalog } from "./useModelCatalog";
 import { ChoiceMenu, ChoiceOption } from "./ui/Choice";
 import { Button, IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
 import type { ChatAttachment } from "../shared/chat-input";
 import "./agent.css";
-import type {
-  AgentCommand,
-  AgentSettings,
-  ChatSession,
-  ChatUpdate,
-  ThinkingLevel,
-  ChatTool,
-} from "../shared/contracts";
+import type { AgentCommand, ChatSession, ChatUpdate, ThinkingLevel, ChatTool } from "../shared/contracts";
 import { mergeChatUpdate } from "../shared/chat-updates";
 
 export function AgentPanel({
@@ -112,7 +106,7 @@ export function AgentPanel({
   }, [root, materialsOpen]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [catalog, setCatalog] = useState<AgentSettings>();
+  const catalog = useModelCatalog(setError);
   const scroll = useRef<HTMLDivElement>(null);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const update = useCallback(
@@ -175,20 +169,6 @@ export function AgentPanel({
       unsubscribe();
     };
   }, [root, update, drafts]);
-  useEffect(() => {
-    let disposed = false;
-    void window.desktop
-      .agent<AgentSettings>({ type: "settings" })
-      .then((value) => {
-        if (!disposed) setCatalog(value);
-      })
-      .catch((e) => {
-        if (!disposed) setError(e.message);
-      });
-    return () => {
-      disposed = true;
-    };
-  }, []);
   const current = sessions.find((s) => s.id === active);
   const detached = listed ? drafts.detached(sessions) : [];
   const sessionOptions = [
@@ -204,13 +184,7 @@ export function AgentPanel({
   const selectedModel = models.find((model) => model.id === catalog?.selectedModelId);
   async function selectModel(modelId: string, thinking?: ThinkingLevel) {
     try {
-      setCatalog(
-        await window.desktop.agent<AgentSettings>({
-          type: "selectModel",
-          modelId,
-          thinking,
-        }),
-      );
+      await selectConfiguredModel(modelId, thinking);
       setError("");
     } catch (e) {
       setError((e as Error).message);

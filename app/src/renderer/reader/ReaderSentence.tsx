@@ -55,6 +55,7 @@ function SentenceBody({
   translation?: TranslationSentenceView;
 }) {
   const status = translation?.status ?? "ready";
+  const origin = translation?.generator;
   const parts = translation && translation.status !== "gap" ? translation.parts : sentence.parts;
   // stale 对照：旧译文显著标识，最新原文可展开查看（原文锚点，不冒充译文）。
   const expansion = status === "stale" ? use(StaleExpansionContext) : null;
@@ -74,6 +75,7 @@ function SentenceBody({
     <span
       data-sentence-id={sentence.sentenceId}
       data-translation-status={translation ? status : undefined}
+      title={origin && `译文来源 · ${origin.service ?? origin.provider} · ${origin.model}`}
       className={status === "stale" ? "reader-sentence-stale" : undefined}
     >
       {renderParts(parts)}

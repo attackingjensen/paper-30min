@@ -23,6 +23,7 @@ import { withProjectWriteLock } from "../src/main/project-writer";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { projectSentenceText } from "../src/shared/document/anchor";
 import type { VerificationRecord } from "../src/shared/verification";
+import { importTranslationService } from "./fixtures/translation-server";
 
 const SAMPLE = path.resolve("tests/fixtures/sample_paper.pdf");
 const TOKEN = "test-baidu-token-never-persist";
@@ -394,7 +395,7 @@ test.afterEach(async () => {
   }
 });
 
-async function createFromHome() {
+async function createFromHome(language?: "zh" | "en") {
   await desktop.evaluate(
     ({ dialog }, paths) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [paths.shift()!] });
@@ -404,6 +405,12 @@ async function createFromHome() {
   await page.getByRole("button", { name: "从 PDF 新建工程", exact: true }).click();
   await page.getByLabel("工程名称", { exact: true }).fill("本地论文");
   await page.getByRole("button", { name: "选择位置", exact: true }).click();
+  const target = page.getByLabel("新建后阅读");
+  await expect(target).toHaveValue("source");
+  if (language) {
+    await target.selectOption(language);
+    await expect(page.getByRole("dialog", { name: "新建工程" })).toContainText("受控翻译服务");
+  }
   await page.getByRole("button", { name: "创建工程", exact: true }).click();
   await expect(confirmDialog()).toContainText("sample_paper.pdf");
   expect(counts.posts).toBe(0);
@@ -427,6 +434,37 @@ async function expectOriginalPage() {
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
 }
+
+test("pdf-import 新建选择英文，上传确认与翻译分开，正文可读前零翻译请求", async () => {
+  results = [() => parseResponse("我们研究科学论文的阅读方法，正文发布后才可以翻译。")];
+  const model = await importTranslationService(page, path.join(sandbox, "本地论文"));
+  try {
+    await createFromHome("en");
+    expect(model.revisions).toEqual([]);
+    await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+    const reader = page.locator(".full-reader");
+    await expect(reader).toHaveAttribute("data-language-view", "en", { timeout: 30000 });
+    await expect.poll(() => model.revisions.length).toBeGreaterThan(0);
+    await expect(reader).toContainText("我们研究科学论文的阅读方法");
+    await expect(reader.locator(".reader-translation-status")).toContainText("英文译文");
+    await expect(reader.locator(".reader-translation-status")).toContainText("可能产生模型费用");
+    expect(counts).toEqual({ posts: 1, queries: 1, downloads: 1 });
+    model.release();
+    await expect(reader).toContainText("译文：我们研究科学论文的阅读方法", { timeout: 30000 });
+    await expect(reader.getByRole("button", { name: "停止翻译" })).toHaveCount(0, { timeout: 30000 });
+    const revision = await reader.getAttribute("data-revision-id");
+    expect(revision).toBeTruthy();
+    expect([...new Set(model.revisions)]).toEqual([revision]);
+    expect([...new Set(model.directions)]).toEqual(["zh-en"]);
+    expect(new Set(model.calls).size).toBe(model.calls.length);
+    const requests = model.revisions.length;
+    await reopenFromHome();
+    await expect(page.locator(".full-reader")).toContainText("译文：我们研究科学论文的阅读方法");
+    expect(model.revisions).toHaveLength(requests);
+  } finally {
+    await model.close();
+  }
+});
 
 test("pdf-import 首页拒绝上传后重开可看原页，手动确认后正文可离线重开", async () => {
   const root = await createFromHome();

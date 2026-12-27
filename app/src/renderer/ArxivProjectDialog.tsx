@@ -2,6 +2,7 @@ import { useRef, useState, type RefObject } from "react";
 import { diagnosticMessage } from "./arxivDiagnostic";
 import { PdfTaskStatus, runPdfImport } from "./PdfTaskStatus";
 import { ProjectLocation } from "./ProjectLocation";
+import { TranslationTargetField, type TranslationTarget } from "./TranslationTarget";
 import type { ArxivReference, ImportDiagnostic } from "../shared/arxiv";
 import type { PdfParseTaskRecord } from "../shared/parsing";
 import type {
@@ -41,7 +42,7 @@ interface ArxivProjectDialogProps {
     cancelLabel?: string;
   }) => Promise<boolean>;
   onRecovery: (root: string) => Promise<void>;
-  onCreated: (root: string, parent: string, makeDefault: boolean) => Promise<void>;
+  onCreated: (root: string, parent: string, makeDefault: boolean, language: TranslationTarget) => Promise<void>;
   onClose: () => void;
 }
 
@@ -73,6 +74,7 @@ export function ArxivProjectDialog({
   const [name, setName] = useState(recovery?.name ?? "");
   const [parent, setParent] = useState(recovery?.parent ?? initialParent);
   const [makeDefault, setMakeDefault] = useState(recovery ? false : initialMakeDefault);
+  const [language, setLanguage] = useState<TranslationTarget>(null);
   const [root, setRoot] = useState(recovery?.root ?? "");
   const [reference, setReference] = useState<ArxivReference | null>(recovery?.reference ?? null);
   const [diagnostic, setDiagnostic] = useState<ImportDiagnostic | null>(recovery?.diagnostic ?? null);
@@ -96,7 +98,7 @@ export function ArxivProjectDialog({
     setError("");
     setNotice("");
     try {
-      await onCreated(root, parent, makeDefault);
+      await onCreated(root, parent, makeDefault, language);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -124,7 +126,7 @@ export function ArxivProjectDialog({
       setRoot(result.root);
       if (result.ok) {
         setPublished(true);
-        await onCreated(result.root, parent, makeDefault);
+        await onCreated(result.root, parent, makeDefault, language);
         return;
       }
       if (result.diagnostic.code === "arxiv-import-create-failed") {
@@ -157,7 +159,7 @@ export function ArxivProjectDialog({
     if (result.outcome === "published") {
       setPdfTask(null);
       setPublished(true);
-      await onCreated(root, parent, makeDefault);
+      await onCreated(root, parent, makeDefault, language);
       return;
     }
     if (result.outcome === "cancelled") {
@@ -342,6 +344,7 @@ export function ArxivProjectDialog({
           />
         </>
       )}
+      <TranslationTargetField value={language} disabled={busy} onChange={setLanguage} />
       {!published && diagnostic && (
         <InlineMessage variant="error" className="arxiv-diagnostic">
           <strong>{diagnosticMessage(diagnostic)}</strong>
