@@ -1,9 +1,15 @@
 ---
 id: TASK-34
 title: C4 · 在修正页合并或移动段落并替换图像
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:28Z'
+updated_date: '2026-12-27T07:20:41Z'
+field_updated_at:
+  status: '2026-12-27T07:20:41.125Z'
+  assignee: '2026-12-27T07:20:41.125Z'
+  content: '2026-12-27T07:20:41.125Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -26,6 +32,9 @@ ordinal: 18000
 workflow_history:
   - at: '2026-12-27T06:37:29Z'
     status: To Do
+  - at: '2026-12-27T07:20:41Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -41,3 +50,9 @@ workflow_history:
 - [ ] #3 取消或基线变化时保留草稿与原版本，只有用户确认且重新校验成功才发布。往返恢复语言和位置，失效目标给出原因和合理回退。
 - [ ] #4 Windows Electron 串联预览、拒绝、并发修订、确认与重开。复核 TASK-3 的删除目标后阅读位置偶发错误，记录恢复时序与限制。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+围绕既有正文修正与影响预览，将合并、移动和安全换图贯通到读者独立修正页。覆盖重查基线、拒绝、草稿保留、发布与重开，追查 TASK-3 删除后的定位时序。
+<!-- SECTION:PLAN:END -->
