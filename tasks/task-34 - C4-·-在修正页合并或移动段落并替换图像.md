@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:28Z'
-updated_date: '2026-12-27T07:54:48Z'
+updated_date: '2026-12-27T08:13:17Z'
 field_updated_at:
   status: '2026-12-27T07:20:41.125Z'
   assignee: '2026-12-27T07:20:41.125Z'
-  content: '2026-12-27T07:54:48.965Z'
+  content: '2026-12-27T08:13:17.773Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -61,4 +61,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 工程层提交 74b3229。结构修正初轮 71 项契约、5 项 Windows Electron 通过。TASK-3 删除定位在基线完成 7 次，另 1 次 worker 0 ms 退出；处理后单 worker 连续 8/8 通过。位置保存为 2554，提交后仍为 2554，刷新后 167–319 ms 归零，201–409 ms 出现新正文和失效提示，两帧后仍为 0。未复现旧记录 3168 卡住，保留原等待与断言。
+
+10af61b 独立验证 91 契约、10 桌面通过，删除定位又复测 5/5，独立采样从 1682 经 116ms 到 0，154ms 出现修订与提示，182ms 三帧稳定。另构造多句合并发现预览与实际阅读的句间空格不一致，移动小节最后一段也未计退役标题译文。补齐两项、交叉引用处理及必填预览影响复核后再验收。
 <!-- SECTION:NOTES:END -->
