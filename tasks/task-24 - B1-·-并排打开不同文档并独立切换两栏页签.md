@@ -5,10 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:11Z'
-updated_date: '2026-12-27T06:49:59Z'
+updated_date: '2026-12-27T06:56:36Z'
 field_updated_at:
   status: '2026-12-27T06:49:59.583Z'
   assignee: '2026-12-27T06:49:59.583Z'
+  content: '2026-12-27T06:56:36.589Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -47,3 +48,9 @@ workflow_history:
 - [ ] #3 切栏和切页不重置另一侧的阅读位置或输入，选区操作只作用于活动视图。右侧 Agent 的会话、附件、未发消息和进行中的回复不受影响。
 - [ ] #4 在 Windows Electron 用格式 2 工程实测单栏到双栏、左向与右向侧开、重复打开、打开失败、键盘焦点及窄窗，记录可见结果。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在 feat/task-24-panes 分支建立按视图区分的双栏状态。先验证普通打开与侧开规则，再用格式 2 工程核对左右切换、失败、焦点、窄窗和 Agent 连续性。保留原有单栏存储兼容，完整现场恢复由 TASK-29 交付。
+<!-- SECTION:PLAN:END -->
