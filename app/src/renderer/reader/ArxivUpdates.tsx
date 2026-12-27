@@ -11,6 +11,7 @@ import { diagnosticMessage } from "../arxivDiagnostic";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { InlineMessage } from "../ui/Feedback";
+import type { SourcePreview } from "./ConflictHost";
 
 const desktop = window.desktop;
 
@@ -32,10 +33,6 @@ interface Source {
   facts: { canonicalId: string | null };
   snapshot: Record<string, unknown>;
 }
-
-export type ArxivPreview = Extract<ArxivUpdateCandidateCommandResult, { outcome: "candidate" }> & {
-  canonicalId: string;
-};
 
 function updateFailure(diagnostic: ImportDiagnostic) {
   switch (diagnostic.code) {
@@ -82,7 +79,7 @@ function describe(action: Action, current: string) {
   }
 }
 
-export function useArxivUpdate(source: Source | null, onPreview: (preview: ArxivPreview) => void) {
+export function useArxivUpdate(source: Source | null, onPreview: (preview: SourcePreview) => void) {
   const [status, setStatus] = useState<Status | null>(null);
   const pending = useRef<{ id: string; cancellable: boolean } | null>(null);
   const busy = status?.phase === "running" || status?.phase === "stopping";
@@ -183,7 +180,7 @@ export function useArxivUpdate(source: Source | null, onPreview: (preview: Arxiv
             ? action.snapshot.canonicalId
             : current;
       setStatus(null);
-      onPreview({ ...result, canonicalId });
+      onPreview({ ...result, source: { kind: "arxiv", canonicalId } });
     } catch (error) {
       if (pending.current === operation) {
         const reason = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");

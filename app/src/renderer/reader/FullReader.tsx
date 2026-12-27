@@ -46,7 +46,7 @@ import { summarizeVerification, type VerificationRecord } from "../../shared/ver
 import { SourcePanel, sourcePanelFacts, type SourcePanelFacts } from "./SourcePanel";
 import { ReaderVerification } from "./ReaderVerification";
 import { CorrectionPage } from "./CorrectionPage";
-import { ConflictHost } from "./ConflictHost";
+import { ConflictHost, type SourcePreview } from "./ConflictHost";
 import { ReadingLanguage, TranslationControls } from "./TranslationControls";
 import { TranslationSession, type TranslationRequest } from "./translation-session";
 import { StaleExpansionProvider, UnitBody, type StaleExpansionStore } from "./ReaderSentence";
@@ -55,7 +55,8 @@ import { Dialog } from "../ui/Dialog";
 import { ReaderAnnotations, selectionExcerpt } from "./ReaderAnnotations";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
-import { useArxivUpdate, type ArxivPreview } from "./ArxivUpdates";
+import { useArxivUpdate } from "./ArxivUpdates";
+import { usePdfUpdate } from "./PdfUpdates";
 import type { TranslationProjection, TranslationRawProjection } from "../../shared/translation/contracts";
 import type { TranslationUnitView } from "../../shared/reader/translation-view";
 import type { TranslationStartCommandResult } from "../../shared/contracts";
@@ -598,8 +599,9 @@ export function FullReader({
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
   const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedTarget);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
-  const [preview, setPreview] = useState<ArxivPreview | null>(null);
+  const [preview, setPreview] = useState<SourcePreview | null>(null);
   const update = useArxivUpdate(state, setPreview);
+  const pdfUpdate = usePdfUpdate(state, setPreview);
   const [localEpoch, setLocalEpoch] = useState(0);
   const [translations] = useState(() => {
     const session = new TranslationSession();
@@ -1233,6 +1235,7 @@ export function FullReader({
           <FileSearch /> 来源与诊断
         </Menu.Item>
         {update.menu}
+        {pdfUpdate.menu}
       </DocumentActions>
     </>
   );
@@ -1393,14 +1396,17 @@ export function FullReader({
         </Dialog>
       )}
       {update.picker}
+      {pdfUpdate.dialog}
       {preview && (
         <ConflictHost
           root={root}
-          candidate={preview.candidate}
-          sourceLabel={"arXiv " + preview.canonicalId}
-          warnings={preview.warnings}
+          {...preview}
           currentTree={state.tree}
-          onCandidateChange={(candidate) => setPreview({ ...preview, candidate })}
+          onChange={(change) =>
+            setPreview((active) =>
+              active?.candidate.revisionId === preview.candidate.revisionId ? { ...active, ...change } : active,
+            )
+          }
           onClose={() => setPreview(null)}
           onPublished={() => {
             setPreview(null);
@@ -1428,6 +1434,7 @@ export function FullReader({
       />
       <footer className="reader-feedback">
         {update.feedback}
+        {pdfUpdate.feedback}
         {language && (translationState.status || translationBusy) && (
           <InlineMessage className="reader-translation-status">
             {translationState.status}
