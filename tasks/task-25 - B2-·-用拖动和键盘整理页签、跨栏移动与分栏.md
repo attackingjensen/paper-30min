@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:41Z'
-updated_date: '2026-12-27T08:28:50Z'
+updated_date: '2026-12-27T08:45:55Z'
 field_updated_at:
   status: '2026-12-27T08:28:50.983Z'
   assignee: '2026-12-27T08:28:50.983Z'
-  content: '2026-12-27T08:28:50.983Z'
+  content: '2026-12-27T08:45:55.192Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -53,3 +53,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 以页签实例为移动单位，统一键盘、菜单、指针拖放的重排和分栏规则，保留输入与阅读位置。Windows 隐藏窗口验证真实拖动与取消、空栏收尾、焦点和窄窗。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+单 worker 隐藏 Electron 已验证实际拖动、取消、左右分栏、跨栏、窄窗、阅读位置及修正和冲突输入保留。复现后台还原修正页抢焦点，针对主动进入与被动恢复区分处理。
+<!-- SECTION:NOTES:END -->
