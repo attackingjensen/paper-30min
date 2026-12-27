@@ -30,6 +30,10 @@ export interface MarkdownView {
 export const isMarkdown = (path?: string) => !!path && /\.(md|markdown)$/i.test(path);
 export const isDirty = (draft: MarkdownDraft) => !!draft.file && draft.text !== draft.file.text;
 
+function createDraft(path: string, file?: MarkdownFile): MarkdownDraft {
+  return { path, file, text: file?.text ?? "", revision: 0, readId: 0, loading: !file, saving: false, error: "" };
+}
+
 export type ResultDrafts = Extract<ProjectQuery, { type: "coreResultCards" }>["drafts"];
 const noUnsavedDrafts: ResultDrafts = [];
 
@@ -105,15 +109,7 @@ export function useMarkdownDocuments(
       if (!isMarkdown(tab.path)) continue;
       let draft = drafts.get(tab.path!);
       if (!draft) {
-        draft = {
-          path: tab.path!,
-          revision: 0,
-          readId: 0,
-          text: "",
-          loading: true,
-          saving: false,
-          error: "",
-        };
+        draft = createDraft(tab.path!);
         drafts.set(tab.path!, draft);
         void sync(draft);
       }
@@ -216,6 +212,9 @@ export function useMarkdownDocuments(
     drafts,
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
     views,
+    open(path: string, file: MarkdownFile) {
+      if (!drafts.has(path)) drafts.set(path, createDraft(path, file));
+    },
     refreshForResult(path: string) {
       const draft = drafts.get(path);
       if (!draft || draft.loading || isDirty(draft)) return;

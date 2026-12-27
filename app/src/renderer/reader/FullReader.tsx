@@ -488,7 +488,53 @@ interface SelectionToolbarState {
   selection: ReaderSelection | null;
 }
 
+export async function readPaper(root: string, revision: ProjectRevisionContext["revision"]): Promise<ReaderState> {
+  const [tree, snapshot, context] = await Promise.all([
+    desktop.query({
+      type: "coreReadDocument",
+      root,
+      revisionId: revision.revisionId,
+      tree: "document",
+    }),
+    desktop.query({
+      type: "coreReadSource",
+      root,
+      sourceSnapshotId: revision.sourceSnapshotId,
+    }),
+    desktop.query({
+      type: "coreReadRevisionContext",
+      root,
+      revisionId: revision.revisionId,
+    }),
+  ]);
+  let pdf = snapshot.kind === "pdf" ? snapshot : null;
+  if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
+    const parent = await desktop
+      .query({
+        type: "coreReadSource",
+        root,
+        sourceSnapshotId: snapshot.parentSourceSnapshotId,
+      })
+      .catch(() => null);
+    if (parent?.kind === "pdf") pdf = parent;
+  }
+  const projection = buildReaderProjection(tree);
+  return {
+    root,
+    revisionId: revision.revisionId,
+    tree,
+    projection,
+    blocks: prepareBlocks(projection),
+    index: buildSelectionIndex(projection),
+    facts: sourcePanelFacts(snapshot, context.revision, pdf),
+    context,
+    snapshot,
+  };
+}
+
 export function FullReader({
+  active,
+  initial,
   drafts,
   toolbarHost,
   onClose,
@@ -503,6 +549,8 @@ export function FullReader({
   savedPosition = null,
   onPosition,
 }: {
+  active: boolean;
+  initial?: ReaderState;
   root: string;
   drafts: CorrectionDrafts;
   toolbarHost: HTMLDivElement | null;
@@ -520,6 +568,7 @@ export function FullReader({
   /** 位置捕获回调：workspace 决定持久化时机；reader 不直接写文件。 */
   onPosition?: (position: ReadingPosition) => void;
 }) {
+  const prepared = useRef(initial);
   const [state, setState] = useState<ReaderState | null>(null);
   const [copyError, setCopyError] = useState("");
   const [resultEpoch, setResultEpoch] = useState(0);
@@ -698,9 +747,10 @@ export function FullReader({
   useEffect(() => {
     let disposed = false;
     (async () => {
-      const core = await desktop.query({ type: "coreOpen", root });
+      const first = prepared.current;
+      prepared.current = undefined;
+      const revision = first?.context.revision ?? (await desktop.query({ type: "coreOpen", root })).currentRevision;
       if (disposed) return;
-      const revision = core.currentRevision;
       if (revision && stateRef.current?.root === root && stateRef.current.revisionId === revision.revisionId) {
         refreshSidecars();
         return;
@@ -718,51 +768,8 @@ export function FullReader({
         return;
       }
       setStatus("loading");
-      const [tree, snapshot, context] = await Promise.all([
-        desktop.query({
-          type: "coreReadDocument",
-          root,
-          revisionId: revision.revisionId,
-          tree: "document",
-        }),
-        desktop.query({
-          type: "coreReadSource",
-          root,
-          sourceSnapshotId: revision.sourceSnapshotId,
-        }),
-        desktop.query({
-          type: "coreReadRevisionContext",
-          root,
-          revisionId: revision.revisionId,
-        }),
-      ]);
+      const next = first ?? (await readPaper(root, revision));
       if (disposed) return;
-      let pdf = snapshot.kind === "pdf" ? snapshot : null;
-      if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
-        const parent = await desktop
-          .query({
-            type: "coreReadSource",
-            root,
-            sourceSnapshotId: snapshot.parentSourceSnapshotId,
-          })
-          .catch(() => null);
-        if (disposed) return;
-        if (parent?.kind === "pdf") pdf = parent;
-      }
-      // 结构校验由主进程读取路径承担；渲染层对受损 current 仍按投影防御
-      // （危险链接降级、raw 白名单消毒），不以拒绝渲染代替安全降级。
-      const projection = buildReaderProjection(tree);
-      const next: ReaderState = {
-        root,
-        revisionId: revision.revisionId,
-        tree,
-        projection,
-        blocks: prepareBlocks(projection),
-        index: buildSelectionIndex(projection),
-        facts: sourcePanelFacts(snapshot, context.revision, pdf),
-        context,
-        snapshot,
-      };
       translations.document(next);
       setState(next);
       setStatus("ready");
@@ -793,7 +800,7 @@ export function FullReader({
   const refreshSelection = useCallback(() => {
     const article = articleRef.current;
     const current = state;
-    if (!article || !current) return;
+    if (!active || !article || !current) return;
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
       setToolbar(null);
@@ -876,15 +883,19 @@ export function FullReader({
       view: inTranslation ? "translation" : "source",
       selection: annotationSelection,
     });
-  }, [state, language, translation, translationIndex]);
+  }, [active, state, language, translation, translationIndex]);
 
   useEffect(() => {
+    if (!active) {
+      setToolbar(null);
+      return;
+    }
     if (status !== "ready" || correctingUnit) return;
     document.addEventListener("selectionchange", refreshSelection);
     return () => {
       document.removeEventListener("selectionchange", refreshSelection);
     };
-  }, [status, refreshSelection, correctingUnit]);
+  }, [active, status, refreshSelection, correctingUnit]);
 
   useLayoutEffect(() => {
     const article = articleRef.current;
@@ -1427,7 +1438,7 @@ export function FullReader({
           </InlineMessage>
         )}
       </footer>
-      {toolbar && (
+      {active && toolbar && (
         <SelectionToolbar range={toolbar.range} onDismiss={dismissSelection}>
           {toolbar.degraded && (
             <span className="reader-selection-degraded" role="note">

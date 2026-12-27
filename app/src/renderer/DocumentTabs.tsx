@@ -1,7 +1,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { Check, ChevronDown, ExternalLink, FileText, MoreHorizontal, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { DocumentTab } from "../shared/contracts";
+import type { WorkspaceTab } from "./workspace";
 import { IconButton } from "./ui/Button";
 import { isDirty, type MarkdownDraft } from "./useMarkdownDocuments";
 
@@ -45,14 +45,15 @@ export function DocumentActions({
 }
 
 interface DocumentTabsProps {
-  tabs: DocumentTab[];
+  tabs: WorkspaceTab[];
   active: string;
+  focused: boolean;
   drafts: ReadonlyMap<string, MarkdownDraft>;
-  onOpen: (tab: DocumentTab) => void;
+  onOpen: (tab: WorkspaceTab) => void;
   onClose: (key: string) => void;
 }
 
-export function DocumentTabs({ tabs, active, drafts, onOpen, onClose }: DocumentTabsProps) {
+export function DocumentTabs({ tabs, active, focused, drafts, onOpen, onClose }: DocumentTabsProps) {
   const list = useRef<HTMLDivElement>(null);
   const previousCount = useRef(tabs.length);
   const [overflow, setOverflow] = useState(false);
@@ -60,7 +61,7 @@ export function DocumentTabs({ tabs, active, drafts, onOpen, onClose }: Document
   useLayoutEffect(() => {
     const strip = list.current!;
     const selected = strip.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-    if (tabs.length < previousCount.current) (selected ?? strip).focus({ preventScroll: true });
+    if (focused && tabs.length < previousCount.current) (selected ?? strip).focus({ preventScroll: true });
     previousCount.current = tabs.length;
     const reveal = () => {
       setOverflow(strip.scrollWidth > strip.parentElement!.clientWidth);
@@ -70,7 +71,7 @@ export function DocumentTabs({ tabs, active, drafts, onOpen, onClose }: Document
     observer.observe(strip);
     reveal();
     return () => observer.disconnect();
-  }, [active, tabs.length]);
+  }, [active, tabs.length, focused]);
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     if (event.key === "Delete") {
@@ -110,7 +111,12 @@ export function DocumentTabs({ tabs, active, drafts, onOpen, onClose }: Document
                 <span>{tab.title}</span>
                 {draft && isDirty(draft) && "•"}
               </button>
-              <IconButton label={`关闭 ${tab.title}`} tabIndex={selected ? 0 : -1} onClick={() => onClose(tab.key)}>
+              <IconButton
+                label={`关闭 ${tab.title}`}
+                tabIndex={selected ? 0 : -1}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => onClose(tab.key)}
+              >
                 <X />
               </IconButton>
             </div>
