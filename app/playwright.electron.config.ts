@@ -1,5 +1,3 @@
-// Electron 44 在首次导入时下载并解压，先由主进程完成，避免两个测试进程同时写入 dist。
-import "electron";
 import { defineConfig } from "@playwright/test";
 import baseConfig, { testOutputRoot } from "./playwright.config";
 
@@ -9,6 +7,7 @@ const interactive = process.env.PAPER30MIN_TEST_WINDOW === "visible" || process.
 export default defineConfig({
   ...baseConfig,
   testMatch: [/.*-electron\.spec\.ts$/, /.*desktop\.spec\.ts$/],
+  globalSetup: "./scripts/prepare-electron.mjs",
   workers: interactive ? 1 : 2,
   fullyParallel: !interactive,
   projects: [
