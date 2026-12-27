@@ -25,6 +25,7 @@ import type {
 import type { DocumentTree } from "../src/shared/document/tree";
 import { unitEditText } from "../src/shared/document/correction";
 import { withProjectWriteLock } from "../src/main/project-writer";
+import { readTranslationProjection } from "../src/main/translation/store";
 
 let sandbox: string;
 let desktop: ElectronApplication;
@@ -1752,6 +1753,41 @@ async function observeTranslationCommands(failStart = false) {
   }, failStart);
 }
 
+async function expectTranslationPublished(
+  root: string,
+  revisionId: string,
+  scenario: string,
+  requests: { calls: string[]; metaCalls: string[] },
+) {
+  const reader = page.locator(".full-reader");
+  await expect(reader.getByRole("button", { name: "停止翻译" })).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: /补译缺口/ })).toHaveCount(0);
+  await expect(reader.locator('[data-translation-status="ready"]')).toHaveCount(2);
+  await expect(reader).not.toContainText("正在生成");
+  const disk = await readTranslationProjection(root, revisionId, "zh");
+  const runtime = await query<TranslationReadCommandResult>({
+    type: "coreTranslationRead",
+    root,
+    revisionId,
+    language: "zh",
+  });
+  expect(runtime.running).toBe(false);
+  expect(disk.task).toMatchObject({ status: "finished", gaps: [] });
+  expect(disk.units.flatMap((unit) => unit.sentences.map((sentence) => sentence.status))).toEqual(["ready", "ready"]);
+  expect(runtime.translationRevision).toBe(disk.translationRevision);
+  console.log(
+    "translation-replay",
+    JSON.stringify({
+      scenario,
+      units: requests.calls.length,
+      meta: requests.metaCalls.length,
+      disk: disk.task,
+      running: runtime.running,
+      ready: await reader.locator('[data-translation-status="ready"]').count(),
+    }),
+  );
+}
+
 async function checkLanguageSwitch(refresh: boolean | "focus") {
   const { created, ids, revision } = await englishProject("切换语言");
   const { server, calls, metaCalls } = controlledServer({});
@@ -1813,6 +1849,7 @@ async function checkLanguageSwitch(refresh: boolean | "focus") {
     );
     await expect(reader).not.toContainText("正在读取译文");
     await expect(reader).not.toContainText("正在生成");
+    await expectTranslationPublished(created.root, revision.revisionId, `生成状态-${refresh}`, { calls, metaCalls });
     await readerPanel().getByRole("button", { name: "原文", exact: true }).click();
     await chinese.click();
     await expect(reader.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText(
@@ -1892,7 +1929,8 @@ test("translation 在途切换不停止，回到运行中的语言不重复启�
 test("translation 回切后最后一个单元失败，没有新译文也能结束等待", async () => {
   const { created, ids, revision } = await englishProject("回切后任务落定");
   const body = Promise.withResolvers<void>();
-  const { server, calls } = controlledServer({ holdUnit: new Map([[ids.body, body.promise]]), failUnit: ids.body });
+  const options = { holdUnit: new Map([[ids.body, body.promise]]), failUnit: ids.body };
+  const { server, calls, metaCalls } = controlledServer(options);
   try {
     await configureModel(await startServer(server));
     await openFolder(created.root);
@@ -1913,6 +1951,24 @@ test("translation 回切后最后一个单元失败，没有新译文也能结�
     await expect(reader).not.toContainText("正在生成");
     expect(await commands.jsonValue()).toEqual(["coreTranslationStart"]);
     expect(calls.filter((id) => id === ids.body)).toHaveLength(2);
+    const failed = await readTranslationProjection(created.root, revision.revisionId, "zh");
+    expect(failed.task).toMatchObject({ status: "finished", gaps: [{ unitId: ids.body }] });
+    options.failUnit = "";
+    const repair = Promise.withResolvers<void>();
+    options.holdUnit.set(ids.body, repair.promise);
+    try {
+      await reader.getByRole("button", { name: /补译缺口/ }).click();
+      await expect.poll(() => calls.filter((id) => id === ids.body).length).toBe(3);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(reader.getByRole("button", { name: "停止翻译" })).toBeVisible();
+    } finally {
+      repair.resolve();
+    }
+    await expect(reader.locator(`[data-sentence-id="${ids.bodySentence}"]`)).toContainText("译文：Translations");
+    await expectTranslationPublished(created.root, revision.revisionId, "最后一个缺口手动补译", { calls, metaCalls });
+    expect(calls.filter((id) => id === ids.body)).toHaveLength(3);
+    expect(calls.filter((id) => id === ids.abstract)).toHaveLength(1);
+    expect(metaCalls).toHaveLength(1);
   } finally {
     body.resolve();
     await stopServer(server);
