@@ -22,7 +22,12 @@ import { candidateWarnings, loadUpdateCandidate, resolveStoredCandidateConflict 
 import { createVerification, previewVerification, readVerificationRecords } from "./pdf/verification.js";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
 import { importArxivPdfFallback } from "./pdf/fallback-import.js";
-import { listBaiduPdfParseTasks, stopBaiduPdfParse, type BaiduPdfParseConfig } from "./parsing/baidu-task.js";
+import {
+  findBatchParseSnapshot,
+  listBaiduPdfParseTasks,
+  stopBaiduPdfParse,
+  type BaiduPdfParseConfig,
+} from "./parsing/baidu-task.js";
 import {
   importPdfToCurrent,
   publishParseCandidate,
@@ -179,8 +184,24 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       const candidate = await loadUpdateCandidate({ root: command.root, revisionId: command.revisionId });
       return { ...candidateSummary(candidate), warnings: candidateWarnings(candidate) };
     }
-    case "corePdfTasks":
-      return listBaiduPdfParseTasks(command.root);
+    case "corePdfTasks": {
+      const records = await listBaiduPdfParseTasks(command.root);
+      for (const task of records) {
+        if (
+          !task.baseRevision ||
+          !task.responseSha256 ||
+          task.parseSourceSnapshotId ||
+          ["failed", "remote-failed", "candidate-complete"].includes(task.phase)
+        )
+          continue;
+        const snapshot = await findBatchParseSnapshot(command.root, task);
+        if (snapshot) {
+          task.parseSourceSnapshotId = snapshot.sourceSnapshotId;
+          task.sanitizedSha256 = snapshot.sanitizedSha256;
+        }
+      }
+      return records;
+    }
     case "corePdfPreviewVerification":
       return previewVerification(command).catch(reportVerificationFailure);
     case "corePdfReadVerification":

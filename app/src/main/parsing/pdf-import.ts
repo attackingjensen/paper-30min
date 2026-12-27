@@ -450,6 +450,8 @@ export async function reconvertParseCandidate(input: {
     setBatch(task.parseBatchId);
     const snapshot = await findBatchParseSnapshot(opened.root, task);
     if (!snapshot) throw new Error("解析快照缺失，不能离线重新转换；不自动重新上传。");
+    task.parseSourceSnapshotId = snapshot.sourceSnapshotId;
+    task.sanitizedSha256 = snapshot.sanitizedSha256;
     const resuming = task.baseRevision && task.phase !== "candidate-complete";
     const revisionId =
       resuming && task.baseRevision === input.baseRevision && task.candidateRevisionId
@@ -464,9 +466,8 @@ export async function reconvertParseCandidate(input: {
       signal,
     });
     if (resuming) {
-      task.parseSourceSnapshotId = snapshot.sourceSnapshotId;
-      task.sanitizedSha256 = snapshot.sanitizedSha256;
       task.candidateRevisionId = candidate.revisionId;
+      task.baseRevision = candidate.baseRevision;
       task.phase = "candidate-complete";
       delete task.diagnostic;
       await saveTask(opened.root, task);

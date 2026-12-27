@@ -13,6 +13,7 @@ import {
   readRevisionDocument,
 } from "../src/main/project-core";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
+import { dispatchCoreCommand } from "../src/main/core-commands";
 import { createVerification, readVerificationRecords } from "../src/main/pdf/verification";
 import type { BaiduPdfParseConfig } from "../src/main/parsing/baidu-task";
 import {
@@ -335,6 +336,17 @@ test("pdf-import 重解析：发布前 current 已变化时保留候选并拒绝
   expect(projectSentenceText(current, otherSentence)).toBe("Other concurrent edit");
   // 候选与解析快照保留，可在重新核对基线后再次合并。
   expect((await parseSnapshots()).length).toBe(2);
+  const { parseBatchId } = reparse.task;
+  await fs.writeFile(taskPath(parseBatchId), JSON.stringify({ ...reparse.task, phase: "converting" }));
+  const restored = await reconvertParseCandidate({ root, parseBatchId, baseRevision: otherRevision.revisionId });
+  expect(restored.baseRevision).toBe(otherRevision.revisionId);
+  expect(await readTaskRecord(parseBatchId)).toMatchObject({
+    phase: "candidate-complete",
+    candidateRevisionId: restored.revisionId,
+    baseRevision: otherRevision.revisionId,
+  });
+  expect(await currentRevisionId()).toBe(otherRevision.revisionId);
+  expect(counts).toEqual({ posts: 2, queries: 2, downloads: 2 });
 });
 
 test("pdf-import 重解析：拒绝上传确认不产生 POST 或任务记录", async () => {
@@ -465,6 +477,44 @@ test("pdf-import 本地转换中断后离线重转沿用原候选，完成后可
     outcome: "cancelled",
   });
   expect(await currentRevisionId()).toBe(baseRevision);
+  expect(counts).toEqual({ posts: 2, queries: 2, downloads: 2 });
+});
+
+test("pdf-import 解析快照发布后关联中断：任务查询核对批次摘要并提供离线恢复", async () => {
+  const counts: ControlledCounts = { posts: 0, queries: 0, downloads: 0 };
+  const endpoint = await controlledParseService(
+    [() => parseResponse("Second page text"), () => parseResponse("Second page text v2")],
+    counts,
+  );
+  const source = { root, sourceSnapshotId, config: config(endpoint), confirmUpload: () => true };
+  const first = await importPdfToCurrent(source);
+  if (first.outcome !== "published") throw new Error("import did not publish");
+  const preview = await reparsePdfToCandidate({ ...source, baseRevision: first.revision.revisionId });
+  if (preview.outcome !== "candidate") throw new Error("reparse did not form candidate");
+  const { parseBatchId } = preview.task;
+  const interrupted: PdfParseTaskRecord = { ...preview.task, phase: "downloaded" };
+  delete interrupted.parseSourceSnapshotId;
+  delete interrupted.sanitizedSha256;
+  delete interrupted.candidateRevisionId;
+  const record = JSON.stringify(interrupted);
+  await fs.writeFile(taskPath(parseBatchId), record);
+  const tasks = (await dispatchCoreCommand({ type: "corePdfTasks", root })) as PdfParseTaskRecord[];
+  expect(tasks.find((task) => task.parseBatchId === parseBatchId)).toMatchObject({
+    parseSourceSnapshotId: preview.task.parseSourceSnapshotId,
+    sanitizedSha256: preview.task.sanitizedSha256,
+  });
+  expect(await fs.readFile(taskPath(parseBatchId), "utf8")).toBe(record);
+  await fs.writeFile(taskPath(parseBatchId), JSON.stringify({ ...interrupted, responseSha256: "0".repeat(64) }));
+  await expect(dispatchCoreCommand({ type: "corePdfTasks", root })).rejects.toThrow(/解析快照与任务记录不符/);
+  await fs.writeFile(taskPath(parseBatchId), record);
+  const restored = await reconvertParseCandidate({ root, parseBatchId, baseRevision: first.revision.revisionId });
+  expect(restored.document).toEqual(preview.candidate.document);
+  expect(await readTaskRecord(parseBatchId)).toMatchObject({
+    phase: "candidate-complete",
+    parseSourceSnapshotId: preview.task.parseSourceSnapshotId,
+    candidateRevisionId: restored.revisionId,
+  });
+  expect(await currentRevisionId()).toBe(first.revision.revisionId);
   expect(counts).toEqual({ posts: 2, queries: 2, downloads: 2 });
 });
 
