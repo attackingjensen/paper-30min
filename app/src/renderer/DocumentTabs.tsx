@@ -1,7 +1,18 @@
 import { Menu } from "@base-ui/react/menu";
-import { Check, ChevronDown, ExternalLink, FileText, MoreHorizontal, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { WorkspaceTab } from "./workspace";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Columns2,
+  ExternalLink,
+  FileText,
+  MoreHorizontal,
+  X,
+} from "lucide-react";
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import type { Side, TabPlacement, WorkspaceTab } from "./workspace";
+import { useTabDrag } from "./useTabDrag";
 import { IconButton } from "./ui/Button";
 import { isDirty, type MarkdownDraft } from "./useMarkdownDocuments";
 
@@ -47,36 +58,76 @@ export function DocumentActions({
 interface DocumentTabsProps {
   tabs: WorkspaceTab[];
   active: string;
-  focused: boolean;
+  otherSide?: Side;
+  focusRequest?: number;
   drafts: ReadonlyMap<string, MarkdownDraft>;
   onOpen: (tab: WorkspaceTab) => void;
+  onMove: (key: string, to: TabPlacement) => void;
   onClose: (key: string) => void;
 }
 
-export function DocumentTabs({ tabs, active, focused, drafts, onOpen, onClose }: DocumentTabsProps) {
+function placements(index: number, count: number, otherSide?: Side) {
+  const options: { label: string; side: Side; to: TabPlacement }[] = [];
+  if (index > 0) options.push({ label: "向左移动一位", side: "left", to: { kind: "reorder", index: index - 1 } });
+  if (index < count - 1)
+    options.push({ label: "向右移动一位", side: "right", to: { kind: "reorder", index: index + 1 } });
+  if (otherSide) {
+    options.push({
+      label: otherSide === "left" ? "移到左侧窗格" : "移到右侧窗格",
+      side: otherSide,
+      to: { kind: "across" },
+    });
+  } else if (count > 1) {
+    options.push(
+      { label: "向左分栏", side: "left", to: { kind: "split", side: "left" } },
+      { label: "向右分栏", side: "right", to: { kind: "split", side: "right" } },
+    );
+  }
+  return options;
+}
+
+export function DocumentTabs({
+  tabs,
+  active,
+  otherSide,
+  focusRequest,
+  drafts,
+  onOpen,
+  onMove,
+  onClose,
+}: DocumentTabsProps) {
   const list = useRef<HTMLDivElement>(null);
-  const previousCount = useRef(tabs.length);
-  const [overflow, setOverflow] = useState(false);
+  const activeIndex = tabs.findIndex((tab) => tab.key === active);
+  const options = placements(activeIndex, tabs.length, otherSide);
+  const drag = useTabDrag(!otherSide && tabs.length > 1, onMove);
 
   useLayoutEffect(() => {
     const strip = list.current!;
     const selected = strip.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-    if (focused && tabs.length < previousCount.current) (selected ?? strip).focus({ preventScroll: true });
-    previousCount.current = tabs.length;
+    if (focusRequest !== undefined) (selected ?? strip).focus({ preventScroll: true });
     const reveal = () => {
-      setOverflow(strip.scrollWidth > strip.parentElement!.clientWidth);
       selected?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
     };
     const observer = new ResizeObserver(reveal);
     observer.observe(strip);
     reveal();
     return () => observer.disconnect();
-  }, [active, tabs.length, focused]);
+  }, [active, activeIndex, tabs.length, focusRequest]);
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     if (event.key === "Delete") {
       event.preventDefault();
       onClose(tabs[index].key);
+      return;
+    }
+    if (event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      const side = event.key === "ArrowLeft" ? "left" : "right";
+      const kind = event.ctrlKey ? (otherSide ? "across" : "split") : "reorder";
+      const option = placements(index, tabs.length, otherSide).find(
+        (option) => option.side === side && option.to.kind === kind,
+      );
+      if (option) onMove(tabs[index].key, option.to);
       return;
     }
     const target = {
@@ -98,13 +149,13 @@ export function DocumentTabs({ tabs, active, focused, drafts, onOpen, onClose }:
           const draft = tab.path && drafts.get(tab.path);
           const selected = active === tab.key;
           return (
-            <div className="file-tab" key={tab.key}>
+            <div className="file-tab" key={tab.key} data-dragging={drag.key === tab.key || undefined}>
               <button
                 role="tab"
                 aria-selected={selected}
                 tabIndex={selected ? 0 : -1}
                 title={tab.path ?? tab.title}
-                onClick={() => onOpen(tab)}
+                {...drag.bind(tab.key, () => onOpen(tab))}
                 onKeyDown={(event) => navigate(event, index)}
               >
                 <FileText />
@@ -123,8 +174,24 @@ export function DocumentTabs({ tabs, active, focused, drafts, onOpen, onClose }:
           );
         })}
       </div>
-      {overflow && (
+      {options.length > 0 && (
         <DocumentMenu label="所有页签" icon={<ChevronDown />}>
+          {options.map(({ label, side, to }) => (
+            <Menu.Item
+              className="choice-row"
+              key={label}
+              aria-label={label}
+              aria-keyshortcuts={`${to.kind === "reorder" ? "" : "Control+"}Shift+${side === "left" ? "ArrowLeft" : "ArrowRight"}`}
+              onClick={() => onMove(active, to)}
+            >
+              {to.kind === "split" ? <Columns2 /> : side === "left" ? <ArrowLeft /> : <ArrowRight />}
+              {label}
+              <kbd aria-hidden="true" className="tw:ml-auto tw:text-muted">
+                {to.kind !== "reorder" && "Ctrl+"}Shift+{side === "left" ? "←" : "→"}
+              </kbd>
+            </Menu.Item>
+          ))}
+          <Menu.Separator className="tw:my-1 tw:h-px tw:bg-border" />
           {tabs.map((tab) => (
             <Menu.Item
               className="choice-row"
@@ -140,6 +207,7 @@ export function DocumentTabs({ tabs, active, focused, drafts, onOpen, onClose }:
           ))}
         </DocumentMenu>
       )}
+      {drag.preview}
     </nav>
   );
 }

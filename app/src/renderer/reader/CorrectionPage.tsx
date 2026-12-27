@@ -26,7 +26,8 @@ export function CorrectionPage({
     const panel = list.current;
     const current = panel?.querySelector<HTMLElement>('[aria-current="true"]');
     if (!panel || !current) return;
-    current.focus({ preventScroll: true });
+    if (document.activeElement === document.body || panel.closest("main")?.contains(document.activeElement))
+      current.focus({ preventScroll: true });
     const observer = new ResizeObserver(() => current.scrollIntoView({ block: "center" }));
     observer.observe(panel);
     return () => observer.disconnect();

@@ -3,16 +3,19 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { DocumentTabs } from "./DocumentTabs";
 import { Button, IconButton } from "./ui/Button";
 import type { MarkdownDraft } from "./useMarkdownDocuments";
-import { activeTab, type Pane, type WorkspaceTab } from "./workspace";
+import { activeTab, type Pane, type Side, type TabPlacement, type WorkspaceTab } from "./workspace";
 
 export function DocumentPane({
   pane,
   label,
+  otherSide,
   focused,
   focusRequest,
+  tabFocus,
   drafts,
   onFocus,
   onSelect,
+  onMove,
   onClose,
   actions,
   recovery,
@@ -21,11 +24,14 @@ export function DocumentPane({
 }: {
   pane: Pane;
   label: string;
+  otherSide?: Side;
   focused: boolean;
   focusRequest?: number;
+  tabFocus?: number;
   drafts: ReadonlyMap<string, MarkdownDraft>;
   onFocus: () => void;
   onSelect: (tab: WorkspaceTab) => void;
+  onMove: (key: string, to: TabPlacement) => void;
   onClose: (key: string) => void;
   actions: ReactNode;
   recovery?: ReactNode;
@@ -43,9 +49,11 @@ export function DocumentPane({
       <DocumentTabs
         tabs={pane.tabs}
         active={pane.active}
-        focused={focused}
+        otherSide={otherSide}
+        focusRequest={tabFocus}
         drafts={drafts}
         onOpen={onSelect}
+        onMove={onMove}
         onClose={onClose}
       />
       <DocumentPage
