@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:46Z'
-updated_date: '2026-12-27T08:29:02Z'
+updated_date: '2026-12-27T08:45:57Z'
 field_updated_at:
   status: '2026-12-27T08:29:02.712Z'
   assignee: '2026-12-27T08:29:02.712Z'
-  content: '2026-12-27T08:29:02.712Z'
+  content: '2026-12-27T08:45:57.556Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -59,3 +59,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 复用双栏工作区，引入显式新视图动作。按实例隔离正文和 PDF 位置、缩放与标记，避免重复查询和翻译。用同一工程验证同时高亮与双 PDF 返回页码。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+已在 02fdef4 复现并修复同工程两次成果扫描互相取消，6 项非桌面通过。后续按页签身份保存阅读现场，旧文件路径偏好保留兼容。
+<!-- SECTION:NOTES:END -->
