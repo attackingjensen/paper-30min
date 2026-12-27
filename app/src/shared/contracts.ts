@@ -190,6 +190,7 @@ export type CoreCommand =
       metadata?: Record<string, unknown>;
     }
   | { type: "coreReadSource"; root: string; sourceSnapshotId: string }
+  | { type: "coreArxivSnapshots"; root: string; baseRevision: string }
   | { type: "coreReadRevision"; root: string; revisionId: string }
   | { type: "coreReadRevisionContext"; root: string; revisionId: string }
   | {
@@ -426,6 +427,12 @@ export type ArxivPdfFallbackCommandResult =
   | { ok: false; diagnostic: ImportDiagnostic };
 
 /** 新版本检查经生产 IPC 的结果（SPEC-arxiv-import §8.1）：只读 abs 的版本状态。 */
+export interface ArxivSnapshotChoice {
+  sourceSnapshotId: string;
+  canonicalId: string;
+  createdAt: string;
+}
+
 export type ArxivUpdateCheckCommandResult =
   | {
       ok: true;
@@ -663,6 +670,7 @@ const coreOperations = {
   corePublishSource: "command",
   coreCommit: "command",
   coreReadSource: "query",
+  coreArxivSnapshots: "query",
   coreReadRevision: "query",
   coreReadRevisionContext: "query",
   coreReadDocument: "query",
@@ -750,6 +758,7 @@ interface QueryResults {
   coreAnnotationRead: { sidecar: import("./annotations/records.js").AnnotationSidecar; hash: string | null };
   coreOpen: ProjectCoreSnapshot;
   coreReadSource: SourceSnapshotRecord;
+  coreArxivSnapshots: ArxivSnapshotChoice[];
   coreReadRevision: ProjectRevisionRecord;
   coreReadRevisionContext: ProjectRevisionContext;
   coreReadDocument: DocumentTree;

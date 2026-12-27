@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import type { ArxivReference, ImportDiagnostic } from "../../shared/arxiv.js";
 import type { ProjectRevisionRecord } from "../../shared/contracts.js";
-import { openProject, readRevision, readSourceSnapshot } from "../project-core.js";
+import { listSourceSnapshots, openProject, readRevision, readSourceSnapshot } from "../project-core.js";
 import {
   createDocumentMergeCandidate,
   publishDocumentMergeCandidate,
@@ -15,7 +15,7 @@ import {
 import { loadUpdateCandidate, storeUpdateCandidate } from "../document/candidate-store.js";
 import { convertArxivSnapshotTree, convertLatexml } from "./convert.js";
 import { fetchDiagnostic, type ArxivTransport } from "./fetch.js";
-import { arxivLineageReference } from "./lineage.js";
+import { arxivLineageReference, arxivReferenceOf } from "./lineage.js";
 import { fetchArxivSnapshot } from "./snapshot.js";
 import { arxivVersionStatus, assertArxivVersionAvailable } from "./version.js";
 
@@ -37,7 +37,7 @@ function fatal(
 async function currentReference(
   root: string,
 ): Promise<
-  | { ok: true; reference: ArxivReference & { version: number }; currentRevision: string }
+  | { ok: true; reference: ArxivReference & { version: number }; currentRevision: string; sourceSnapshotId: string }
   | { ok: false; diagnostic: ImportDiagnostic }
 > {
   const opened = await openProject(root);
@@ -52,7 +52,26 @@ async function currentReference(
   }
   if (reference === null || reference.version === null)
     return fatal("arxiv-update-source-invalid", "arxiv.update.sourceInvalid", "resolve");
-  return { ok: true, reference: { ...reference, version: reference.version }, currentRevision: current };
+  return {
+    ok: true,
+    reference: { ...reference, version: reference.version },
+    currentRevision: current,
+    sourceSnapshotId: revision.sourceSnapshotId,
+  };
+}
+
+export async function arxivSnapshotChoices(root: string, baseRevision: string) {
+  const lineage = await currentReference(root);
+  if (!lineage.ok) throw new Error("无法确认当前正文的 arXiv 来源。");
+  if (lineage.currentRevision !== baseRevision) throw new Error("当前正文版本已变化，请刷新后重新选择快照。");
+  const snapshots = await listSourceSnapshots(root);
+  return snapshots.reverse().flatMap((snapshot) => {
+    if (snapshot.kind !== "arxiv") return [];
+    const reference = arxivReferenceOf(snapshot);
+    if (reference?.baseId !== lineage.reference.baseId) return [];
+    const { sourceSnapshotId, createdAt } = snapshot;
+    return [{ sourceSnapshotId, createdAt, canonicalId: reference.canonicalId }];
+  });
 }
 
 interface UpdateNetworkInput {
@@ -290,7 +309,7 @@ export async function refetchArxivSnapshot(
     ...(input.allowFixtureLoopback ? { allowFixtureLoopback: true } : {}),
   });
   if (!snapshot.ok) return snapshot;
-  if (snapshot.reused)
+  if (snapshot.reused && snapshot.snapshot.sourceSnapshotId === lineage.sourceSnapshotId)
     return {
       ok: true,
       outcome: "reused",

@@ -48,6 +48,7 @@ import type { BaiduUploadConfirmationRequest } from "../shared/parsing.js";
 import { readDiagnosticArray, type ImportDiagnostic } from "../shared/arxiv.js";
 import { importArxivPaper, prepareArxivPdfFallback, resumeArxivImport } from "./arxiv/import.js";
 import {
+  arxivSnapshotChoices,
   checkArxivUpdate,
   fetchArxivUpdateCandidate,
   publishArxivUpdateCandidate,
@@ -159,6 +160,8 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       return openProject(command.root);
     case "coreReadSource":
       return readSourceSnapshot(command.root, command.sourceSnapshotId);
+    case "coreArxivSnapshots":
+      return arxivSnapshotChoices(command.root, command.baseRevision);
     case "coreReadRevision":
       return readRevision(command.root, command.revisionId);
     case "coreReadRevisionContext":

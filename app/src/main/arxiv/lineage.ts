@@ -12,7 +12,7 @@ function validVersion(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1;
 }
 
-function arxivReferenceOf(snapshot: SourceSnapshotRecord): ArxivReference | null {
+export function arxivReferenceOf(snapshot: SourceSnapshotRecord): ArxivReference | null {
   if (snapshot.kind === "arxiv") {
     if (typeof snapshot.baseId !== "string" || !validVersion(snapshot.version)) return null;
     const canonicalId = `${snapshot.baseId}v${snapshot.version}`;
