@@ -51,7 +51,9 @@ function validateReading(value: ReadingState): ReadingState {
     typeof value.active !== "string" ||
     !value.pdf ||
     typeof value.pdf !== "object" ||
-    Array.isArray(value.pdf)
+    Array.isArray(value.pdf) ||
+    (value.pdfViews !== undefined &&
+      (!value.pdfViews || typeof value.pdfViews !== "object" || Array.isArray(value.pdfViews)))
   )
     throw new Error("阅读位置文件已损坏。");
   for (const tab of value.tabs) {
@@ -69,8 +71,8 @@ function validateReading(value: ReadingState): ReadingState {
     )
       throw new Error("Markdown 阅读位置无效。");
   }
-  for (const [file, p] of Object.entries(value.pdf)) {
-    relativePath(file);
+  for (const file of Object.keys(value.pdf)) relativePath(file);
+  for (const p of [...Object.values(value.pdf), ...Object.values(value.pdfViews ?? {})]) {
     if (
       !p ||
       !Number.isInteger(p.page) ||
@@ -739,11 +741,20 @@ export class ProjectService {
       if (command.type === "saveWorkspace") {
         state.tabs = command.tabs;
         state.active = command.active;
+        const open = new Set(command.tabs.map((tab) => tab.key));
+        if (state.pdfViews) {
+          for (const key of Object.keys(state.pdfViews)) if (!open.has(key)) delete state.pdfViews[key];
+        }
+        if (state.reader) {
+          for (const key of Object.keys(state.reader))
+            if (key.startsWith("paper:") && !open.has(key)) delete state.reader[key];
+        }
       } else if (command.type === "saveReaderPosition") {
         (state.reader ??= {})[command.tab] = command.position;
       } else {
         relativePath(command.path);
         state.pdf[command.path] = command.position;
+        if (command.tab) (state.pdfViews ??= {})[command.tab] = command.position;
       }
       await atomicJson(path.join(root, readingName), validateReading(state));
       return;
