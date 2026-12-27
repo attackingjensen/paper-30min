@@ -280,7 +280,7 @@ test.describe("translation 标题与 raw 原子发布与投影", () => {
     await confirm(second);
     const current = await readTranslationProjection(root, second.revisionId, "zh");
     expect(current.sections).toEqual([
-      { sectionId: ids.intro, status: "ready", source: "1 Introduction", content: "引言" },
+      { sectionId: ids.intro, status: "ready", source: "1 Introduction", content: "引言", generator },
     ]);
     expect(current.paperTitle).toMatchObject({ status: "ready", content: "研究" });
     expect(current.rawBlocks).toMatchObject([{ blockId: ids.rawBlock, status: "ready", content: "引用原文。" }]);
