@@ -7,7 +7,7 @@ import { ProjectService } from "../src/main/project-service";
 import { createProjectTools } from "../src/main/agent-tools";
 import { createProject } from "../src/main/project-core";
 
-test("旧 Agent 的 write 在同一路径换工程后不得创建文件", async () => {
+test("旧 Agent 的 write 在同一路径换工程后不得创建文件", { tag: "@good" }, async () => {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-agent-session-"));
   const service = new ProjectService(path.join(parent, "config.json"));
   try {

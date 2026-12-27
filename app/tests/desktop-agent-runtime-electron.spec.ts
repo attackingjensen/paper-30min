@@ -164,7 +164,6 @@ test("Pi 工具真实读取、修改、计算绘图与冲突重开", async () =>
     expect(await fs.readFile(path.join(root, "text/paper.pdf"))).toEqual(await fs.readFile(fixture));
     await expect(fs.stat(path.join(sandbox, "projects/escape.md"))).rejects.toMatchObject({ code: "ENOENT" });
     const computeResult = results.find((result) => String(result.content).includes("sum=30"));
-    expect(computeResult).toBeTruthy();
     if (!computeResult) throw new Error("未记录平方计算工具结果");
     const computeOutput = String(computeResult.content);
     const finishedChild = Number(computeOutput.match(/finished-child=(\d+)/)?.[1]);
@@ -499,7 +498,7 @@ test.describe("Pi 并发会话", () => {
     await expect(page.locator(".message-text").last()).toHaveText("独立回复已完成");
   });
 
-  test("UI Agent 停止后保留已收片段，取消待补充消息并允许继续提问", async () => {
+  test("UI Agent 停止后保留已收片段，取消待补充消息并允许继续提问", { tag: "@good" }, async () => {
     submitted = [];
     const input = page.getByLabel("Agent 消息");
     const reply = page.locator(".chat-message.assistant");

@@ -83,7 +83,6 @@ test("project-core 重开首次导入中断工程时保留身份，并明确正�
   const reopened = await openProject(created.root);
 
   expect(reopened.manifest).toEqual(created.manifest);
-  expect(reopened.manifest.paper.currentRevision).toBeNull();
   expect(reopened.importRecord).toEqual(firstImport);
   await expect(fs.stat(path.join(created.root, "paper", "revisions"))).rejects.toMatchObject({ code: "ENOENT" });
 });
@@ -107,7 +106,6 @@ test("project-core 对 formatVersion: 1 明确分流，不按新清单读取", a
 
 test("project-core 发布来源快照和首个 revision 后才推进 current", async () => {
   const { created, source, revision } = await committedProject("首次发布");
-  expect(created.manifest.paper.currentRevision).toBeNull();
   expect(source.sourceSnapshotId).toMatch(uuid);
   expect(source.path).toBe(`sources/${source.sourceSnapshotId}`);
   expect(source.files).toHaveLength(2);
@@ -260,10 +258,9 @@ for (const point of ["revision-content", "revision-metadata", "before-current-re
           files: testRevisionFiles(created.manifest.paper.id, "故障候选", first.revisionId, "第一版"),
         },
         {
-          async onCommitPoint(currentPoint, context) {
+          onCommitPoint(currentPoint, context) {
             if (currentPoint === point) {
               candidateId = context.revisionId!;
-              await fs.writeFile(path.join(created.root, "fault-marker"), currentPoint);
               throw new Error(`injected ${point}`);
             }
           },

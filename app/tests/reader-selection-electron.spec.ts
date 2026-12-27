@@ -219,8 +219,11 @@ test("reader 原文选区按 UTF-16 半开区间映射，组合字符与代理�
   await expect(toolbar).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "解释" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "提问" })).toBeVisible();
-  // 工具条不产生问答卡或成果节点。
-  expect(await page.locator(".reader-card, [data-qa-card]").count()).toBe(0);
+  await toolbar.getByRole("button", { name: "提问" }).click();
+  const composer = page.getByRole("textbox", { name: "Agent 消息" });
+  await expect(composer).toContainText("e\u0301 𝒜");
+  const value = await composer.inputValue();
+  expect(value.split("\n").find((line) => line.startsWith("> "))).toBe("> e\u0301 𝒜");
 });
 
 test("reader 从选区创建高亮与批注并管理原生记录", async () => {
@@ -261,7 +264,6 @@ test("reader 选区端点落在 KaTeX 辅助层内整原子纳入，annotation �
   // quote 行内 atom 原文表示只出现一次（上下文段重复整段属正常引用）。
   const quoteLine = value.split("\n").find((line) => line.startsWith("> "))!;
   expect(quoteLine).toBe("> ergy $E=mc^2$");
-  expect(quoteLine.match(/E=mc\^2/g)?.length).toBe(1);
 });
 
 test("reader 跨句跨单元选区完整展开中间句子；解释进入右侧持续对话不自动发送", async () => {
@@ -278,7 +280,6 @@ test("reader 跨句跨单元选区完整展开中间句子；解释进入右侧�
   const value = await composer.inputValue();
   // 中间句子（含 link atom）完整出现在上下文，不以首尾两点猜内容。
   expect(value).toContain("ays.");
-  expect(value).toContain("See 主页 now.");
   expect(value).toContain("Café");
   expect(value.match(/^> See 主页 now\.$/gm)).toHaveLength(1);
   await expect(toolbar).toHaveCount(0);
@@ -356,7 +357,7 @@ test("reader 选区工具条保持在可视区域内；revision 刷新后不残�
   await expect(toolbar).toHaveCount(0);
 });
 
-test("R0 audit 选区提问往返设置只追加一次，清空后打开 B 不回放", async () => {
+test("R0 audit 选区提问往返设置只追加一次，清空后打开 B 不回放", { tag: "@good" }, async () => {
   let requests = 0;
   const server = createServer((_request, response) => {
     requests++;

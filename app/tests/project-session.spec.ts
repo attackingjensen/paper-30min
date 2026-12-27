@@ -25,7 +25,7 @@ const open = (root: string) => service.dispatch({ type: "open", root }) as Promi
 const close = (root: string) => service.dispatch({ type: "closeProject", root });
 const note = (root: string) => service.dispatch({ type: "createNote", root, name: "新笔记" });
 
-test("最近工程登记失败只提示警告，工作台可写、可重试导入，配置恢复后可再次登记", async () => {
+test("最近工程登记失败只提示警告，工作台可写、可重试导入，配置恢复后可再次登记", { tag: "@good" }, async () => {
   const { root } = await createProject({ parent: sandbox, name: "待恢复" });
   const config = path.join(sandbox, "config.json");
   await fs.mkdir(config);

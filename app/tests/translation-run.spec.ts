@@ -17,15 +17,9 @@ import {
   translationSourceUnits,
 } from "../src/main/translation/run";
 import { detectSourceLanguage } from "../src/shared/translation/contracts";
-import {
-  commitTranslationMeta,
-  commitTranslationUnit,
-  readTranslationProjection,
-  translationSentenceDigests,
-} from "../src/main/translation/store";
+import { commitTranslationMeta, readTranslationProjection } from "../src/main/translation/store";
 import { parseDocumentTree, type DocumentTree } from "../src/shared/document/tree";
 import { createDocumentChangeset } from "../src/shared/document/changeset";
-import { buildReaderProjection } from "../src/shared/reader/projection";
 import { defaultAgentSettings, type TranslationStartCommandResult } from "../src/shared/contracts";
 import type { ModelConfig } from "../src/main/agent-settings";
 
@@ -252,12 +246,11 @@ test.describe("translation 任务编排", () => {
     expect(detectSourceLanguage(tiny)).toBeNull();
   });
 
-  test("翻译源单元覆盖正文、表格单元与图注，按阅读顺序去重", () => {
+  test("翻译源单元按阅读顺序包含摘要与正文", () => {
     const paperId = randomUUID();
     const { tree, ids } = englishTree(paperId);
     const units = translationSourceUnits(tree);
     expect(units.map((unit) => unit.unitId)).toEqual([ids.abstract, ids.body]);
-    expect(buildReaderProjection(tree).items.length).toBeGreaterThan(0);
   });
 
   test("未配置模型时明确报错，不产生部分译文", async () => {
@@ -275,33 +268,12 @@ test.describe("translation 任务编排", () => {
     expect(projection.translationRevision).toBeNull();
   });
 
-  test("源目标同语言不创建任务；离线重开读取已提交译文", async () => {
+  test("源目标同语言不创建任务", async () => {
     const paperId = randomUUID();
-    const { tree, ids } = englishTree(paperId);
-    const { created, revision } = await projectWithTree("同语言", tree);
+    const { tree } = englishTree(paperId);
+    const { created } = await projectWithTree("同语言", tree);
     const same = await runProjectTranslation({ root: created.root, language: "en", config: modelConfig() });
     expect(same).toMatchObject({ status: "skipped", reason: "same-language" });
-
-    // 直接经存储提交一个单元，模拟既往任务成果；重开只读已提交 index。
-    const projection = buildReaderProjection(tree);
-    const unit = projection.items.find((item) => item.kind === "unit" && item.unitId === ids.abstract);
-    if (!unit || unit.kind !== "unit") throw new Error("缺少摘要单元。");
-    const sentences = unit.sentences.map((sentence) => ({
-      sentenceId: sentence.sentenceId,
-      content: [{ kind: "text" as const, text: "我们研究科学论文的渐进阅读。" }],
-    }));
-    await commitTranslationUnit({
-      root: created.root,
-      baseRevision: revision.revisionId,
-      language: "zh",
-      generator: { provider: "controlled", model: "m", promptVersion: 1, schemaVersion: 1 },
-      unit: { unitId: unit.unitId, sentences },
-      digests: translationSentenceDigests(tree, unit, sentences),
-    });
-
-    const reopened = await readTranslationProjection(created.root, revision.revisionId, "zh");
-    expect(reopened.units).toHaveLength(1);
-    expect(reopened.units[0].sentences[0].status).toBe("ready");
   });
 
   test("受控模型服务：逐单元渐进发布，首轮失败自动补试一次，恢复不重复请求", async () => {

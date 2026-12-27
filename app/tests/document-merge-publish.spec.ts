@@ -171,7 +171,6 @@ test("document-core 发布前 current 已被其他操作推进时保留旧 curre
 
   await expect(publishDocumentMergeCandidate(candidate)).rejects.toThrow(/baseRevision|current|基线/);
   expect((await openProject(created.root)).manifest.paper.currentRevision).toBe(otherRevision.revisionId);
-  expect((await openProject(created.root)).manifest.paper.currentRevision).not.toBe(candidate.revisionId);
 });
 
 test("document-core 合并发布携带 current 与 source-base 引用的资产并集", async () => {

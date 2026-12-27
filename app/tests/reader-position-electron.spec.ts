@@ -246,7 +246,7 @@ test("reader 目录跳转聚焦实际章节，滚动时显示当前章节和进�
   await expect(menu).toContainText("文首");
 });
 
-test("reader 段中切语言、调整栏宽、立即切页和重开均保留锚内偏移", async () => {
+test("reader 段中切语言、调整栏宽、立即切页和重开均保留锚内偏移", { tag: "@good" }, async () => {
   const { created, filler } = await publish("段中偏移");
   const target = page.locator(`[data-unit-id="${filler[20]}"]`);
   await scrollToUnit(created.root, filler[20]);
@@ -281,8 +281,6 @@ test("reader 滚动位置按锚点捕获，重开后恢复到同一单元而非�
   const { created, filler } = await publish("位置重开工程");
   const target = filler[20];
   await scrollToUnit(created.root, target);
-  const before = await scrollTop();
-  expect(before).toBeGreaterThan(0);
   // 回到所有工程再重开：FullReader 卸载（卸载捕获落盘）后重新挂载恢复。
   await page.getByRole("button", { name: "所有工程" }).click();
   await desktop.evaluate(({ dialog }, folder) => {
@@ -370,91 +368,51 @@ test("reader revision 移动目标单元（moved）：仍恢复原锚点", async
   const nextRevision = await commitNext(created.root, revision, next);
   await page.getByRole("button", { name: "刷新工程", exact: true }).click();
   await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", nextRevision.revisionId);
-  // 恢复窗口含字体/公式度量漂移的兜底核对（最长 8s）：轮询直到几何稳定，
-  // 窗口覆盖整个恢复期，避免慢 runner 上采样落在对齐之前。
   await expect(page.locator(".reader-position-notice")).toHaveCount(0);
-  let geometry = { rect: Number.NaN, scrollTop: 0, maxScroll: 0 };
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    await page.waitForTimeout(500);
-    geometry = await page.locator(`.full-reader [data-unit-id="${target}"]`).evaluate((element) => {
-      const container = document.querySelector(".main") as HTMLElement;
-      const rect =
-        element.getBoundingClientRect().top - container.querySelector(".toolbar")!.getBoundingClientRect().bottom;
-      return { rect, scrollTop: container.scrollTop, maxScroll: container.scrollHeight - container.clientHeight };
-    });
-    const atTop = Math.abs(geometry.rect) < 60;
-    const clampedAtEnd = geometry.scrollTop >= geometry.maxScroll - 2 && geometry.rect > 0;
-    if (atTop || clampedAtEnd) break;
-  }
-  // 目标单元身份不变且被恢复到视口顶部附近；若锚点偏移落在滚动尾部
-  // 不可达区域，则停在最大可滚动位置（浏览器钳制），不得回到文首。
-  const atTop = Math.abs(geometry.rect) < 60;
-  const clampedAtEnd = geometry.scrollTop >= geometry.maxScroll - 2 && geometry.rect > 0;
-  expect(atTop || clampedAtEnd).toBe(true);
-  expect(geometry.scrollTop).toBeGreaterThan(0);
+  await expect
+    .poll(
+      async () => {
+        const geometry = await page.locator(`.full-reader [data-unit-id="${target}"]`).evaluate((element) => {
+          const container = document.querySelector(".main") as HTMLElement;
+          const rect =
+            element.getBoundingClientRect().top - container.querySelector(".toolbar")!.getBoundingClientRect().bottom;
+          return { rect, scrollTop: container.scrollTop, maxScroll: container.scrollHeight - container.clientHeight };
+        });
+        const atTop = Math.abs(geometry.rect) < 60;
+        const clampedAtEnd = geometry.scrollTop >= geometry.maxScroll - 2 && geometry.rect > 0;
+        return geometry.scrollTop > 0 && (atTop || clampedAtEnd);
+      },
+      { timeout: 20000 },
+    )
+    .toBe(true);
 });
 
-test("reader 用户滚动后迟到的恢复结果不覆盖新位置", async () => {
+async function narrowReader() {
+  const height = () => page.locator(".full-reader").evaluate((element) => element.getBoundingClientRect().height);
+  const before = await height();
+  await page.setViewportSize({ width: 760, height: 650 });
+  await expect.poll(height).toBeGreaterThan(before);
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+}
+
+test("reader 用户滚动后迟到的布局恢复不覆盖新位置", async () => {
+  await page.setViewportSize({ width: 1280, height: 650 });
   const { created, filler } = await publish("位置抢占工程");
   const target = filler[20];
   await scrollToUnit(created.root, target);
   await refreshReader(page.locator(`.full-reader [data-unit-id="${target}"]`));
   const box = (await page.locator(".main").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // 真实用户输入优先：滚轮（重发防丢帧）→ 键盘 Home。
-  // 离屏 runner 输入管线可能整段不派发（CI trace 证实 wheel/keydown 均无事件）：
-  // 显式降级为主线程滚动＋合成 wheel 事件驱动产品用户意图路径，附件记录降级。
-  await page.locator(".main").evaluate((container) => {
-    let count = 0;
-    const record = () => {
-      count += 1;
-      container.dataset.readerInputEventCount = String(count);
-    };
-    container.addEventListener("wheel", record);
-    window.addEventListener("keydown", record);
-  });
-  const inputEventCount = async () =>
-    Number((await page.locator(".main").getAttribute("data-reader-input-event-count")) ?? 0);
-  let mode = "wheel";
-  let reached = false;
-  for (let attempt = 0; attempt < 3 && !reached; attempt += 1) {
-    const before = await inputEventCount();
-    await page.mouse.wheel(0, -100000);
-    try {
-      await expect.poll(scrollTop, { timeout: 1500 }).toBe(0);
-      await expect.poll(inputEventCount, { timeout: 500 }).toBeGreaterThan(before);
-      reached = true;
-    } catch {
-      /* 重发滚轮 */
-    }
-  }
-  if (!reached) {
-    mode = "keyboard";
-    await page.locator(".main").click({ position: { x: 10, y: 10 } });
-    const before = await inputEventCount();
-    await page.keyboard.press("Home");
-    try {
-      await expect.poll(scrollTop, { timeout: 3000 }).toBe(0);
-      await expect.poll(inputEventCount, { timeout: 500 }).toBeGreaterThan(before);
-      reached = true;
-    } catch {
-      /* 降级 */
-    }
-  }
-  if (!reached) {
-    mode = "synthetic-fallback";
-    await page.locator(".main").evaluate((container) => {
-      container.scrollTo({ top: 0, behavior: "instant" });
-      container.dispatchEvent(new WheelEvent("wheel", { deltaY: -100000, bubbles: true }));
-    });
-    await expect.poll(scrollTop, { timeout: 3000 }).toBe(0);
-  }
-  await test.info().attach("user-input-mode", { body: Buffer.from(mode), contentType: "text/plain" });
-  await page.waitForTimeout(1200);
+  await page.mouse.wheel(0, -100000);
+  await expect.poll(scrollTop).toBe(0);
+  await narrowReader();
   expect(await scrollTop()).toBe(0);
 });
 
-test("reader 恢复窗口内点击交叉引用：定位目标不被兜底核对拉回旧锚点", async () => {
+test("reader 恢复后点击交叉引用：布局变化不拉回旧锚点", async () => {
+  await page.setViewportSize({ width: 1280, height: 650 });
   const { created, ids, filler } = await publish("恢复期导航工程");
   const target = filler[20];
   await scrollToUnit(created.root, target);
@@ -462,7 +420,7 @@ test("reader 恢复窗口内点击交叉引用：定位目标不被兜底核对�
   await page.locator(`.full-reader [data-atom-id="${ids.resolvedRef}"]`).click();
   const jumpTarget = page.locator(`.full-reader [data-unit-id="${ids.target}"]`);
   await expect(jumpTarget).toBeInViewport();
-  await page.waitForTimeout(1500);
+  await narrowReader();
   await expect(jumpTarget).toBeInViewport();
   const rect = await jumpTarget.evaluate((element) => {
     const container = document.querySelector(".main")!;

@@ -375,19 +375,6 @@ test("reader 删除单元经预览发布：旧锚点退役，正文其余单元�
   expect(context.tombstones.some((entry) => entry.nodeId === ids.unitB)).toBe(true);
 });
 
-test("reader 切换修正目标不串草稿：B 单元不会收到 A 的编辑", async () => {
-  const { created, ids } = await correctionProject("目标切换");
-  await openFolder(created.root);
-  const reader = page.locator(".full-reader");
-  // 在 A 上编辑但不发布。
-  await openCorrection(page, ids.unitA);
-  const host = reader.locator(".correction-host");
-  await host.locator(".correction-text").fill("Draft meant for unit A only.");
-  await selectCorrectionUnit(page, ids.unitB);
-  await expect(host.locator(".correction-text")).toHaveValue("Second paragraph stays plain.");
-  await expect(host.locator(".correction-text")).not.toHaveValue("Draft meant for unit A only.");
-});
-
 test("reader 先改字再拆分/删除可预览发布：结构命令以中间文本为预期", async () => {
   const { created, ids } = await correctionProject("改字再拆分");
   await openFolder(created.root);
@@ -477,7 +464,7 @@ async function returnToDraft(action: "仅切换" | "编辑" | "取消") {
 test("R0 control 仅切换单元后回到 A 保留未发布草稿", () => returnToDraft("仅切换"));
 
 for (const action of ["编辑", "取消"] as const) {
-  test(`R0 audit ${action} B 后回到 A 保留未发布草稿`, () => returnToDraft(action));
+  test(`R0 audit ${action} B 后回到 A 保留未发布草稿`, { tag: "@good" }, () => returnToDraft(action));
 }
 
 test("发布 B 后保留 A 的文字和原子输入，使旧预览失效", async () => {

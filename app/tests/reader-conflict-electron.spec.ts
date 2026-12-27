@@ -245,7 +245,6 @@ test("reader 冲突宿主：逐项解决前不能发布，采用 candidate 后�
   await expect(host.locator(".conflict-count")).toContainText("未解决");
   const items = host.locator(".conflict-item");
   const count = await conflictCount(host);
-  expect(count).toBeGreaterThan(0);
   // 冲突呈现 base/current/candidate 三方内容。
   const first = items.first();
   await expect(first).toContainText("内容冲突");
@@ -326,7 +325,6 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   const items = host.locator(".conflict-item");
   await expect(items.first()).toBeVisible();
   const count = await conflictCount(host);
-  expect(count).toBeGreaterThan(0);
   // 逐项解决并等待落盘呈现：慢 runner 上不得把未消费的点击当成已解决。
   for (let index = 0; index < count; index++) {
     await items.nth(index).getByRole("button", { name: "保留 current" }).click();

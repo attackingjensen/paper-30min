@@ -235,7 +235,6 @@ test("document-core 候选书目单元经 alias 对齐后 citation 目标随之�
   expect(result.conflicts).toEqual([]);
   // citation 目标必须重映射到 base 书目单元 ID，而不是残留 candidate UUID。
   const mergedCite = Object.values(result.document.atoms).find((atom) => atom.kind === "citation");
-  expect(mergedCite).toBeDefined();
   if (mergedCite?.kind !== "citation") throw new Error("citation missing");
   expect(mergedCite.targetUnitId).toBe(baseBibUnit);
   expect(result.document.units[baseBibUnit]).toBeDefined();
@@ -484,7 +483,6 @@ test("document-core 删除＋插入同数量不串旧 ID：无边界证据的位
 
   const result = merge(base, current, candidate);
 
-  expect(result.document.sentences[keptOld]).toBeDefined();
   expect(projectSentenceText(result.document, keptOld)).toBe("Keep me.");
   expect(
     result.changeset.changes.find((entry) => entry.nodeType === "sentence" && entry.nodeId === deletedOld)?.status,
@@ -493,7 +491,6 @@ test("document-core 删除＋插入同数量不串旧 ID：无边界证据的位
   expect(
     result.changeset.changes.filter((entry) => entry.nodeType === "sentence" && entry.status === "added"),
   ).toHaveLength(1);
-  expect(result.document.sentences[newIds[1]]).toBeDefined();
   expect(projectSentenceText(result.document, newIds[1])).toBe("Inserted sentence.");
 });
 

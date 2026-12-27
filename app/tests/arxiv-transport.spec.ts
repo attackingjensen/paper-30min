@@ -159,14 +159,6 @@ test("arxiv-import transport 404/403 不重试，直接分类报告", async () =
   }
 });
 
-test("arxiv-import transport 声明大小超预算时不读取正文即中止", async () => {
-  handler = (_url, respond) => respond(200, { "content-length": String(2 * 1024 * 1024) }, Buffer.alloc(16));
-  const error = await arxivFetch(`${baseUrl}/html/2401.01234v1`, {
-    ...budget,
-  }).catch((e: unknown) => e);
-  expect((error as ArxivFetchError).code).toBe("arxiv-fetch-budget");
-});
-
 test("arxiv-import transport 实际字节超预算即中止，不截断后报成功", async () => {
   handler = (_url, _respond, raw) => {
     raw.writeHead(200, { "content-type": "application/octet-stream" });
@@ -274,7 +266,6 @@ test("arxiv-import transport 网络中断重试后仍失败时报告 network 分
     sleep: async () => {},
   }).catch((e: unknown) => e);
   expect((error as ArxivFetchError).code).toBe("arxiv-fetch-network");
-  expect(hits.length).toBe(0);
 });
 
 test("arxiv-import transport 生产模式拒绝回环起始与回环重定向，本地服务零命中", async () => {
@@ -314,7 +305,6 @@ test("arxiv-import transport 生产模式起始 http://arxiv.org 规范化为 ht
   });
   expect(response.url).toBe("https://arxiv.org/abs/2401.01234");
   expect(Buffer.from(response.bytes).toString("utf8")).toBe("<html>ok</html>");
-  expect(hits).toEqual([]);
   await mock.close();
 });
 

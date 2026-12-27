@@ -879,7 +879,6 @@ test("pdf-import before-current-replace 中断：候选已完整发布，恢复�
   expect(resumed.revision.committedAt).toBe(revision.committedAt);
   expect(await currentRevisionId()).toBe(revisionId);
   // 恢复只核验并推进指针，不重新转换。
-  expect(convertPoints.length).toBe(pointsBeforeResume);
   expect(convertPoints).toEqual(pointValuesBeforeResume);
   expect(fixture.counts.downloads).toBe(1);
 });
@@ -912,7 +911,6 @@ test("pdf-import current 推进后任务记录丢失：恢复幂等补齐，不�
   if (resumed.outcome !== "published") throw new Error("resume did not complete");
   expect(resumed.revision.revisionId).toBe(revision.revisionId);
   expect(await currentRevisionId()).toBe(revision.revisionId);
-  expect(convertPoints.length).toBe(pointsBeforeResume);
   expect(convertPoints).toEqual(pointValuesBeforeResume);
   const after = await readTaskRecord(task.parseBatchId);
   expect(after.phase).toBe("candidate-complete");
@@ -1363,7 +1361,7 @@ test("pdf-import 旋转页视觉块只声明页级来源：warning 保留，正�
   expect(paragraphTexts(tree)).toContain("Intro text.");
 });
 
-test("pdf-import 预处理页面拒绝区域裁剪：只保留页级事实与 warning", async () => {
+test("pdf-import 预处理页面拒绝区域裁剪：只保留页级事实与每个别名的 warning", async () => {
   await useInkPdf();
   const raw = cropVisualResponse();
   const rows = raw
@@ -1380,6 +1378,9 @@ test("pdf-import 预处理页面拒绝区域裁剪：只保留页级事实与 wa
   if (figure.kind !== "figure") throw new Error("figure missing");
   expect(figure.asset).toBeNull();
   expect(warningCodes(fixture.result.warnings)).toContain("pdf-crop-region-uncalibrated");
+  const uncalibrated = fixture.result.warnings.filter((entry) => entry.code === "pdf-crop-region-uncalibrated");
+  expect(uncalibrated).toHaveLength(2);
+  expect(new Set(uncalibrated.map((entry) => entry.sourceAlias)).size).toBe(2);
 });
 
 test("pdf-import 跨度范围重叠的表格整体降级 raw，不产生重叠单元", async () => {
@@ -1498,23 +1499,6 @@ test("pdf-import 同页两视觉块同 bbox：二者引用同一 revision 裁剪
   expect(image.width).toBe(160);
   expect(image.height).toBe(60);
   expect(warningCodes(fixture.result.warnings)).not.toContain("pdf-convert-figure-missing");
-});
-
-test("pdf-import 预处理页视觉块每个别名各留一条 warning，不产生无谓裁切", async () => {
-  await useInkPdf();
-  const raw = cropVisualResponse();
-  const rows = raw
-    .toString("utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  rows[0].result.layoutParsingResults[0].prunedResult.model_settings.use_doc_preprocessor = true;
-  const fixture = await importFixture(() => jsonl(rows));
-  expect(fixture.result.outcome).toBe("published");
-  if (fixture.result.outcome !== "published") throw new Error("import did not publish");
-  const uncalibrated = fixture.result.warnings.filter((entry) => entry.code === "pdf-crop-region-uncalibrated");
-  expect(uncalibrated).toHaveLength(2);
-  expect(new Set(uncalibrated.map((entry) => entry.sourceAlias)).size).toBe(2);
 });
 
 test("pdf-import 离线重转换重建同一裁剪资产：候选发布后离线可读且字节一致", async () => {

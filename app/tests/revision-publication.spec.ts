@@ -23,7 +23,7 @@ import {
 } from "../src/main/translation/store";
 import { selectionIds as ids, testSelectionTree } from "./fixtures/document-selection";
 
-test("project-core 合并各阶段中断后旧版可读，同一候选重试只继承最新且有效的关联", async () => {
+test("project-core 合并各阶段中断后旧版可读，同一候选重试只继承最新且有效的关联", { tag: "@good" }, async () => {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-publication-"));
   const { root, manifest } = await createProject({ parent, name: "联合发布" });
   try {

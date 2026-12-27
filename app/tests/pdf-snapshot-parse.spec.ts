@@ -747,18 +747,19 @@ test("pdf-import 响应摘要不符保留现场不发布", async () => {
   expect(persisted.responseSha256).toBe(fixture.response.sha256);
 });
 
-test("pdf-import 未知字段与 markdown.text 不持久化并记录去敏原因", async () => {
+test("pdf-import 未知字段（含 prunedResult）与 markdown.text 不持久化并记录去敏原因", async () => {
   const fixture = await downloadResponse((endpoint) => {
     const first = vendorPage([block(0, "First", { secretExtra: `https://cdn.example/x?${SIGNED_URL_MARKER}` })], {
       text: `![img](${endpoint}/asset?${SIGNED_URL_MARKER})`,
       images: { "imgs/fig.png": pngBytes().toString("base64") },
     });
+    (first.prunedResult as Record<string, unknown>).layout_extra = `${endpoint}/x?${SIGNED_URL_MARKER}`;
     return jsonl([{ extraTop: SIGNED_URL_MARKER, ...row([first, vendorPage([block(0, "Second")])]) }]);
   });
   const result = await publishParseSnapshot({ root, task: fixture.task, response: fixture.response });
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error("dropped-field publish failed");
-  expect(result.snapshot.sanitization.dropped).toBeGreaterThanOrEqual(3);
+  expect(result.snapshot.sanitization.dropped).toBeGreaterThanOrEqual(4);
   expect(result.diagnostics).toEqual(
     expect.arrayContaining([expect.objectContaining({ code: "parse-response-fields-dropped", severity: "warning" })]),
   );
@@ -773,6 +774,7 @@ test("pdf-import 未知字段与 markdown.text 不持久化并记录去敏原因
   });
   expect(rows[0].result.layoutParsingResults[0].prunedResult.parsing_res_list[0]).not.toHaveProperty("secretExtra");
   expect(rows[0]).not.toHaveProperty("extraTop");
+  expect(managed.includes("layout_extra")).toBe(false);
   await expectProjectDoesNotContain(TOKEN, SIGNED_URL_MARKER);
 });
 
@@ -1159,24 +1161,6 @@ test("pdf-import JPEG 超大声明尺寸在解码前拒绝", async () => {
   if (result.ok) throw new Error("oversized JPEG was accepted");
   expect(result.diagnostic.code).toBe("parse-asset-budget-exceeded");
   expect(await parseSnapshots()).toEqual([]);
-});
-
-test("pdf-import prunedResult 未知字段计入 dropped 并不持久化", async () => {
-  const fixture = await downloadResponse((endpoint) => {
-    const page = vendorPage([block(0, "First")]);
-    (page.prunedResult as Record<string, unknown>).layout_extra = `${endpoint}/x?${SIGNED_URL_MARKER}`;
-    return jsonl([row([page, vendorPage([block(0, "Second")])])]);
-  });
-  const result = await publishParseSnapshot({ root, task: fixture.task, response: fixture.response });
-  expect(result.ok).toBe(true);
-  if (!result.ok) throw new Error("dropped pruned field publish failed");
-  expect(result.snapshot.sanitization.dropped).toBeGreaterThanOrEqual(1);
-  expect(result.diagnostics).toEqual(
-    expect.arrayContaining([expect.objectContaining({ code: "parse-response-fields-dropped", severity: "warning" })]),
-  );
-  const managed = await readSnapshotFile(result.snapshot, "result.jsonl");
-  expect(managed.includes("layout_extra")).toBe(false);
-  await expectProjectDoesNotContain(SIGNED_URL_MARKER);
 });
 
 async function expectUnsafeBlockRejected(tag: string, unsafe: string) {

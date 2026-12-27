@@ -171,7 +171,7 @@ test.describe("多服务模型", () => {
     await closed.promise;
   });
 
-  test("UI Agent 窄窗键盘选择模型、切换多个附件并保留草稿", async () => {
+  test("UI Agent 窄窗键盘选择模型、切换多个附件并保留草稿", { tag: "@good" }, async () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 560, height: 780 });
     await page.getByRole("button", { name: "展开 Agent", exact: true }).click();
@@ -251,7 +251,7 @@ test.describe("多服务模型", () => {
     expect(requests).toHaveLength(0);
   });
 
-  test("UI Agent 无匹配的 @ 不误发，文档预览和草稿跟随会话", async () => {
+  test("UI Agent 无匹配的 @ 不误发，文档预览和草稿跟随会话", { tag: "@good" }, async () => {
     const createSession = page.getByRole("button", { name: "新会话", exact: true });
     const sessions = page.getByLabel("会话", { exact: true });
     const input = page.getByLabel("Agent 消息");

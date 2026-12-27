@@ -1,7 +1,4 @@
 import { test, expect } from "@playwright/test";
-import * as fs from "node:fs/promises";
-import path from "node:path";
-import os from "node:os";
 import { PNG } from "pngjs";
 import { cropPdfPageRegions, type PdfCropRequest } from "../src/main/pdf/page-crop";
 import { parseDocumentTree, validateDocumentAssets } from "../src/shared/document/tree";
@@ -49,16 +46,6 @@ function inkPixels(png: Buffer): number {
   for (let i = 0; i < image.data.length; i += 4) if (image.data[i] < 128) ink++;
   return ink;
 }
-
-let sandbox: string;
-
-test.beforeEach(async () => {
-  sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-page-crop-"));
-});
-
-test.afterEach(async () => {
-  await fs.rm(sandbox, { recursive: true, force: true });
-});
 
 test("page-crop 可校准页面渲染真实区域裁剪图：内容寻址 PNG 且确定性", async () => {
   const result = await cropPdfPageRegions({ pdf: inkPdf(), requests: [request()] });
@@ -108,18 +95,18 @@ test("page-crop vendor 页与 PDF 页宽高比不符时拒绝区域校准", asyn
 });
 
 test("page-crop bbox 越界或缺失时拒绝区域校准，不产出虚假裁剪", async () => {
-  const outside = await cropPdfPageRegions({
+  const result = await cropPdfPageRegions({
     pdf: inkPdf(),
-    requests: [request({ bbox: [80, 120, 1300, 240] })],
+    requests: [
+      request({ key: "page-1/outside", bbox: [80, 120, 1300, 240] }),
+      request({ key: "page-1/missing", bbox: null }),
+    ],
   });
-  expect(outside.assets).toEqual([]);
-  expect(outside.warnings[0].code).toBe("pdf-crop-region-uncalibrated");
-  const missing = await cropPdfPageRegions({
-    pdf: inkPdf(),
-    requests: [request({ bbox: null })],
-  });
-  expect(missing.assets).toEqual([]);
-  expect(missing.warnings[0].code).toBe("pdf-crop-region-uncalibrated");
+  expect(result.assets).toEqual([]);
+  expect(result.warnings.map(({ code, sourceAlias }) => ({ code, sourceAlias }))).toEqual([
+    { code: "pdf-crop-region-uncalibrated", sourceAlias: "page-1/outside" },
+    { code: "pdf-crop-region-uncalibrated", sourceAlias: "page-1/missing" },
+  ]);
 });
 
 test("page-crop 像素预算超限的单个请求降级为 warning，不拖垮其他裁剪", async () => {

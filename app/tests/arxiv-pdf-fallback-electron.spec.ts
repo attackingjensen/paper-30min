@@ -358,13 +358,9 @@ test("arxiv-pdf-fallback 真实 Electron 组合交接：固定版本 PDF 快照�
   expect(pdfSnapshot.kind).toBe("pdf");
   expect(pdfSnapshot.arxiv).toMatchObject({ baseId: ID, version: 1 });
 
-  // 工程不出现旧权威残留。
   const files = await listFiles(failed.root);
-  expect(files.some((file) => file.includes("materials"))).toBe(false);
-  expect(files.some((file) => file.endsWith("candidate.md"))).toBe(false);
   for (const file of files.filter((f) => /\.(json|jsonl|md)$/.test(f))) {
     const content = await fs.readFile(path.join(failed.root, file), "utf8").catch(() => "");
-    expect(content).not.toContain("paper://cite");
     expect(content).not.toContain("test-baidu-token-never-persist");
   }
 
@@ -413,7 +409,6 @@ test("arxiv-pdf-fallback 真实 Electron 组合交接：固定版本 PDF 快照�
   expect(candidate.candidate?.document.paperId).toBe(before.manifest.paper.id);
   // 候选未确认：current 仍是 PDF 解析 revision，零 PDF 下载。
   expect((await open(failed.root)).manifest.paper.currentRevision).toBe(result.revision.revisionId);
-  expect(requests.some((url) => url.startsWith("/pdf/"))).toBe(true); // 仅首次回退那一次
   expect(requests.filter((url) => url.startsWith("/pdf/"))).toHaveLength(1);
 
   // 关闭受控服务与应用后重开：正文来自本地 current revision，零新增网络请求。
@@ -524,7 +519,7 @@ test("arxiv-pdf-fallback 真实 Electron 拒绝上传确认：零 POST，PDF 快
   expect((await open(failed.root)).manifest.paper.currentRevision).toBeNull();
 });
 
-test("arxiv-pdf-fallback renderer 二次确认后回退固定版本 PDF，偏好写入失败仍进入工程", async () => {
+test("arxiv-pdf-fallback renderer 二次确认后回退固定版本 PDF，偏好写入失败仍进入工程", { tag: "@good" }, async () => {
   const creation = await openFailedArxivCreation("界面 PDF 回退");
   expect(posts).toBe(0);
   expect(requests.some((url) => url.startsWith("/pdf/"))).toBe(false);

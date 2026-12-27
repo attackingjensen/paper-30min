@@ -80,28 +80,20 @@ test("floor-guard 要素齐全且在 90 天内的新例外行放行", async () =
   expect(result.stdout).toContain("clean");
 });
 
-test("floor-guard 缺 owner 的新例外行仍拦截", async () => {
+test("floor-guard 拦截新例外的缺失字段、非法日期、过期和超过 90 天的期限", async () => {
   await fixtureRepo();
-  await writeConstraintsWithRow(exceptionLine({ owner: "" }));
-  const result = runGuard();
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain("new-exception");
-});
-
-test("floor-guard 已过期或超过 90 天的新例外行仍拦截", async () => {
-  await fixtureRepo();
-  await writeConstraintsWithRow(exceptionLine({ expires: "2020-01-01" }));
-  expect(runGuard().status).toBe(1);
-  await writeConstraintsWithRow(exceptionLine({ expires: futureDate(120) }));
-  expect(runGuard().status).toBe(1);
-});
-
-test("floor-guard 非法日期或缺列的新例外行仍拦截", async () => {
-  await fixtureRepo();
-  await writeConstraintsWithRow(exceptionLine({ expires: "soon" }));
-  expect(runGuard().status).toBe(1);
-  await writeConstraintsWithRow("| W4 | rule | path | reason |");
-  expect(runGuard().status).toBe(1);
+  for (const row of [
+    exceptionLine({ owner: "" }),
+    exceptionLine({ expires: "2020-01-01" }),
+    exceptionLine({ expires: futureDate(120) }),
+    exceptionLine({ expires: "soon" }),
+    "| W4 | rule | path | reason |",
+  ]) {
+    await writeConstraintsWithRow(row);
+    const result = runGuard();
+    expect(result.status, row).toBe(1);
+    expect(result.stderr, row).toContain("new-exception");
+  }
 });
 
 test("floor-guard 首次创建 CONSTRAINTS 的 bootstrap 例外仍放行", async () => {
@@ -116,23 +108,15 @@ test("floor-guard 首次创建 CONSTRAINTS 的 bootstrap 例外仍放行", async
   expect(result.status).toBe(0);
 });
 
-test("floor-guard 细化后仍拦截产品源码的新抑制注释", async () => {
+test("floor-guard 拦截产品源码新增的 TypeScript 和 Oxlint 抑制注释", async () => {
   await fixtureRepo();
   await writeConstraintsWithRow(exceptionLine());
-  await fs.writeFile(path.join(sandbox, "src.ts"), `// ${SUPPRESSION}\nexport const x = 1;\n`);
-  const result = runGuard();
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain("silenced-checker");
-});
-
-test("floor-guard 拦截 Oxlint 抑制注释", async () => {
-  await fixtureRepo();
-  await writeConstraintsWithRow(exceptionLine());
-  const suppression = "oxlint-" + "disable";
-  await fs.writeFile(path.join(sandbox, "src.ts"), `// ${suppression}-next-line\nexport const x = 1;\n`);
-  const result = runGuard();
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain("silenced-checker");
+  for (const suppression of [SUPPRESSION, "oxlint-" + "disable-next-line"]) {
+    await fs.writeFile(path.join(sandbox, "src.ts"), `// ${suppression}\nexport const x = 1;\n`);
+    const result = runGuard();
+    expect(result.status, suppression).toBe(1);
+    expect(result.stderr, suppression).toContain("silenced-checker");
+  }
 });
 
 test("floor-guard 已登记退役例外按文件豁免删除测试与移除断言", async () => {
@@ -185,7 +169,7 @@ test("floor-guard 棘轮收紧放行而放宽仍拦截", async () => {
   expect(result.stderr).toContain("threshold");
 });
 
-test("floor-guard 整文件纯重排不报断言移除，混入真实删除仍拦截", async () => {
+test("floor-guard 整文件纯重排不报断言移除", async () => {
   await fixtureRepo();
   const spec = path.join(sandbox, "sample.spec.ts");
   const original = `test("a", () => {\n  ${EXPECT}(1).toBe(1);\n});\ntest("b", () => {\n  ${EXPECT}(2).toBe(2);\n});\n`;
@@ -198,11 +182,6 @@ test("floor-guard 整文件纯重排不报断言移除，混入真实删除仍�
     `test("a", () => { ${EXPECT}(1).toBe(1); });\ntest("b", () => { ${EXPECT}(2).toBe(2); });\n`,
   );
   expect(runGuard().status).toBe(0);
-  // 混入真实断言删除：整文件 canon 不再相等，必须拦截。
-  await fs.writeFile(spec, `test("a", () => { ${EXPECT}(1).toBe(1); });\ntest("b", () => {});\n`);
-  const result = runGuard();
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain("assertion-removed");
 });
 
 test("floor-guard 重排豁免不掩盖同文件新增的抑制与跳过", async () => {

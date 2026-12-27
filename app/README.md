@@ -26,6 +26,8 @@ npm run dev
 
 按[模块规格](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/spec/能力地图.md)补跑相关专项。构建后可用 `npm run test:electron` 复跑桌面用例。默认使用临时配置和受控服务。失败追踪、截图和分层耗时报告见 `test-results/`。[CI](../.github/workflows/ci.yml) 的 Linux 检查不能代替 Windows 桌面验收。
 
+`@good` 标记曾复现产品缺陷或拦住回归的用例。构建后在 `app/` 运行 `node scripts/test.mjs --grep @good` 可单独复验。只有失败结果能与实际修复对应时才加标记。环境故障、夹具错误和单纯重跑通过均不算。
+
 ## 验证产物
 
 所有自定义验证产物统一放在当前工作树根目录的 `tmp/validation/<PR 代号>/`。切到 PR 分支后，在 `app/` 执行 `npm run validation -- init my-change`。将 `my-change` 换成该 PR 的唯一代号，续做时沿用原目录。命令登记当前分支和目标版本，不会接管已有目录。
@@ -45,7 +47,7 @@ npm run dev
 
 ## 测试窗口与配置隔离
 
-默认隐藏窗口。仅在需要人工查看或验证原生焦点时显示指定用例，不以可见模式跑全套。复制操作可能改写系统剪贴板。使用 `PAPER30MIN_PROFILE` 指定独立配置目录。
+默认隐藏窗口，使用两个工作进程并行运行 Electron 回归。读写系统剪贴板的用例在同一组内串行执行。可见窗口和真实模型验证保持串行。仅在需要人工查看或验证原生焦点时显示指定用例，不以可见模式跑全套。复制操作可能改写系统剪贴板。使用 `PAPER30MIN_PROFILE` 指定独立配置目录。
 
 ```powershell
 $previous = $env:PAPER30MIN_TEST_WINDOW

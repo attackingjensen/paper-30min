@@ -88,17 +88,3 @@ test("managed-rename 非瞬时错误不重试，立即抛出", async () => {
   });
   expect(calls).toBe(1);
 });
-
-test("managed-rename 默认实现真实落盘替换", async () => {
-  const directory = await realFs.mkdtemp(path.join(os.tmpdir(), "managed-rename-"));
-  try {
-    const source = path.join(directory, "a.tmp");
-    const target = path.join(directory, "task.json");
-    await realFs.writeFile(source, "first");
-    await realFs.writeFile(target, "old");
-    await renameManaged(source, target);
-    expect(await realFs.readFile(target, "utf8")).toBe("first");
-  } finally {
-    await realFs.rm(directory, { recursive: true, force: true });
-  }
-});

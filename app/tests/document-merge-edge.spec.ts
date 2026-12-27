@@ -130,7 +130,6 @@ test("document-core 父章节删除与子单元保留产生 structure 冲突，�
   resolved = resolveDocumentMergeConflict(resolved, `unit-parent:${selectionIds.secondUnit}`, "current");
   expect(resolved.document.units[selectionIds.secondUnit].sectionId).toBe(secondSection);
   expect(resolved.document.sections[secondSection]).toBeDefined();
-  expect(resolved.document.units[selectionIds.secondUnit].sectionId).not.toBe(selectionIds.section);
   expect(() => assertDocumentMergePublishable(resolved, resolved.baseRevision)).not.toThrow();
 });
 
