@@ -1,9 +1,15 @@
 ---
 id: TASK-31
 title: C1 · 分开检查与获取 arXiv 新版，支持同版刷新和离线重转
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:18Z'
+updated_date: '2026-12-27T07:27:30Z'
+field_updated_at:
+  status: '2026-12-27T07:27:30.294Z'
+  assignee: '2026-12-27T07:27:30.294Z'
+  content: '2026-12-27T07:27:30.294Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -25,6 +31,9 @@ ordinal: 15000
 workflow_history:
   - at: '2026-12-27T06:37:19Z'
     status: To Do
+  - at: '2026-12-27T07:27:30Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -40,3 +49,9 @@ workflow_history:
 - [ ] #3 候选显示本地修正和来源差异，冲突逐项解决并再次核对基线才可发布。取消、失败或基线变化不覆盖正文，保留可恢复现场。
 - [ ] #4 在 Windows Electron 用受控来源核对请求、断网、停止重试与实际版本。复核 TASK-4 中从诊断定位后选区工具条间歇缺失的问题，记录复现条件与限制。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+分开 arXiv 版本检查与显式获取，从阅读器提供固定版本重取和本地快照离线重转。复用现有合并候选和冲突处理，补足校验、取消与恢复，在受控来源核对请求、停重试和 TASK-4 工具条。
+<!-- SECTION:PLAN:END -->
