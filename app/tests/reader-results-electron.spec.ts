@@ -230,13 +230,48 @@ test("双开正文和原始 PDF，分别保留原译文标记、提问、定位�
     await expect.poll(() => marks(pane, "reader-annotation")).toEqual(["finding"]);
     await expect.poll(() => marks(pane, "reader-result")).toContain("finding");
   }
-  await right.getByRole("button", { name: /跨段观察.*中文译文/ }).click();
-  await expect(sentence(right)).toContainText("第二项发现。");
-  await expect(sentence(left)).toContainText("Second finding.");
-  await expect.poll(() => marks(right, "reader-result-target")).toEqual(["项结果。", "第二项发现。", "下一段"]);
-  await expect.poll(() => marks(right, "reader-related")).toContain("第二项发现。");
+  await test.step("右侧译文载入前切回左栏，右栏只定位一次且不抢焦点", async () => {
+    await page.setViewportSize({ width: 1440, height: 480 });
+    const leftMain = left.getByRole("main");
+    const rightMain = right.getByRole("main");
+    const first = right.locator(`[data-sentence-id="${ids.sentence}"]`);
+    const scrollToEnd = (pane: Locator) =>
+      pane.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+        return element.scrollTop;
+      });
+    const leftTop = await scrollToEnd(leftMain);
+    expect(leftTop).toBeGreaterThan(0);
+    await scrollToEnd(rightMain);
+    await expect(first).not.toBeInViewport();
+    await right.getByRole("article").evaluate(
+      (reader, other) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          if (reader.textContent?.includes("First result.")) other.focus();
+        });
+        observer.observe(reader, { attributeFilter: ["data-language-view"] });
+      },
+      await leftMain.elementHandle(),
+    );
+    await right.getByRole("button", { name: /跨段观察.*中文译文/ }).click();
+    await expect(sentence(right)).toContainText("第二项发现。");
+    await expect(sentence(left)).toContainText("Second finding.");
+    await expect.poll(() => marks(right, "reader-result-target")).toEqual(["项结果。", "第二项发现。", "下一段"]);
+    await expect.poll(() => marks(right, "reader-related")).toContain("第二项发现。");
+    await expect(leftMain).toBeFocused();
+    await expect(leftMain).toHaveJSProperty("scrollTop", leftTop);
+    await expect(first).toBeInViewport({ ratio: 1 });
+    const rightTop = await scrollToEnd(rightMain);
+    await rightMain.focus();
+    await expect(rightMain).toBeFocused();
+    await expect(rightMain).toHaveJSProperty("scrollTop", rightTop);
+    await expect(first).not.toBeInViewport();
+    await page.setViewportSize({ width: 1920, height: 900 });
+  });
   await left.getByRole("button", { name: /局部观察.*细节/ }).click();
   await expect.poll(() => marks(left, "reader-result-target")).toEqual(["finding"]);
+  await expect(sentence(left)).toBeFocused();
   await expect.poll(() => marks(right, "reader-result-target")).toContain("第二项发现。");
   await select(right, 1, 5);
   await expect(left.getByRole("toolbar", { name: "选区操作" })).toHaveCount(0);

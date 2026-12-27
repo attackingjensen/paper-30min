@@ -1118,7 +1118,7 @@ export function FullReader({
         : null,
     [state, verification],
   );
-  const jumpTo = useCallback((selector: string, range?: Range) => {
+  const jumpTo = useCallback((selector: string, range?: Range, focus = true) => {
     const article = articleRef.current;
     const container = article?.parentElement;
     const target = article?.querySelector<HTMLElement>(selector);
@@ -1131,8 +1131,10 @@ export function FullReader({
       : container.scrollTop + (range ?? target).getBoundingClientRect().top - top - 12;
     viewport.current?.save();
     if (!range) target.dataset.readerJumpTarget = "true";
-    target.setAttribute("tabindex", "-1");
-    target.focus({ preventScroll: true });
+    if (focus) {
+      target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+    }
     window.setTimeout(() => target.removeAttribute("data-reader-jump-target"), 2000);
     return target;
   }, []);
@@ -1152,14 +1154,14 @@ export function FullReader({
     language,
     index: translationIndex,
     onTarget: (target, first) => {
-      if (!active || target === located.current || (target.view?.language ?? null) !== language) return;
+      if (target === located.current || (target.view?.language ?? null) !== language) return;
       if (target.view && !translationIndex) return;
       located.current = target;
       if ((target.view || target.anchor.kind === "range") && !first) {
         setNotice({ text: "无法定位此处引用，请重新打开链接。", excerpt: target.view?.quote.text ?? null });
         return;
       }
-      jumpTo(positionAnchorSelector(resultAnchor(target)), first);
+      jumpTo(positionAnchorSelector(resultAnchor(target)), first, active);
     },
   });
 
