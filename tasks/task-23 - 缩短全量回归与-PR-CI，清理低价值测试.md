@@ -5,10 +5,10 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:38:39Z'
-updated_date: '2026-12-27T06:22:26Z'
+updated_date: '2026-12-27T06:27:40Z'
 field_updated_at:
-  content: '2026-12-27T06:22:26.896Z'
   status: '2026-12-27T06:22:26.895Z'
+  content: '2026-12-27T06:27:40.775Z'
 labels: []
 dependencies: []
 references:
@@ -113,10 +113,12 @@ workflow_history:
 清理后 5 轮含构建秒数 523.38、518.92、513.54、约 587.96、549.83。成功轮 3/5，中位 518.92 秒；全样本中位 523.38 秒。前三轮热安装，第四轮提前导入，第五轮 95e0a9c 改为仅桌面 globalSetup。非交替样本。每轮 920 项、3 个 W2 跳过。第 4 轮翻译停止测试和第 5 轮 Responses/Anthropic、工程接管两例均报工作进程退出 3221226505。根因未明，未加重试。前后 7 个故障用例与 25 项 @good 在最终版另行实跑 32/32 通过，不能据此认定稳定性提升。
 
 PR #223 运行 52064428647 因两个 worker 同时下载 Electron 后启动失败。f309973 先行加载后 52065514766 成功 491 秒，但 Linux 静态检查也下载；95e0a9c 改为仅桌面准备。最终 52066626990 通过，2026-12-27 06:05:58 至 06:12:41 UTC 用时 403 秒。窗口内首次成功 PR 52 次中位 651 秒（442–840 秒），Windows Electron 步骤 576→337 秒，两个任务合计 835.5→480 秒。CI 是不同主机的观测，不能外推稳定提速。Linux 716 通过，Windows 专项 9 通过、桌面 210 通过 3 跳过，含 #221/#222。类型、架构、lint、knip、依赖、凭据、floor-guard 和格式通过。本地 CRLF 检出需对 LF 暂存内容复核，CI 全仓格式通过。
+
+2026-12-27 06:27:05 UTC 经用户授权 squash 合入 main，PR #223，6609e99。独立复核 ship223 为 PASS+NOTES，原版和 95e0a9c 的 web-tools 各 3/3 通过，25 项 @good 清单正确。超时通过受控信号触发，未等待实际 25 秒。已核对 GitHub MERGED、主干提交和 validation merged 登记。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #223 已提交并通过最新 CI。清理默认测试 936→920，25 项真实产品缺陷复现可用 @good 复跑。保留全部环境门控与审批约束。局部进程崩溃仍需独立定位，未合并、未发布。
+PR #223 已合入 main（6609e99）。默认套件按基准由 936 项精简为 920 项，25 项 @good，合并前最新 CI 403 秒通过。部分本机进程异常未定位。验证产物已登记合并，尚未发布。
 <!-- SECTION:FINAL_SUMMARY:END -->
