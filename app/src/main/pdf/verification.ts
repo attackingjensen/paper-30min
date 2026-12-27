@@ -3,10 +3,10 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import { renameManaged } from "../managed-rename.js";
 import {
+  canonicalRoot,
   listSourceSnapshots,
   openProject,
-  readRevision,
-  readRevisionDocument,
+  readCurrentContent,
   readSourceSnapshot,
   withProjectWriteLock,
   type RevisionTransition,
@@ -28,6 +28,7 @@ import {
   type VerificationActorInput,
   type VerificationCoverageEntry,
   type VerificationNodeType,
+  type VerificationPreview,
   type VerificationRecord,
 } from "../../shared/verification.js";
 
@@ -100,9 +101,10 @@ function nodeAliases(tree: DocumentTree, nodeType: VerificationNodeType, nodeId:
     case "unit":
       return tree.units[nodeId]?.sourceAliases;
     case "sentence":
-      return tree.sentences[nodeId]?.sourceAliases;
-    case "atom":
-      return tree.atoms[nodeId]?.sourceAliases;
+    case "atom": {
+      const node = nodeType === "sentence" ? tree.sentences[nodeId] : tree.atoms[nodeId];
+      return node.sourceAliases ?? tree.units[node.unitId].sourceAliases;
+    }
     case "block":
       return tree.blocks.find((block) => block.id === nodeId)?.sourceAliases;
   }
@@ -130,28 +132,28 @@ function resolveVerificationCoverage(tree: DocumentTree, anchor: DocumentAnchor)
   });
 }
 
-function requiredPages(tree: DocumentTree, coverage: VerificationCoverageEntry[]): Set<number> {
+function requiredPages(tree: DocumentTree, coverage: VerificationCoverageEntry[], pageCount: number): number[] {
   const pages = new Set<number>();
   for (const entry of coverage) {
     for (const alias of nodeAliases(tree, entry.nodeType, entry.nodeId) ?? []) {
-      const match = /^page-(\d+)/.exec(alias);
-      if (match) pages.add(Number(match[1]));
+      const match = /^page-([1-9]\d*)(?:\/b\d+)?$/.exec(alias);
+      if (match && Number(match[1]) <= pageCount) pages.add(Number(match[1]));
     }
   }
-  return pages;
+  return [...pages].sort((a, b) => a - b);
 }
 
 /** PDF 来源谱系：pdf-parse 快照回溯父 PDF；pdf 快照即自身；其他来源无 PDF。 */
 async function pdfLineage(root: string, snapshot: RevisionTransition["source"]) {
-  if (snapshot.kind === "pdf") return { pdfSnapshotId: snapshot.sourceSnapshotId, parseSnapshotId: null };
+  if (snapshot.kind === "pdf") return { pdf: snapshot, parseSnapshotId: null };
   if (snapshot.kind === "pdf-parse") {
     const parentId = snapshot.parentSourceSnapshotId;
     if (typeof parentId !== "string" || !UUID.test(parentId)) throw new Error("解析快照缺少有效的父级 PDF 来源快照。");
     const parent = await readSourceSnapshot(root, parentId);
     if (parent.kind !== "pdf") throw new Error("解析快照的父级不是 PDF 来源快照。");
-    return { pdfSnapshotId: parent.sourceSnapshotId, parseSnapshotId: snapshot.sourceSnapshotId };
+    return { pdf: parent, parseSnapshotId: snapshot.sourceSnapshotId };
   }
-  return { pdfSnapshotId: null, parseSnapshotId: null };
+  return { pdf: null, parseSnapshotId: null };
 }
 
 export async function readVerificationRecords(root: string, revisionId: string): Promise<VerificationRecord[]> {
@@ -283,32 +285,43 @@ export async function recordReadPdfEvidence(input: {
   });
 }
 
-/** 核验命令（SPEC-pdf-import §9–§10）：主进程校验锚点、coverage、来源与证据后原子写入侧车；
- * 不修改 document.json、source-base.json 或来源摘要。拒绝时保留现场，不写任何记录。
- * 复核 current、读侧车、追加与写入整体在工程写锁内，与 commitRevision 串行互斥。 */
-export async function createVerification(input: {
+interface VerificationTarget {
   root: string;
   expectedRevisionId: string;
   anchor: unknown;
-  actor: VerificationActorInput;
-}): Promise<VerificationRecord> {
-  const opened = await openProject(input.root);
-  return withProjectWriteLock(opened.root, async () => {
-    const root = opened.root;
-    const latest = await openProject(root);
-    const current = latest.manifest.paper.currentRevision;
-    if (current === null || current !== input.expectedRevisionId)
-      throw new Error(
-        `current 已变化：核验请求基于 ${input.expectedRevisionId}，当前为 ${current ?? "无"}；拒绝建立核验记录。`,
-      );
+}
+
+async function resolveVerification(input: VerificationTarget) {
+  const { root, revision, documents } = await readCurrentContent(input.root, input.expectedRevisionId);
+  const tree = documents.document;
+  const anchor = parseDocumentAnchor(tree, input.anchor);
+  const { pdf, parseSnapshotId } = await pdfLineage(root, await readSourceSnapshot(root, revision.sourceSnapshotId));
+  if (!pdf) throw new Error("当前正文没有 PDF 来源，不能建立 PDF 核验。");
+  const coverage = resolveVerificationCoverage(tree, anchor);
+  const scope: VerificationPreview = {
+    verifiedRevisionId: revision.revisionId,
+    anchor,
+    coverage,
+    pdfSnapshotId: pdf.sourceSnapshotId,
+    parseSnapshotId,
+    pages: requiredPages(tree, coverage, typeof pdf.pageCount === "number" ? pdf.pageCount : 0),
+  };
+  return { scope, revision };
+}
+
+export async function previewVerification(input: VerificationTarget) {
+  return (await resolveVerification(input)).scope;
+}
+
+export async function createVerification(
+  input: VerificationTarget & { actor: VerificationActorInput },
+): Promise<VerificationRecord> {
+  const root = await canonicalRoot(input.root);
+  return withProjectWriteLock(root, async () => {
     if (input.actor.kind === "user" && input.actor.confirmed !== true)
       throw new Error("用户核验必须显式确认已对照此 PDF 范围。");
-    const revision = await readRevision(root, current);
-    const tree = await readRevisionDocument(root, current, "document");
-    const anchor = parseDocumentAnchor(tree, input.anchor);
-    const lineage = await pdfLineage(root, await readSourceSnapshot(root, revision.sourceSnapshotId));
-    if (lineage.pdfSnapshotId === null) throw new Error("当前 revision 没有 PDF 来源，不能建立 PDF 核验。");
-    const coverage = resolveVerificationCoverage(tree, anchor);
+    const { scope, revision } = await resolveVerification({ ...input, root });
+    const existing = await readRecords(root, revision.revisionId);
     let actor: VerificationActor;
     if (input.actor.kind === "user") {
       actor = { kind: "user", confirmed: true };
@@ -318,15 +331,14 @@ export async function createVerification(input: {
       if (!sessionId || !taskId || sessionId.length > 200 || taskId.length > 200)
         throw new Error("Agent 核验必须绑定有效的 session 与 task。");
       if (evidenceIds.length === 0) throw new Error("Agent 核验必须提供主进程来源读取证据。");
-      const required = requiredPages(tree, coverage);
-      if (required.size === 0) throw new Error("核验范围没有页级来源事实，Agent 不能建立核验。");
+      if (!scope.pages.length) throw new Error("核验范围没有页级来源事实，Agent 不能建立核验。");
       const covered = new Set<number>();
       const loaded: { evidence: PdfSourceEvidenceRecord; file: string }[] = [];
       for (const evidenceId of evidenceIds) {
-        const evidence = await loadEvidence(root, evidenceId, latest.manifest.id, latest.manifest.paper.id);
+        const evidence = await loadEvidence(root, evidenceId, revision.projectId, revision.paperId);
         if (evidence.sessionId !== sessionId || evidence.taskId !== taskId)
           throw new Error("来源读取证据与核验任务的 session/task 不一致。");
-        if (evidence.pdfSnapshotId !== lineage.pdfSnapshotId) throw new Error("来源读取证据不属于当前 PDF 快照。");
+        if (evidence.pdfSnapshotId !== scope.pdfSnapshotId) throw new Error("来源读取证据不属于当前 PDF 快照。");
         // 一次性：已消费的证据不得重放建立新核验（renderer 可读 evidenceId）。
         if (evidence.consumedAt !== undefined) throw new Error(`来源读取证据已消费，不能重复用于核验：${evidenceId}。`);
         for (const page of evidence.pages) covered.add(page);
@@ -335,7 +347,7 @@ export async function createVerification(input: {
           file: path.join(root, ".paper30min", "pdf-evidence", `${evidenceId}.json`),
         });
       }
-      const missing = [...required].filter((page) => !covered.has(page)).sort((a, b) => a - b);
+      const missing = scope.pages.filter((page) => !covered.has(page));
       if (missing.length > 0) throw new Error(`来源读取证据未覆盖请求范围：缺少页 ${missing.join("、")}。`);
       // 校验全部通过后才烧掉 nonce：任何失败都不消费证据，可修正后重试。
       const consumedAt = new Date().toISOString();
@@ -344,17 +356,12 @@ export async function createVerification(input: {
       actor = { kind: "agent", sessionId, taskId, evidenceIds };
     }
     const record: VerificationRecord = {
+      ...scope,
       verificationId: randomUUID(),
-      verifiedRevisionId: current,
-      anchor,
-      coverage,
-      pdfSnapshotId: lineage.pdfSnapshotId,
-      parseSnapshotId: lineage.parseSnapshotId,
       actor,
       createdAt: new Date().toISOString(),
     };
-    const existing = await readVerificationRecords(root, current);
-    await writeVerificationSidecar(root, current, [...existing, record]);
+    await writeVerificationSidecar(root, revision.revisionId, [...existing, record]);
     return record;
   });
 }
@@ -366,7 +373,7 @@ export async function inheritVerification(input: RevisionTransition) {
   const inherited = inheritVerificationRecords({
     records,
     changeset: input.changeset,
-    currentPdfSnapshotId: lineage.pdfSnapshotId,
+    currentPdfSnapshotId: lineage.pdf?.sourceSnapshotId ?? null,
   });
   await writeVerificationSidecar(input.root, input.revisionId, inherited);
 }

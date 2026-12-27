@@ -8,6 +8,7 @@ const IdSchema = Type.String({
   pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
 });
 const Sha256Schema = Type.String({ pattern: "^[a-f0-9]{64}$" });
+const PageSchema = Type.Integer({ minimum: 1, maximum: 1000 });
 const SessionFieldSchema = Type.String({ minLength: 1, maxLength: 200 });
 const NodeTypeSchema = Type.Union([
   Type.Literal("section"),
@@ -68,6 +69,7 @@ const VerificationRecordSchema = Type.Object(
     coverage: Type.Array(CoverageEntrySchema, { minItems: 1, maxItems: 200_000 }),
     pdfSnapshotId: IdSchema,
     parseSnapshotId: Type.Union([IdSchema, Type.Null()]),
+    pages: Type.Optional(Type.Array(PageSchema, { maxItems: 1000, uniqueItems: true })),
     actor: ActorSchema,
     createdAt: Type.String({ minLength: 1, maxLength: 40 }),
     pdfSourceChanged: Type.Optional(Type.Literal(true)),
@@ -89,7 +91,7 @@ const PdfSourceEvidenceSchema = Type.Object(
     projectId: IdSchema,
     paperId: IdSchema,
     pdfSnapshotId: IdSchema,
-    pages: Type.Array(Type.Integer({ minimum: 1, maximum: 1000 }), {
+    pages: Type.Array(PageSchema, {
       minItems: 1,
       maxItems: 1000,
       uniqueItems: true,
@@ -111,6 +113,9 @@ type VerificationValidity = Type.Static<typeof ValiditySchema>;
 export type VerificationCoverageEntry = Type.Static<typeof CoverageEntrySchema>;
 export type VerificationActor = Type.Static<typeof ActorSchema>;
 export type VerificationRecord = Type.Static<typeof VerificationRecordSchema>;
+export type VerificationPreview = Required<
+  Pick<VerificationRecord, "anchor" | "verifiedRevisionId" | "pdfSnapshotId" | "parseSnapshotId" | "pages" | "coverage">
+>;
 type VerificationSidecar = Type.Static<typeof VerificationSidecarSchema>;
 export type PdfSourceEvidenceRecord = Type.Static<typeof PdfSourceEvidenceSchema>;
 

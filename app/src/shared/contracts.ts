@@ -9,7 +9,7 @@ import type { ArxivReference, ImportDiagnostic, PdfFallbackRequest } from "./arx
 import type { ChatAttachment } from "./chat-input.js";
 import type { DocumentTree } from "./document/tree.js";
 import type { DocumentMergeResult } from "./document/merge.js";
-import type { VerificationActorInput } from "./verification.js";
+import type { VerificationActorInput, VerificationPreview } from "./verification.js";
 import type { DocumentChangeset, Tombstone } from "./document/changeset.js";
 import type { ResultCard, ResultLocation, ResultOccurrence, ResultScan } from "./results.js";
 import type { ReadingPosition } from "./reader/position.js";
@@ -272,12 +272,13 @@ export type CoreCommand =
       operationId: string;
       jobId?: string;
     }
+  | { type: "corePdfPreviewVerification"; root: string; expectedRevisionId: string; anchor: unknown }
   | {
       type: "corePdfVerify";
       root: string;
       expectedRevisionId: string;
       anchor: unknown;
-      actor: VerificationActorInput;
+      actor: Extract<VerificationActorInput, { kind: "user" }>;
     }
   | { type: "corePdfReadVerification"; root: string; revisionId: string }
   | {
@@ -690,6 +691,7 @@ const coreOperations = {
   corePdfReparse: "command",
   corePdfResumeReparse: "command",
   corePdfVerify: "command",
+  corePdfPreviewVerification: "query",
   corePdfReadVerification: "query",
   coreTranslationRead: "query",
   coreTranslationStart: "command",
@@ -754,6 +756,7 @@ interface QueryResults {
   coreCorrectionPreview: import("./document/correction.js").CorrectionPreview;
   coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string };
   corePdfTasks: PdfParseTaskRecord[];
+  corePdfPreviewVerification: VerificationPreview;
   corePdfReadVerification: import("./verification.js").VerificationRecord[];
   coreTranslationRead: TranslationReadCommandResult;
 }
