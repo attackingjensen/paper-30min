@@ -1831,6 +1831,76 @@ test("R0 control 无刷新切换中文", async () => checkLanguageSwitch(false))
 test("R0 audit 工程刷新与切换中文重叠", async () => checkLanguageSwitch(true));
 test("translation 焦点刷新与切换中文重叠，缓存回切不再启动", async () => checkLanguageSwitch("focus"));
 
+test("双开正文同时切换中文只启动一次翻译，保留各自的语言和位置", { tag: "@good" }, async () => {
+  const { created, ids, revision } = await englishProject("双开翻译", { long: true });
+  const { server, calls, metaCalls } = controlledServer({});
+  try {
+    await configureModel(await startServer(server));
+    await page.setViewportSize({ width: 1560, height: 720 });
+    await openFolder(created.root);
+    const left = page.getByRole("region", { name: "左侧窗格" });
+    const right = page.getByRole("region", { name: "右侧窗格" });
+    await left.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "在新视图中打开" }).click();
+    await expect(right.getByRole("main")).toBeFocused();
+    const commands = await observeTranslationCommands();
+    const gate = await desktop.evaluateHandle(({ ipcMain }) => {
+      type Handler = (event: Electron.IpcMainInvokeEvent, command: ProjectCommand) => Promise<unknown>;
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+      const original = handlers.get("project:command")!;
+      const started = Promise.withResolvers<void>();
+      handlers.set("project:command", async (event, command) => {
+        if (command.type === "coreTranslationStart") await started.promise;
+        return original(event, command);
+      });
+      return () => {
+        handlers.set("project:command", original);
+        started.resolve();
+      };
+    });
+    try {
+      for (const pane of [right, left]) {
+        await pane.getByRole("button", { name: "中文", exact: true }).click();
+        await expect(pane.getByText(/正在生成中文译文/)).toBeVisible();
+      }
+    } finally {
+      await gate.evaluate((release) => release());
+      await gate.dispose();
+    }
+    for (const pane of [left, right])
+      await expect(pane.locator(`[data-unit-id="${ids.body}"]`)).toContainText("译文：Translations appear", {
+        timeout: 30000,
+      });
+    await waitTranslationIdle(created.root, revision.revisionId);
+    await left.getByRole("button", { name: "原文", exact: true }).click();
+    const original = left.locator(`[data-unit-id="${ids.abstract}"]`);
+    const translated = right.locator(`[data-unit-id="${ids.abstract}"]`);
+    await expect(original).not.toContainText("译文：");
+    await expect(translated).toContainText("译文：We study progressive reading");
+    const leftMain = left.getByRole("main");
+    const rightMain = right.getByRole("main");
+    await leftMain.evaluate((el) => (el.scrollTop = 314));
+    await rightMain.evaluate((el) => (el.scrollTop = 652));
+    await rightMain.focus();
+    await page.getByRole("button", { name: "笔记", exact: true }).click();
+    await right.getByRole("tab", { name: "原始论文" }).click();
+    await expect(translated).toContainText("译文：We study progressive reading");
+    await expect(rightMain).toHaveJSProperty("scrollTop", 652);
+    await expect(leftMain).toHaveJSProperty("scrollTop", 314);
+    await right.getByRole("button", { name: "原文", exact: true }).click();
+    await right.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(translated).toContainText("译文：We study progressive reading");
+    await left.getByRole("button", { name: "关闭 原始论文" }).click();
+    await expect(right).toHaveCount(0);
+    await expect(page.locator(`[data-unit-id="${ids.abstract}"]`)).toContainText("译文：We study progressive reading");
+    expect(await commands.jsonValue()).toEqual(["coreTranslationStart"]);
+    expect([...calls].sort()).toEqual([ids.abstract, ids.body].sort());
+    expect(metaCalls).toHaveLength(1);
+  } finally {
+    await stopServer(server);
+  }
+});
+
 test("translation 启动失败显示原因并结束等待", async () => {
   const { created } = await englishProject("启动失败");
   await openFolder(created.root);
