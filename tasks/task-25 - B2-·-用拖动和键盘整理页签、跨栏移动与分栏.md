@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:41Z'
-updated_date: '2026-12-27T09:07:13Z'
+updated_date: '2026-12-27T09:28:11Z'
 field_updated_at:
   status: '2026-12-27T08:28:50.983Z'
   assignee: '2026-12-27T08:28:50.983Z'
-  content: '2026-12-27T09:07:13.387Z'
+  content: '2026-12-27T09:28:11.990Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -18,6 +18,7 @@ references:
   - app/src/renderer/DocumentTabs.tsx
   - app/src/renderer/App.tsx
   - app/tests/desktop.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/231
 documentation:
   - doc-9
   - doc-14
@@ -60,4 +61,6 @@ workflow_history:
 单 worker 隐藏 Electron 已验证实际拖动、取消、左右分栏、跨栏、窄窗、阅读位置及修正和冲突输入保留。复现后台还原修正页抢焦点，针对主动进入与被动恢复区分处理。
 
 复现修正草稿随页签恢复时段落抢焦点。改为读者明确进入修正页才请求焦点，拖动槽卸载取消帧并恢复滚动，4 项 Windows 桌面回归通过。420px 下拖动时关闭来源窗格的场景原实现也通过，作为回归保护。与 #230 合流 e505689 保留选中目标和焦点意图，静态、构建与 4 项工作区契约通过。
+
+独立反例在单栏剩余页签时复现拖动 Delete 遮罩滞留。ef9e44f 按原实例是否仍在该栏撤销预览、动画并恢复滚动。正式 Windows 隐藏窗口工作区 12/12，另两条独立反例 2/2。最终独立复验 7 项桌面、两条反例均通过。背景失效落点不影响 Agent 草稿，再拖仍可分栏。PR #231 等待双平台 CI。
 <!-- SECTION:NOTES:END -->
