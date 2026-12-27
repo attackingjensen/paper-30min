@@ -1,0 +1,42 @@
+---
+id: TASK-31
+title: C1 · 分开检查与获取 arXiv 新版，支持同版刷新和离线重转
+status: To Do
+assignee: []
+created_date: '2026-12-27T06:37:18Z'
+labels: []
+milestone: m-3
+dependencies: []
+references:
+  - app/src/main/arxiv/update.ts
+  - app/src/renderer/reader/FullReader.tsx
+  - app/tests/arxiv-import-electron.spec.ts
+  - app/tests/reader-source-electron.spec.ts
+documentation:
+  - doc-3
+  - doc-4
+  - doc-6
+  - doc-13
+decisions:
+  - decision-1
+  - decision-10
+type: feature
+ordinal: 15000
+workflow_history:
+  - at: '2026-12-27T06:37:19Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+阅读器检查到新版后会直接准备候选。同版重取与离线重转已有命令。读者需要能决定何时联网、选哪份快照，并在接受更新前保留当前正文。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 检查更新只读取同一论文的版本信息，展示固定版本、最新版本或撤稿状态。仅在读者明确获取后下载指定版本，拒绝混版，局部警告不触发收费解析。
+- [ ] #2 可分别刷新同版或离线重转已有快照。相同来源按谱系复用，来源变化留独立快照，离线重转零网络请求。
+- [ ] #3 候选显示本地修正和来源差异，冲突逐项解决并再次核对基线才可发布。取消、失败或基线变化不覆盖正文，保留可恢复现场。
+- [ ] #4 在 Windows Electron 用受控来源核对请求、断网、停止重试与实际版本。复核 TASK-4 中从诊断定位后选区工具条间歇缺失的问题，记录复现条件与限制。
+<!-- AC:END -->
