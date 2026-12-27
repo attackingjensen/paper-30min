@@ -1,0 +1,43 @@
+---
+id: TASK-28
+title: B5 · 从成果卡选择当前栏或侧栏并准确返回引用位置
+status: To Do
+assignee: []
+created_date: '2026-12-27T04:22:14Z'
+labels: []
+milestone: m-2
+dependencies:
+  - TASK-24
+references:
+  - app/src/renderer/reader/ReaderResults.tsx
+  - app/src/renderer/App.tsx
+  - app/src/renderer/MarkdownDocument.tsx
+  - app/tests/reader-results-electron.spec.ts
+documentation:
+  - doc-9
+  - doc-8
+  - doc-6
+  - doc-14
+  - doc-16
+decisions:
+  - decision-10
+type: feature
+ordinal: 12000
+workflow_history:
+  - at: '2026-12-27T04:22:17Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+TASK-21、22 已交付单栏草稿一致性与精确往返。双栏中读者还要能决定在哪里打开笔记或精解，同时保留另一侧的阅读和编辑现场。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 成果卡始终可显式选当前栏或侧栏打开。笔记和精解能分别设置本机默认打开位置，未指定时默认当前栏，单次明确选择优先。偏好不随工程搬迁。
+- [ ] #2 侧开以发起栏为准，按 doc-9 复用已有视图。重复引用能打开指定的那一次，从笔记链接回到匹配的正文语言和范围，非目标视图位置、模式与草稿保持不变。
+- [ ] #3 打开失败、文件移动、冲突草稿或正文已变时重新核对目标，无法确认明确提示。快速切栏或改换目标后，迟到的打开结果不能抢焦点或跳错页。
+- [ ] #4 在 Windows Electron 使用格式 2 工程从左右两侧验证偏好、显式选择、重复与失效引用、相交成果和往返，复核 TASK-21、22 已交付行为。
+<!-- AC:END -->
