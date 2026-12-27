@@ -1,9 +1,14 @@
 ---
 id: TASK-21
 title: A1 · 笔记冲突、改名和重复引用时保持成果卡与草稿一致
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '--plan'
 created_date: '2026-12-27T02:21:53Z'
+updated_date: '2026-12-27T03:31:45Z'
+field_updated_at:
+  status: '2026-12-27T03:31:45.666Z'
+  assignee: '2026-12-27T03:31:45.666Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -24,6 +29,9 @@ ordinal: 5000
 workflow_history:
   - at: '2026-12-27T02:21:55Z'
     status: To Do
+  - at: '2026-12-27T03:31:45Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
