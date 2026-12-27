@@ -1,12 +1,15 @@
 ---
 id: TASK-4
 title: 核对 v2 已交付能力并重新规划后续主线
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-26T06:23:28Z'
-updated_date: '2026-12-26T06:49:29Z'
+updated_date: '2026-12-27T02:14:42Z'
 field_updated_at:
-  content: '2026-12-26T06:49:29.611Z'
+  content: '2026-12-27T02:14:42.225Z'
+  status: '2026-12-27T02:14:42.225Z'
+  assignee: '2026-12-27T02:14:42.225Z'
 labels: []
 dependencies: []
 documentation:
@@ -22,6 +25,9 @@ ordinal: 4000
 workflow_history:
   - at: '2026-12-26T06:23:31Z'
     status: To Do
+  - at: '2026-12-27T02:14:42Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -37,3 +43,9 @@ R0 至 R8 重构已完成，近期还有前端组件选型、独立原文修正�
 - [ ] #3 按确认的交付目标建立里程碑并说明真实依赖，仅细拆首个阶段。批量建票前由用户核对目标和顺序，避免重复已完成的工作。
 - [ ] #4 主线重新规划完成后，在交付时提醒用户删除本机的 Beads 退役备份（~/.local/share/paper-30min/archives/beads-20261226/）。提醒时说明远端已无完整备份，不自动删除。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+以 main 53a6503 为核对基线，追溯 Phase 6–8 的原目标，对照 doc-15 和现行规格逐项查实现与测试。先提交范围、顺序和首阶段交付目标供用户审核，确认后按里程碑建档，仅拆首阶段。
+<!-- SECTION:PLAN:END -->
