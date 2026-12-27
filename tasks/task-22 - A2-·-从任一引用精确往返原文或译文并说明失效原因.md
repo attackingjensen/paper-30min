@@ -1,9 +1,15 @@
 ---
 id: TASK-22
 title: A2 · 从任一引用精确往返原文或译文并说明失效原因
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T02:21:57Z'
+updated_date: '2026-12-27T03:32:34Z'
+field_updated_at:
+  status: '2026-12-27T03:32:34.686Z'
+  assignee: '2026-12-27T03:32:34.686Z'
+  content: '2026-12-27T03:32:34.686Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -25,6 +31,9 @@ ordinal: 6000
 workflow_history:
   - at: '2026-12-27T02:21:59Z'
     status: To Do
+  - at: '2026-12-27T03:32:34Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -40,3 +49,9 @@ TASK-4 盘点确认 reader-electron 已覆盖长文原文引用和打开第二�
 - [ ] #3 仅移动且证据吻合时仍可定位。错误论文、无效链接、原文修改、目标删除和译文变化给出对应原因，保留可复核的摘录。单个失效项不影响其他有效引用。
 - [ ] #4 在同一格式 2 工程用 Windows Electron 串联批注创建与编辑、重复和相交引用、原译文往返及修订后诊断，保留宽窄窗证据。删除原生批注不删除笔记成果。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+先核对格式 2、稳定锚点和 Markdown 位置证据。独立工作树实现精确范围、指定链接复核与失效诊断。再用同一工程跑 Windows Electron 宽窄窗往返，复核差异后提交一个 PR。
+<!-- SECTION:PLAN:END -->
