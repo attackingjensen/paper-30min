@@ -3,7 +3,15 @@ import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine, Refresh
 import { DocumentActions } from "../DocumentTabs";
 import type { ResultCard } from "../../shared/results";
 import type { MarkdownDraft } from "../useMarkdownDocuments";
-import { ReaderResults, resultAnchor, ResultIssues, useReaderResults, type OpenResult } from "./ReaderResults";
+import {
+  ReaderResults,
+  resultStart,
+  ResultIssues,
+  useReaderResults,
+  type OpenResult,
+  type ResultTarget,
+} from "./ReaderResults";
+import { ResultDialog, useResultMarks } from "./ResultMarks";
 import type { CorrectionDrafts } from "./correction-draft";
 // Full 全文阅读器（SPEC-reader §1–2，paper-30min-qa3.1）。
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
@@ -533,6 +541,8 @@ export function FullReader({
   root,
   epoch = 0,
   markdownDrafts,
+  resultTarget,
+  onLocateResult,
   onOpenResult,
   originalPdf,
   onAsk,
@@ -545,6 +555,8 @@ export function FullReader({
   onClose: () => void;
   epoch?: number;
   markdownDrafts: ReadonlyMap<string, MarkdownDraft>;
+  resultTarget?: ResultTarget;
+  onLocateResult: (card: ResultCard) => void;
   onOpenResult: OpenResult;
   originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
@@ -588,7 +600,7 @@ export function FullReader({
   const [localEpoch, setLocalEpoch] = useState(0);
   const [translations] = useState(() => {
     const session = new TranslationSession();
-    if (savedPosition?.language) session.restore(savedPosition.language);
+    session.restore(resultTarget ? (resultTarget.view?.language ?? null) : (savedPosition?.language ?? null));
     return session;
   });
   const [translationState, setTranslationState] = useState(() => translations.snapshot());
@@ -613,7 +625,8 @@ export function FullReader({
   const annotationRequest = useRef(0);
   const verificationRequest = useRef(0);
   const articleRef = useRef<HTMLElement | null>(null);
-  const savedRef = useRef(savedPosition);
+  const savedRef = useRef(resultTarget ? null : savedPosition);
+  const located = useRef<ResultTarget | null>(null);
   const viewport = useRef<{
     align: () => void;
     save: () => ReadingPositionAnchor | undefined;
@@ -1090,7 +1103,7 @@ export function FullReader({
         : null,
     [state, verification],
   );
-  const jumpTo = useCallback((selector: string) => {
+  const jumpTo = useCallback((selector: string, range?: Range) => {
     const article = articleRef.current;
     const container = article?.parentElement;
     const target = article?.querySelector<HTMLElement>(selector);
@@ -1100,26 +1113,40 @@ export function FullReader({
       container.getBoundingClientRect().top;
     container.scrollTop = target.hasAttribute("data-paper-title")
       ? 0
-      : container.scrollTop + target.getBoundingClientRect().top - top - 12;
+      : container.scrollTop + (range ?? target).getBoundingClientRect().top - top - 12;
     viewport.current?.save();
-    target.dataset.readerJumpTarget = "true";
+    if (!range) target.dataset.readerJumpTarget = "true";
     target.setAttribute("tabindex", "-1");
     target.focus({ preventScroll: true });
     window.setTimeout(() => target.removeAttribute("data-reader-jump-target"), 2000);
     return target;
   }, []);
-  const locateResult = useCallback(
-    (card: ResultCard) => {
-      void desktop
-        .query({ type: "coreResolveAnchorLink", root, url: card.occurrences[0].url })
-        .then((target) => {
-          if (target.revisionId !== stateRef.current?.revisionId) throw new Error("正文已更新，请重新定位。");
-          jumpTo(positionAnchorSelector(resultAnchor(target.anchor)));
-        })
-        .catch((error: Error) => setAnnotationMessage(error.message));
+  useLayoutEffect(() => {
+    if (!resultTarget || !state || located.current === resultTarget) return;
+    if (resultTarget.revisionId !== state.revisionId) {
+      setNotice({ text: "正文已更新，请重新定位。", excerpt: null });
+      return;
+    }
+    const next = resultTarget.view?.language ?? null;
+    if (translations.snapshot().language !== next) translate(translations.restore(next));
+  }, [resultTarget, state, translate, translations]);
+  const resultMarks = useResultMarks({
+    article: articleRef,
+    cards: correctingUnit ? undefined : results.cards,
+    target: !correctingUnit && state?.revisionId === resultTarget?.revisionId ? resultTarget : undefined,
+    language,
+    index: translationIndex,
+    onTarget: (target, first) => {
+      if (target === located.current || (target.view?.language ?? null) !== language) return;
+      if (target.view && !translationIndex) return;
+      located.current = target;
+      if ((target.view || target.anchor.kind === "range") && !first) {
+        setNotice({ text: "无法定位此处引用，请重新打开链接。", excerpt: target.view?.quote.text ?? null });
+        return;
+      }
+      jumpTo(positionAnchorSelector(resultStart(target)), first);
     },
-    [jumpTo, root],
-  );
+  });
 
   async function copyLink(selection: ReaderSelection) {
     try {
@@ -1508,9 +1535,10 @@ export function FullReader({
         </InlineMessage>
       )}
       <ResultIssues issues={results.issues} error={results.error} />
+      <ResultDialog {...resultMarks} onLocate={onLocateResult} onOpen={onOpenResult} />
       <ReaderBlocks
         results={results.groups}
-        onLocate={locateResult}
+        onLocate={onLocateResult}
         onOpenResult={onOpenResult}
         state={state}
         view={view}
@@ -1592,6 +1620,7 @@ export function FullReader({
         className={correctingUnit ? "full-reader reader-editing" : "full-reader"}
         data-revision-id={state.revisionId}
         data-language-view={language ?? "source"}
+        data-result-related={resultTarget && (resultTarget.view?.language ?? null) !== language ? "" : undefined}
         ref={articleRef}
         onMouseUp={correctingUnit ? undefined : refreshSelection}
         onKeyUp={correctingUnit ? undefined : refreshSelection}

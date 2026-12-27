@@ -45,7 +45,7 @@ function annotationTarget(
   return { slices, exact, message: exact ? "" : "当前语言标记整句" };
 }
 
-function mark(highlight: Highlight, sentence: HTMLElement, slice: Slice, exact: boolean) {
+export function* sentenceRanges(sentence: HTMLElement, slice: Slice, exact: boolean) {
   for (const part of sentence.querySelectorAll<HTMLElement>(":scope > [data-start]")) {
     const start = Number(part.dataset.start);
     const end = Number(part.dataset.end);
@@ -55,7 +55,7 @@ function mark(highlight: Highlight, sentence: HTMLElement, slice: Slice, exact: 
       range.setStart(part.firstChild, Math.max(0, slice.start - start));
       range.setEnd(part.firstChild, Math.min(end, slice.end) - start);
     } else range.selectNodeContents(part);
-    highlight.add(range);
+    yield range;
   }
 }
 
@@ -102,7 +102,8 @@ export function ReaderAnnotations({
     for (const entry of entries) {
       for (const slice of entry.slices ?? []) {
         const sentence = root.querySelector<HTMLElement>(`[data-sentence-id="${slice.sentenceId}"]`);
-        if (sentence) mark(entry.exact ? exact : related, sentence, slice, !!entry.exact);
+        if (!sentence) continue;
+        for (const range of sentenceRanges(sentence, slice, !!entry.exact)) (entry.exact ? exact : related).add(range);
       }
     }
     CSS.highlights.set("reader-annotation", exact);

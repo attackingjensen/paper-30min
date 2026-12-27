@@ -34,7 +34,7 @@ import type {
   PdfPosition,
 } from "../shared/contracts";
 import type { ResultLocation } from "../shared/results";
-import { resultAnchor } from "./reader/ReaderResults";
+import type { ResultTarget } from "./reader/ReaderResults";
 import { FullReader } from "./reader/FullReader";
 import { usePanelLayout } from "./usePanelLayout";
 import { DocumentActions, DocumentTabs } from "./DocumentTabs";
@@ -125,6 +125,7 @@ export function App() {
   const [settingsDirty, setSettingsDirty] = useState(false);
   const navigationRequest = useRef(0);
   const [target, setTarget] = useState<
+    | { request: number; root: string; path?: undefined; result: ResultTarget }
     | { request: number; root: string; path: string; location: ResultLocation }
     | { request: number; root: string; path: string; page: number }
   >();
@@ -404,17 +405,7 @@ export function App() {
       originalTab(""),
       () => {
         correctionTabs.current.get(JSON.stringify([root, "paper"]))?.select(null);
-        readerPositions.current[root] = {
-          revisionId: target.revisionId,
-          view: target.view ? "translation" : "source",
-          ...(target.view && { language: target.view.language }),
-          anchor: resultAnchor(target.anchor),
-          parentSectionId: null,
-          excerpt: "",
-          offsetWithinAnchor: -24,
-          scrollTop: 0,
-          capturedAt: new Date().toISOString(),
-        };
+        setTarget({ request, root, result: target });
       },
       request,
     );
@@ -672,6 +663,10 @@ export function App() {
               : undefined
           }
           markdownDrafts={documents.drafts}
+          resultTarget={destination && "result" in destination ? destination.result : undefined}
+          onLocateResult={(card) =>
+            void openPaperLink(card.occurrences[0].url).catch((error: Error) => setError(error.message))
+          }
           onOpenResult={(path, location) => {
             const request = ++navigationRequest.current;
             void openPath(
