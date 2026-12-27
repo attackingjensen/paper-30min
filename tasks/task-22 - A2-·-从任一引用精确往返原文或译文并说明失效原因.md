@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:21:57Z'
-updated_date: '2026-12-27T03:54:22Z'
+updated_date: '2026-12-27T04:17:39Z'
 field_updated_at:
   status: '2026-12-27T03:54:22.733Z'
   assignee: '2026-12-27T03:32:34.686Z'
-  content: '2026-12-27T03:54:22.733Z'
+  content: '2026-12-27T04:17:39.863Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -77,10 +77,14 @@ Windows Electron 验收
 - npm run test:fast 全部 728 项通过。npm run test:electron -- -g "reader-(selection-|position-|results-)?electron\.spec|Markdown|工程通知只重读变化的笔记|project-changes 笔记" 37 项通过。避免与并行验证竞争桌面，未在本地运行全套 Electron，交由 PR CI。
 - build、check:fast、check:architecture、check:lint:type-aware、check:dependencies、git diff --check 通过。npm audit 低或中等级 5 项，高危或严重 0 项。Windows 默认检出 CRLF 时 format:check 报换行差异，git -c core.autocrlf=false checkout-index 导出的 LF 内容分批 oxfmt --check 全部 274 个文件通过，含本次 18 个文件。
 - git merge-tree --write-tree 对 TASK-21 提交 6625fff 和本次提交无文本冲突。未合并或发布。
+
+2026-12-27 04:17 UTC 已按用户要求合并 PR #222。GitHub 回读 MERGED，main 提交 b1388379893bf145294a200a30bbdbead206a7fa。PR head 3c4e489 的 Linux、Windows Electron CI 均通过，评审无未解决线程。独立 Windows Electron 对照 PASS。相同用例在旧版 53a6503 打开第二处后缺失预期三处高亮，新版通过。旧版安装依赖时遇到 ENOTEMPTY，使用锁文件相同的隔离依赖副本重新构建成功。另以已包含 #221 的 main 6801bd5 和 PR head 合成候选，生产构建和冲突草稿、相交成果两项桌面用例通过。实际合入文件树 90b82ef 与实测候选完全一致。未发布。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 PR #222 完成指定 Markdown 引用与原译文选区的双向定位。重叠成果可查，无法确认位置时说明原因并保留摘录。Windows 宽窄窗同工程验收通过。
+
+已合并至 main，提交 b138837。
 <!-- SECTION:FINAL_SUMMARY:END -->
