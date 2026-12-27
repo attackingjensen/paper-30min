@@ -6,7 +6,9 @@ import { readAnnotationStore } from "./annotations/store.js";
 import { prepareDocumentCorrections } from "./document/correction.js";
 import { readVerificationRecords } from "./pdf/verification.js";
 import { readManagedJson, type RevisionTransition } from "./project-core.js";
-import { parseTranslationIndex, sentenceSourceDigest } from "./translation/store.js";
+import { indexBudget } from "./translation/files.js";
+import { maximumUnitBytes } from "./translation/model-io.js";
+import { parseTranslationIndex, parseTranslationSectionFile, sentenceSourceDigest } from "./translation/store.js";
 
 async function correctionImpact({
   root,
@@ -44,18 +46,33 @@ async function correctionImpact({
         record.coverage.some((entry) => entry.validity !== "removed" && affected.has(entry.nodeId)),
       ).length,
   );
+  const removedSections = new Set(
+    Object.values(base.sections)
+      .filter(({ id, title }) => !document.sections[id] && title.trim())
+      .map(({ id }) => id),
+  );
   const translated = async (language: "zh" | "en") => {
-    if (!sentences.size) return 0;
-    const file = `.paper30min/revisions/${revision}/translations/${language}/index.json`;
+    const titles: NonNullable<CorrectionPreview["impact"]["removedTitleTranslations"]> = [];
+    let count = 0;
+    if (!sentences.size && !removedSections.size) return { count, titles };
+    const directory = `.paper30min/revisions/${revision}/translations/${language}`;
     let index;
     try {
-      const { value } = await readManagedJson(root, file, "译文索引", 64 * 1024 * 1024);
+      const { value } = await readManagedJson(root, `${directory}/index.json`, "译文索引", indexBudget);
       index = parseTranslationIndex(value, revision, language);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { count, titles };
       throw error;
     }
-    let count = 0;
+    for (const entry of index.sections ?? []) {
+      if (!removedSections.has(entry.sectionId)) continue;
+      const { value } = await readManagedJson(root, `${directory}/${entry.file}`, "章节译文", maximumUnitBytes);
+      const { title } = parseTranslationSectionFile(value, entry);
+      if (!title) continue;
+      if (createHash("sha256").update(title.content).digest("hex") !== title.translationSha256)
+        throw new Error("章节标题译文摘要不符。");
+      titles.push({ sectionId: entry.sectionId, language, title: title.content });
+    }
     for (const unit of index.units) {
       for (const { sentenceId, sourceSha256 } of unit.sentences) {
         if (!sentences.has(sentenceId)) continue;
@@ -67,16 +84,22 @@ async function correctionImpact({
           count++;
       }
     }
-    return count;
+    return { count, titles };
   };
   const [notes, verification, translations] = await Promise.all([
     annotations.catch(() => null),
     verifications.catch(() => null),
-    Promise.all([translated("zh"), translated("en")])
-      .then(([zh, en]) => zh + en)
-      .catch(() => null),
+    Promise.all([translated("zh"), translated("en")]).catch(() => null),
   ]);
-  return { anchors: affected.size, annotations: notes, verifications: verification, translatedSentences: translations };
+  return {
+    anchors: affected.size,
+    annotations: notes,
+    verifications: verification,
+    translatedSentences: translations ? translations[0].count + translations[1].count : null,
+    ...(removedSections.size
+      ? { removedTitleTranslations: translations?.flatMap(({ titles }) => titles) ?? null }
+      : {}),
+  };
 }
 
 export function verifyCorrectionImpact(expected: CorrectionPreview["impact"]) {

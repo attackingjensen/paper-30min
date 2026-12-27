@@ -16,6 +16,8 @@ import path from "node:path";
 import os from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { PNG } from "pngjs";
+import { releaseProjectWriter } from "../src/main/project-writer";
+import { commitTranslationMeta, translationMetaSources } from "../src/main/translation/store";
 import type {
   ProjectCommand,
   ProjectCoreSnapshot,
@@ -462,6 +464,55 @@ test("reader 结构修正合并相邻段落，保留公式与修改后的文字�
   await expect(merged).toContainText("First sentence. Energy equals");
   await expect(merged).toHaveAttribute("data-unit-id", mergedId);
   await expect(merged.locator(".katex")).toBeVisible();
+});
+
+test("reader 结构修正移走末段前显示将移除的章节标题译文", async () => {
+  const child = randomUUID();
+  const {
+    created: { root },
+    revision,
+    tree,
+    ids,
+  } = await correctionProject("移动末段", {
+    prepare({ tree, ids }) {
+      tree.sections[ids.section].unitIds = [ids.unitA];
+      tree.sections[ids.section].childSectionIds = [child];
+      tree.sections[child] = {
+        id: child,
+        title: "Results",
+        parentSectionId: ids.section,
+        childSectionIds: [],
+        unitIds: [ids.unitB],
+      };
+      tree.units[ids.unitB].sectionId = child;
+      tree.blocks[1].sectionId = child;
+    },
+  });
+  await invoke({ type: "closeProject", root });
+  await commitTranslationMeta({
+    root,
+    baseRevision: revision.revisionId,
+    language: "zh",
+    generator: { provider: "controlled", model: "controlled-translate", promptVersion: 1, schemaVersion: 1 },
+    sources: translationMetaSources(tree, null),
+    translated: { paperTitle: null, sections: [{ sectionId: child, title: "研究结果" }], rawBlocks: [] },
+  });
+  await releaseProjectWriter(root);
+  await openFolder(root);
+  await openCorrection(page, ids.unitB);
+  const host = page.locator(".correction-host");
+  await host.getByRole("button", { name: "选择移动目标" }).click();
+  await page
+    .getByRole("dialog", { name: "选择移动目标" })
+    .getByRole("button", { name: /Energy equals/ })
+    .click();
+  await host.getByRole("button", { name: "移到目标之前" }).click();
+  await host.getByRole("button", { name: "预览修正" }).click();
+  await expect(host.locator(".correction-preview")).toContainText(
+    "空章节「Results」及其中文标题译文「研究结果」将被移除。",
+  );
+  await host.getByRole("button", { name: "确认发布" }).click();
+  await expect(page.locator(".full-reader [data-unit-id]").first()).toHaveAttribute("data-unit-id", ids.unitB);
 });
 
 test("reader 结构修正移动目标消失后保留原选择和输入，不能沿用预览发布", async () => {

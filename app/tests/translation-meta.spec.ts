@@ -8,6 +8,7 @@ import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
 import { dispatchCoreCommand } from "../src/main/core-commands";
+import { previewDocumentCorrections } from "../src/main/correction-preview";
 import { createDocumentChangeset } from "../src/shared/document/changeset";
 import {
   createTranslationMetaInput,
@@ -216,6 +217,70 @@ test.describe("translation 标题与 raw 模型 I/O", () => {
 });
 
 test.describe("translation 标题与 raw 原子发布与投影", () => {
+  test("移走末段只移除空章节标题译文，确认前重译须重新预览", { tag: "@good" }, async () => {
+    const { tree, ids } = metaTree(randomUUID());
+    tree.sections[ids.empty].title = "Results";
+    const {
+      created: { root },
+      revision: { revisionId: baseRevision },
+    } = await metaProject("移动末段", tree, "Study");
+    const command = {
+      root,
+      baseRevision,
+      corrections: [{ type: "unit-move", unitId: ids.emptyUnit, beforeUnitId: ids.unit }],
+    };
+    const sources = translationMetaSources(tree, "Study");
+    const translate = (title: string) =>
+      commitTranslationMeta({
+        root,
+        baseRevision,
+        language: "zh",
+        generator,
+        sources,
+        translated: {
+          paperTitle: "研究",
+          sections: [
+            { sectionId: ids.intro, title: "引言" },
+            { sectionId: ids.empty, title },
+          ],
+          rawBlocks: [{ blockId: ids.rawBlock, text: "引用原文。" }],
+        },
+      });
+    await translate("结果");
+    const first = await previewDocumentCorrections(command);
+    expect(first.impact).toMatchObject({
+      translatedSentences: 0,
+      removedTitleTranslations: [{ sectionId: ids.empty, language: "zh", title: "结果" }],
+    });
+    const confirm = (preview: typeof first) =>
+      dispatchCoreCommand({
+        type: "coreCorrectionPublish",
+        ...command,
+        revisionId: preview.revisionId,
+        expectedImpact: preview.impact,
+      });
+    await translate("研究结果");
+    await expect(confirm(first)).rejects.toThrow(/重新预览/);
+    const second = await previewDocumentCorrections(command);
+    expect(second.impact.removedTitleTranslations).toEqual([
+      { sectionId: ids.empty, language: "zh", title: "研究结果" },
+    ]);
+    const folder = path.join(sidecar(root, baseRevision, "zh"), "sections");
+    const file = path.join(folder, (await fs.readdir(folder)).find((name) => name.startsWith(ids.empty))!);
+    const original = await fs.readFile(file, "utf8");
+    await fs.writeFile(file, original.replace("研究结果", "错误结果"));
+    expect((await previewDocumentCorrections(command)).impact.removedTitleTranslations).toBeNull();
+    await expect(confirm(second)).rejects.toThrow(/无法核对/);
+    await fs.writeFile(file, original);
+    await confirm(second);
+    const current = await readTranslationProjection(root, second.revisionId, "zh");
+    expect(current.sections).toEqual([
+      { sectionId: ids.intro, status: "ready", source: "1 Introduction", content: "引言" },
+    ]);
+    expect(current.paperTitle).toMatchObject({ status: "ready", content: "研究" });
+    expect(current.rawBlocks).toMatchObject([{ blockId: ids.rawBlock, status: "ready", content: "引用原文。" }]);
+  });
+
   test("meta 提交写入版本化 section 文件与 index 元数据，投影推导 ready", async () => {
     const placeholder = randomUUID();
     const draft = metaTree(placeholder);

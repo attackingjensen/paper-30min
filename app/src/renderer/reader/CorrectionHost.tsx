@@ -495,10 +495,16 @@ export function CorrectionHost({
               译文{" "}
               {preview.impact.translatedSentences === null ? "无法核对" : preview.impact.translatedSentences + " 句"}
             </li>
+            {preview.impact.removedTitleTranslations === null && <li>章节标题译文无法核对</li>}
             <li>
               核验记录 {preview.impact.verifications === null ? "无法核对" : preview.impact.verifications + " 条"}
             </li>
           </ul>
+          {preview.impact.removedTitleTranslations?.map(({ sectionId, language, title }) => (
+            <p key={`${sectionId}-${language}`} className="tw:wrap-anywhere">
+              {`空章节「${tree.sections[sectionId].title}」及其${language === "zh" ? "中文" : "英文"}标题译文「${title}」将被移除。`}
+            </p>
+          ))}
           {!checked && <InlineMessage variant="error">部分关联无法核对。请检查工程文件后重新预览。</InlineMessage>}
           <ul className="correction-counts">
             {Object.entries(counts)

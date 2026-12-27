@@ -4,6 +4,7 @@
 // 纯类型＋运行时校验，进程中立；不读磁盘、不渲染。
 import type { DocumentTree } from "./tree.js";
 import type { DocumentChangeset, Tombstone } from "./changeset.js";
+import type { TranslationLanguage } from "../translation/contracts.js";
 
 type AtomNode = DocumentTree["atoms"][string];
 type InlinePart = DocumentTree["sentences"][string]["content"][number];
@@ -289,6 +290,7 @@ export interface CorrectionPreview {
     anchors: number;
     annotations: number | null;
     translatedSentences: number | null;
+    removedTitleTranslations?: Array<{ sectionId: string; language: TranslationLanguage; title: string }> | null;
     verifications: number | null;
   };
   changeset: DocumentChangeset;
