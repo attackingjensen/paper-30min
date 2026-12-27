@@ -1,9 +1,14 @@
 ---
 id: TASK-24
 title: B1 · 并排打开不同文档并独立切换两栏页签
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T04:21:11Z'
+updated_date: '2026-12-27T06:49:59Z'
+field_updated_at:
+  status: '2026-12-27T06:49:59.583Z'
+  assignee: '2026-12-27T06:49:59.583Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -24,6 +29,9 @@ ordinal: 8000
 workflow_history:
   - at: '2026-12-27T04:21:12Z'
     status: To Do
+  - at: '2026-12-27T06:49:59Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
