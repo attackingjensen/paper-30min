@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:46Z'
-updated_date: '2026-12-27T08:45:57Z'
+updated_date: '2026-12-27T09:07:16Z'
 field_updated_at:
   status: '2026-12-27T08:29:02.712Z'
   assignee: '2026-12-27T08:29:02.712Z'
-  content: '2026-12-27T08:45:57.556Z'
+  content: '2026-12-27T09:07:16.020Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -64,4 +64,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 已在 02fdef4 复现并修复同工程两次成果扫描互相取消，6 项非桌面通过。后续按页签身份保存阅读现场，旧文件路径偏好保留兼容。
+
+42827d9 静态、33 非桌面和 16 Windows 桌面通过。双 PDF 各自第 1、2 页，100% 与 150%+90度，纵向 182、横向 45，切换笔记后保留，原件字节一致。双栏同正文滚动 314 和 652，同目标并发仅 1 次启动、2 次正文、1 次元数据。正补验失焦后异步返回的成果定位。
 <!-- SECTION:NOTES:END -->
