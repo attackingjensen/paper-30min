@@ -130,6 +130,14 @@
 .cm-editor .cm-search input {
   min-width: 60px;
 }
+@container (width < 220px) {
+  .markdown-actions {
+    @apply tw:gap-1 tw:px-1;
+  }
+  .markdown-actions .switch .button {
+    @apply tw:px-0;
+  }
+}
 .cm-editor .cm-panel {
   font-size: 12px;
 }

@@ -80,6 +80,10 @@
 .right-resizer {
   @apply tw:-mr-2;
 }
+.right-resizer,
+.right-slot {
+  @apply tw:mt-[38px];
+}
 .resizing,
 .resizing * {
   cursor: col-resize !important;
@@ -148,7 +152,7 @@
   outline-offset: -2px;
 }
 .filetree summary,
-.filetree button {
+.file-entry {
   @apply tw:flex tw:min-h-8 tw:w-full tw:cursor-pointer tw:items-center tw:gap-1 tw:rounded-control tw:p-1 tw:text-control tw:text-text-secondary;
 }
 .filetree summary:hover {
@@ -163,8 +167,21 @@
 .filetree details > .filetree {
   @apply tw:pl-4;
 }
-.filetree button {
+.file-entry {
   @apply tw:pl-5;
+}
+.document-entry {
+  @apply tw:flex tw:min-w-0 tw:items-center tw:gap-1;
+}
+.document-entry > :first-child {
+  @apply tw:min-w-0 tw:flex-1;
+}
+.document-entry .open-side {
+  @apply tw:size-6;
+}
+.document-entry .open-side:hover,
+.document-entry .open-side:focus-visible {
+  @apply tw:text-accent-ink;
 }
 @container (width < 160px) {
   .workspace,
@@ -177,12 +194,12 @@
   .filetree details > .filetree {
     @apply tw:pl-2;
   }
-  .filetree button {
+  .file-entry {
     @apply tw:pl-2;
   }
 }
 .frame {
-  @apply tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:overflow-hidden;
+  @apply tw:flex tw:min-w-0 tw:flex-1 tw:overflow-hidden;
   transition: margin-left var(--panel-motion);
 }
 .left-collapsed .frame {
@@ -229,8 +246,31 @@
 .file-tab .icon svg {
   @apply tw:size-3;
 }
-.body {
-  @apply tw:flex tw:min-h-0 tw:flex-1;
+.document-panes {
+  @apply tw:grid tw:min-w-0 tw:flex-1 tw:grid-rows-[minmax(0,1fr)];
+}
+.document-pane {
+  @apply tw:flex tw:min-h-0 tw:min-w-0 tw:flex-col;
+  container-type: inline-size;
+}
+.document-pane[hidden],
+.document-pane > .main[hidden] {
+  @apply tw:hidden;
+}
+.pane-divider::after {
+  @apply tw:bg-border-strong;
+}
+.document-panes:has(.pane-divider) .document-pane[data-focused="true"] .file-tab:has([aria-selected="true"]) {
+  box-shadow:
+    inset 0 -2px var(--accent),
+    var(--control-shadow);
+}
+.document-panes:has(.pane-divider) .document-pane[data-focused="true"] .main {
+  border-color: var(--accent);
+}
+.main:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: -2px;
 }
 .main,
 .right {
@@ -255,6 +295,26 @@
 .toolbar-actions {
   @apply tw:flex tw:shrink-0 tw:items-center tw:gap-1;
 }
+@container (width < 300px) {
+  .toolbar {
+    @apply tw:gap-1 tw:px-1;
+  }
+  .toolbar-title.reader-toolbar {
+    @apply tw:flex-wrap tw:gap-1 tw:overflow-x-auto;
+  }
+  .toolbar:has(.reader-toolbar) {
+    @apply tw:h-auto tw:min-h-11 tw:py-1;
+  }
+  .reader-language {
+    @apply tw:order-last;
+  }
+  .toolbar-title:not(.reader-toolbar) svg {
+    @apply tw:hidden;
+  }
+  .toolbar-actions {
+    @apply tw:max-w-full tw:overflow-x-auto;
+  }
+}
 .choice-menu.document-menu {
   @apply tw:m-0 tw:min-w-44;
   max-width: min(300px, var(--available-width));
@@ -274,7 +334,9 @@
   @apply tw:wrap-anywhere tw:font-mono tw:text-[12px] tw:leading-[1.8];
 }
 .article .document-row {
-  @apply tw:w-full tw:justify-start tw:gap-3 tw:px-1 tw:py-4 tw:text-left tw:wrap-anywhere tw:text-text;
+  @apply tw:flex tw:items-center tw:justify-start tw:gap-3 tw:px-1 tw:py-4 tw:text-left tw:wrap-anywhere tw:text-text;
+}
+.article .document-entry {
   border-bottom: 1px solid var(--border);
 }
 .right-slot {
@@ -326,7 +388,7 @@
     @apply tw:hidden;
   }
   .right-slot {
-    @apply tw:absolute tw:top-[38px] tw:right-2 tw:bottom-2 tw:z-3 tw:ml-0 tw:rounded-panel;
+    @apply tw:absolute tw:top-0 tw:right-2 tw:bottom-2 tw:z-3 tw:ml-0 tw:rounded-panel;
     box-shadow: var(--drawer-shadow);
     transition:
       transform var(--panel-motion),

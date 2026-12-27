@@ -1,9 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
-import { PDFViewer, type PDFViewerConfig, type PluginRegistry } from "@embedpdf/react-pdf-viewer";
+import {
+  CommandsPlugin,
+  PDFViewer,
+  SelectionPlugin,
+  type PDFViewerConfig,
+  type PluginRegistry,
+} from "@embedpdf/react-pdf-viewer";
 import { DocumentManagerPlugin } from "@embedpdf/plugin-document-manager";
 import { ScrollPlugin, ScrollStrategy, type ScrollScope, type ScrollState } from "@embedpdf/plugin-scroll";
 import type { Action } from "@embedpdf/core";
+import { PdfErrorCode } from "@embedpdf/models";
 import { SpreadPlugin, SpreadMode } from "@embedpdf/plugin-spread";
 import { RotatePlugin, type RotateScope } from "@embedpdf/plugin-rotate";
 import { ViewportPlugin } from "@embedpdf/plugin-viewport";
@@ -73,14 +80,24 @@ interface PdfTools {
   zoom: ZoomScope;
   rotate: RotateScope;
   totalPages: number;
-  target?: number | null;
+}
+
+interface PageTarget {
+  page: number;
+}
+
+function validTarget(target: PageTarget | undefined, count: number) {
+  return target && Number.isInteger(target.page) && target.page >= 1 && target.page <= count;
 }
 
 export function PdfReader({
   root,
   path,
+  active,
+  initialSource,
+  onOpened,
   managedOriginal,
-  initialPage,
+  target,
   onReturn,
   position,
   onPosition,
@@ -88,17 +105,27 @@ export function PdfReader({
 }: {
   root: string;
   path: string;
+  active: boolean;
+  initialSource?: PdfSource;
+  onOpened?: (error?: string) => void;
   managedOriginal: boolean;
-  initialPage?: number;
+  target?: PageTarget;
   onReturn?: () => void;
   position?: PdfPosition;
   revision: unknown;
   onPosition: (position: PdfPosition) => void;
 }) {
-  const [view, setView] = useState<PdfView>({ kind: "loading" });
+  const [view, setView] = useState<PdfView>(() =>
+    initialSource ? { kind: "ready", source: initialSource } : { kind: "loading" },
+  );
+  const prepared = useRef(!!initialSource);
   const [retry, setRetry] = useState(0);
-  const location = useRef({ position, initialPage });
+  const location = useRef(position);
   useEffect(() => {
+    if (prepared.current) {
+      prepared.current = false;
+      return;
+    }
     let disposed = false;
     void window.desktop
       .query({ type: "readPdf", root, path })
@@ -167,10 +194,13 @@ export function PdfReader({
           key={view.source.sha256}
           source={view.source}
           path={path}
-          {...location.current}
+          active={active}
+          onOpened={onOpened}
+          position={location.current}
+          target={target}
           back={back}
           onPosition={(next) => {
-            location.current = { position: next, initialPage: undefined };
+            location.current = next;
             onPosition(next);
           }}
         />
@@ -182,22 +212,39 @@ export function PdfReader({
 function PdfDocument({
   source,
   path,
+  active,
+  onOpened,
   position,
-  initialPage,
+  target,
   back,
   onPosition,
 }: {
   source: PdfSource;
   path: string;
+  active: boolean;
+  onOpened?: (error?: string) => void;
   position?: PdfPosition;
-  initialPage?: number;
+  target?: PageTarget;
   back: ReactNode;
   onPosition: (p: PdfPosition) => void;
 }) {
   const cleanup = useRef<(() => void) | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const isActive = useRef(active);
+  const clearSelection = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    isActive.current = active;
+    if (!active) clearSelection.current?.();
+  }, [active]);
   const [saved] = useState(position);
   const [tools, setTools] = useState<PdfTools>();
   const [page, setPage] = useState(1);
+  const requested = useRef(target);
+  useLayoutEffect(() => {
+    requested.current = target;
+    if (tools && target && validTarget(target, tools.totalPages))
+      tools.scroll.scrollToPage({ pageNumber: target.page, behavior: "instant" });
+  }, [tools, target]);
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
   const config = useMemo<PDFViewerConfig>(
@@ -233,6 +280,27 @@ function PdfDocument({
     const viewport = registry.getPlugin<ViewportPlugin>(ViewportPlugin.id)!.provides();
     const zoom = registry.getPlugin<ZoomPlugin>(ZoomPlugin.id)!.provides();
     const documentId = "reading";
+    const selection = registry.getPlugin<SelectionPlugin>(SelectionPlugin.id)!.provides();
+    clearSelection.current = () => {
+      if (manager.isDocumentOpen(documentId)) selection.clear(documentId);
+    };
+    const panel = host.current!.closest("main")!;
+    const commands = registry.getPlugin<CommandsPlugin>(CommandsPlugin.id)!.provides();
+    const bindings = new Set([...commands.getAllShortcuts().keys()].map((key) => commands.getCommandByShortcut(key)!));
+    let enabled = true;
+    const scopeShortcuts = (event: KeyboardEvent) => {
+      const local =
+        event.target === document.body
+          ? isActive.current
+          : event.target instanceof Node && panel.contains(event.target);
+      if (local === enabled) return;
+      enabled = local;
+      for (const command of bindings) {
+        commands.unregisterCommand(command.id);
+        commands.registerCommand(local ? command : { ...command, shortcuts: undefined });
+      }
+    };
+    document.addEventListener("keydown", scopeShortcuts, true);
     const pages = scroll.forDocument(documentId);
     let initialized = !saved;
     let restored = false;
@@ -279,23 +347,16 @@ function PdfDocument({
         save();
         return;
       }
-      const target =
-        initialPage === undefined || (Number.isInteger(initialPage) && initialPage >= 1 && initialPage <= e.totalPages)
-          ? initialPage
-          : null;
       setTools({
         scroll: pages,
         zoom: zoom.forDocument(documentId),
         rotate: rotate.forDocument(documentId),
         totalPages: e.totalPages,
-        target,
       });
       setPage(e.pageNumber);
       restored = true;
-      if (target != null) {
-        pages.scrollToPage({ pageNumber: target, behavior: "instant" });
-        save();
-      } else if (saved) viewport.forDocument(documentId).scrollTo({ x: saved.x, y: saved.y, behavior: "instant" });
+      if (saved && !validTarget(requested.current, e.totalPages))
+        viewport.forDocument(documentId).scrollTo({ x: saved.x, y: saved.y, behavior: "instant" });
     });
     const offScroll = viewport.onScrollChange((e) => {
       if (e.documentId === documentId) save();
@@ -313,6 +374,7 @@ function PdfDocument({
     });
     window.addEventListener("beforeunload", flush);
     cleanup.current = () => {
+      document.removeEventListener("keydown", scopeShortcuts, true);
       if (layoutFrame !== undefined) {
         cancelAnimationFrame(layoutFrame);
         save();
@@ -327,7 +389,6 @@ function PdfDocument({
       offLayout();
       window.removeEventListener("beforeunload", flush);
     };
-    // Let the native Viewer handle password prompts, malformed files, and retries.
     void manager
       .openDocumentBuffer({
         buffer: new Uint8Array(source.bytes).buffer,
@@ -338,16 +399,23 @@ function PdfDocument({
       })
       .toPromise()
       .then(({ task }) => task.toPromise())
-      .catch((e) => console.error("PDF open", e));
+      .then(
+        () => onOpened?.(),
+        (error) => {
+          if (error?.reason?.code === PdfErrorCode.Password) onOpened?.();
+          else onOpened?.("PDF 文件加载出错，请检查文件是否完整。");
+        },
+      );
   }
 
   return (
     <>
       <div className="pdf-context">
         {back}
-        {tools?.target !== undefined &&
-          (tools.target !== null ? (
-            <span role="status">原页第 {tools.target} 页 · 仅页级定位</span>
+        {tools &&
+          target &&
+          (validTarget(target, tools.totalPages) ? (
+            <span role="status">原页第 {target.page} 页 · 仅页级定位</span>
           ) : (
             <InlineMessage variant="warning">无法定位原页。此 PDF 共 {tools.totalPages} 页，请手动翻页。</InlineMessage>
           ))}
@@ -378,7 +446,7 @@ function PdfDocument({
           </IconButton>
         </div>
       </div>
-      <div className="pdf-reader">
+      <div className="pdf-reader" ref={host}>
         <PDFViewer
           config={config}
           onReady={ready}
