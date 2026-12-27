@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { PNG } from "pngjs";
 import { fetch, type Dispatcher } from "undici";
 import { parseFragment, serialize, type DefaultTreeAdapterMap } from "parse5";
 import { readDiagnosticArray, type ImportDiagnostic } from "../../shared/arxiv.js";
@@ -13,14 +12,12 @@ import type {
 } from "../../shared/parsing.js";
 import { publishSourceSnapshot, readSourceSnapshot, type ProjectCommitHooks } from "../project-core.js";
 import { findBatchParseSnapshot, resultResource, saveTask } from "./baidu-task.js";
-import { validateJpeg } from "./parse-image.js";
+import { inspectRasterImage } from "../raster-image.js";
 
 const ASSET_BUDGET = 32 * 1024 * 1024;
 const SNAPSHOT_ASSET_BUDGET = 256 * 1024 * 1024;
-const PNG_PIXEL_BUDGET = 16_000_000;
 const PAGE_BLOCK_BUDGET = 10_000;
 const REQUEST_TIMEOUT_MS = 120_000;
-const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const BASE64_ASSET_CHARS = Math.ceil(ASSET_BUDGET / 3) * 4;
 const MANAGED_RESULT_BUDGET = 256 * 1024 * 1024;
 /** facts.json 显式上限：页块预算内的来源事实远小于此，超限即结构异常。 */
@@ -400,26 +397,6 @@ function missingResource(
   return { reference: MISSING_ASSET_PLACEHOLDER, fact: null };
 }
 
-/** 校验实际字节：PNG 先查像素预算再完整解码；JPEG 解析 SOF 尺寸并核验结构完整。 */
-function imageKind(bytes: Buffer): { ext: string; mime: string } | null {
-  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_MAGIC)) {
-    if (bytes.readUInt32BE(16) * bytes.readUInt32BE(20) > PNG_PIXEL_BUDGET)
-      fatal("parse-asset-budget-exceeded", "fetch");
-    try {
-      PNG.sync.read(bytes);
-    } catch {
-      return null;
-    }
-    return { ext: "png", mime: "image/png" };
-  }
-  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-    const jpeg = validateJpeg(bytes);
-    if (jpeg.status === "pixel-budget-exceeded") fatal("parse-asset-budget-exceeded", "fetch");
-    if (jpeg.status === "ok") return { ext: "jpg", mime: "image/jpeg" };
-  }
-  return null;
-}
-
 function storeAsset(
   bytes: Buffer,
   store: AssetStore,
@@ -428,8 +405,9 @@ function storeAsset(
   pageNumber: number,
 ): LocalizedResource {
   if (bytes.length > ASSET_BUDGET) fatal("parse-asset-budget-exceeded", "fetch");
-  const kind = imageKind(bytes);
-  if (!kind) return missingResource(store, context, vendorPath, pageNumber);
+  const kind = inspectRasterImage(bytes);
+  if (kind.status === "pixel-budget-exceeded") fatal("parse-asset-budget-exceeded", "fetch");
+  if (kind.status === "invalid") return missingResource(store, context, vendorPath, pageNumber);
   const sha256 = hash(bytes);
   const existing = store.files.get(sha256);
   if (existing) {

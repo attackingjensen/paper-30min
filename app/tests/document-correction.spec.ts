@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { createHash, randomUUID } from "node:crypto";
+import { PNG } from "pngjs";
 import {
   commitRevision,
   createProject,
@@ -15,7 +16,16 @@ import {
   readRevisionTombstones,
 } from "../src/main/project-core";
 import { mutateAnnotation } from "../src/main/annotations/commands";
-import { commitTranslationUnit, translationSentenceDigests } from "../src/main/translation/store";
+import { dispatchCoreCommand } from "../src/main/core-commands";
+import { createRangeAnchor } from "../src/shared/document/anchor";
+import { readAnnotationStore } from "../src/main/annotations/store";
+import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
+import { createVerification, readVerificationRecords } from "../src/main/pdf/verification";
+import {
+  commitTranslationUnit,
+  readTranslationProjection,
+  translationSentenceDigests,
+} from "../src/main/translation/store";
 import { buildReaderProjection } from "../src/shared/reader/projection";
 import { readerProjectionUnits } from "../src/shared/reader/translation-view";
 import { applyDocumentCorrections } from "../src/main/document/correction-engine";
@@ -157,7 +167,6 @@ test("document-core 拆分单元退役旧 ID 并建立 split tombstone，新单�
 
 test("document-core 合并相邻单元退役旧 ID（merged），阅读流只留一个合并块", () => {
   const base = testSelectionTree(randomUUID());
-  // 合并目标必须无 atom：用 secondUnit 与新增的第三单元。
   const thirdUnit = randomUUID();
   const thirdSentence = randomUUID();
   const thirdBlock = randomUUID();
@@ -457,10 +466,197 @@ test("document-core 发布前 current 被推进时拒绝修正发布，旧 curre
   expect((await openProject(created.root)).manifest.paper.currentRevision).toBe(advanced.revisionId);
 });
 
+test("document-core 合并不可跨过无图注的图片，移动不可指向自己或原位置", { tag: "@good" }, () => {
+  const base = testSelectionTree(randomUUID());
+  const { unit, secondUnit, sentence, atom, section } = selectionIds;
+  const move = { type: "unit-move", unitId: unit };
+  expect(() => apply(base, [{ ...move, beforeUnitId: unit }])).toThrow(/自身/);
+  expect(() => apply(base, [{ ...move, beforeUnitId: secondUnit }])).toThrow(/原位置/);
+  expect(() => apply(base, [{ ...move, afterUnitId: randomUUID() }])).toThrow(/不存在/);
+  base.sentences[sentence].content = [{ kind: "text", text: "First." }];
+  delete base.atoms[atom];
+  base.blocks.splice(1, 0, {
+    kind: "figure",
+    id: randomUUID(),
+    sectionId: section,
+    asset: null,
+    captionUnitId: null,
+    warning: "图片缺失",
+  });
+  const unitIds = [unit, secondUnit];
+  const expected = unitIds.map((id) => unitEditText(base, id));
+  expect(() => apply(base, [{ type: "unit-merge", unitIds, expected }])).toThrow(/相邻/);
+});
+
+test("document-core 换图拒绝脚本、伪装格式、截断数据和超像素声明", { tag: "@good" }, () => {
+  const base = testSelectionTree(randomUUID());
+  const blockId = randomUUID();
+  base.blocks.push({
+    id: blockId,
+    sectionId: selectionIds.section,
+    kind: "figure",
+    asset: null,
+    captionUnitId: null,
+    warning: "原图缺失",
+  });
+  const replace = (bytes: Uint8Array, mime: string) => apply(base, [{ type: "figure-asset", blockId, bytes, mime }]);
+  const svg = Buffer.from("<svg><script>alert(1)</script></svg>");
+  const png = PNG.sync.write(new PNG({ width: 1, height: 1 }));
+  expect(() => replace(svg, "image/svg+xml")).toThrow(/PNG|JPEG/);
+  expect(() => replace(svg, "image/png")).toThrow(/PNG|JPEG/);
+  expect(() => replace(png, "image/jpeg")).toThrow(/格式/);
+  expect(() => replace(png.subarray(0, 24), "image/png")).toThrow(/PNG|JPEG/);
+  png.writeUInt32BE(16_000_001, 16);
+  expect(() => replace(png, "image/png")).toThrow(/像素/);
+});
+
+test("document-core 移动打断跨段选区时须重新预览后来新增的批注", { tag: "@good" }, async () => {
+  const {
+    created: { root },
+    tree,
+    revision: { revisionId: baseRevision },
+  } = await initialProject("移动与选区");
+  const { unit, secondUnit, secondSentence, thirdSentence } = selectionIds;
+  const command = { root, baseRevision, corrections: [{ type: "unit-move", unitId: secondUnit, beforeUnitId: unit }] };
+  const first = await previewDocumentCorrections(command);
+  expect(first.impact.annotations).toBe(0);
+  const sentence = tree.sentences[secondSentence].content[0];
+  if (sentence.kind !== "text") throw new Error("样例句应为纯文本");
+  const range = createRangeAnchor(tree, [
+    { unitId: unit, sentenceId: secondSentence, start: 0, end: sentence.text.length },
+    { unitId: secondUnit, sentenceId: thirdSentence, start: 0, end: 4 },
+  ]);
+  await mutateAnnotation(root, baseRevision, {
+    action: "create",
+    kind: "highlight",
+    comment: "",
+    selection: { baseRevision, originalAnchors: [range], view: { kind: "source" } },
+  });
+  const confirm = (preview: typeof first) =>
+    dispatchCoreCommand({
+      ...command,
+      type: "coreCorrectionPublish",
+      revisionId: preview.revisionId,
+      expectedImpact: preview.impact,
+    });
+  await expect(confirm(first)).rejects.toThrow(/重新预览/);
+  expect((await openProject(root)).currentRevision?.revisionId).toBe(baseRevision);
+  await expect(fs.stat(path.join(root, "paper/revisions", first.revisionId))).rejects.toMatchObject({ code: "ENOENT" });
+  const second = await previewDocumentCorrections(command);
+  expect(second.impact.annotations).toBe(1);
+  await confirm(second);
+  expect((await readAnnotationStore(root, second.revisionId)).sidecar.records).toMatchObject([
+    { staleReason: "source-changed", selection: { originalAnchors: [range] } },
+  ]);
+});
+
+test("document-core 移动保留关联，合并保留公式而退役旧锚点，换图只影响图片核验", async () => {
+  const { root, manifest } = await createProject({ parent: sandbox, name: "结构修正" });
+  const pdf = await snapshotLocalPdf({ root, source: path.resolve("tests/fixtures/sample_paper.pdf") });
+  if (!pdf.ok) throw new Error("样例 PDF 导入失败");
+  const tree = testSelectionTree(manifest.paper.id);
+  const { unit, secondUnit: unitId, thirdSentence: sentenceId, section, atom } = selectionIds;
+  const blockId = randomUUID();
+  tree.blocks.push({
+    kind: "figure",
+    id: blockId,
+    sectionId: section,
+    asset: null,
+    captionUnitId: null,
+    warning: "缺图",
+  });
+  const { revisionId: baseRevision } = await commitRevision({
+    root,
+    baseRevision: null,
+    sourceSnapshotId: pdf.snapshot.sourceSnapshotId,
+    files: {
+      "document.json": json(tree),
+      "source-base.json": json(tree),
+      "tombstones.json": json([]),
+      "changeset.json": json({ baseRevision: null }),
+    },
+  });
+  const anchor = { kind: "sentence" as const, unitId, sentenceId };
+  await mutateAnnotation(root, baseRevision, {
+    action: "create",
+    kind: "highlight",
+    comment: "",
+    selection: { baseRevision, originalAnchors: [anchor], view: { kind: "source" } },
+  });
+  const source = readerProjectionUnits(buildReaderProjection(tree)).find((entry) => entry.unitId === unitId)!;
+  const sentences = [{ sentenceId, content: [{ kind: "text" as const, text: "下一段。" }] }];
+  await commitTranslationUnit({
+    root,
+    baseRevision,
+    language: "zh",
+    generator: { provider: "controlled", model: "controlled-translate", promptVersion: 1, schemaVersion: 1 },
+    unit: { unitId, sentences },
+    digests: translationSentenceDigests(tree, source, sentences),
+  });
+  for (const target of [anchor, { kind: "block", blockId }]) {
+    await createVerification({
+      root,
+      expectedRevisionId: baseRevision,
+      anchor: target,
+      actor: { kind: "user", confirmed: true },
+    });
+  }
+  const move = { root, baseRevision, corrections: [{ type: "unit-move", unitId, beforeUnitId: unit }] };
+  const moved = await previewDocumentCorrections(move);
+  expect(moved.impact).toEqual({ anchors: 0, annotations: 0, translatedSentences: 0, verifications: 0 });
+  await publishDocumentCorrections({ ...move, revisionId: moved.revisionId });
+  const movedRecord = (await readAnnotationStore(root, moved.revisionId)).sidecar.records[0];
+  expect(movedRecord.staleReason).toBeUndefined();
+  expect(movedRecord.selection).toMatchObject({ baseRevision: moved.revisionId, originalAnchors: [anchor] });
+  expect((await readTranslationProjection(root, moved.revisionId, "zh")).units).toMatchObject([
+    { unitId, sentences: [{ sentenceId, status: "ready" }] },
+  ]);
+  expect((await readVerificationRecords(root, moved.revisionId))[0].coverage[0].validity).toBe("verified");
+
+  const unitIds = [unitId, unit];
+  const merge = {
+    root,
+    baseRevision: moved.revisionId,
+    corrections: [{ type: "unit-merge", unitIds, expected: unitIds.map((id) => unitEditText(tree, id)) }],
+  };
+  const merged = await previewDocumentCorrections(merge);
+  expect(merged.impact).toMatchObject({ annotations: 1, translatedSentences: 1, verifications: 1 });
+  await publishDocumentCorrections({ ...merge, revisionId: merged.revisionId });
+  const stored = await readRevisionDocument(root, merged.revisionId, "document");
+  expect(stored).toEqual(merged.document);
+  expect(Object.values(stored.atoms)).toMatchObject([
+    { kind: "math", text: "3.14", unitId: stored.sections[section].unitIds[0] },
+  ]);
+  expect(stored.atoms[atom]).toBeUndefined();
+  const retired = (await readRevisionTombstones(root, merged.revisionId)).filter((entry) => entry.reason === "merged");
+  expect(retired.map(({ nodeId }) => nodeId)).toEqual(expect.arrayContaining([...unitIds, sentenceId, atom]));
+  expect((await readAnnotationStore(root, merged.revisionId)).sidecar.records).toMatchObject([
+    { staleReason: "removed", selection: { originalAnchors: [anchor] } },
+  ]);
+  const translation = await readTranslationProjection(root, merged.revisionId, "zh");
+  expect(translation.units).toEqual([]);
+  expect(translation.retired).toMatchObject([{ sentenceId, reason: "merged" }]);
+  const replace = {
+    root,
+    baseRevision: merged.revisionId,
+    corrections: [
+      { type: "figure-asset", blockId, bytes: PNG.sync.write(new PNG({ width: 1, height: 1 })), mime: "image/png" },
+    ],
+  };
+  const replaced = await previewDocumentCorrections(replace);
+  expect(replaced.impact).toEqual({ anchors: 1, annotations: 0, translatedSentences: 0, verifications: 1 });
+  await publishDocumentCorrections({ ...replace, revisionId: replaced.revisionId });
+  expect(await readVerificationRecords(root, replaced.revisionId)).toMatchObject([
+    { coverage: [{ nodeId: sentenceId, validity: "removed" }] },
+    { coverage: [{ nodeId: blockId, validity: "modified-unreviewed" }] },
+  ]);
+  expect(await readRevisionDocument(root, replaced.revisionId, "source-base")).toEqual(tree);
+});
+
 test("document-core 资产替换经内容寻址进入新 revision，图块摘要与登记一致", async () => {
   const { created, tree, source, revision } = await initialProject("资产替换");
   const figureId = randomUUID();
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1, 2, 3]);
+  const png = PNG.sync.write(new PNG({ width: 1, height: 1 }));
   const hash = createHash("sha256").update(png).digest("hex");
   tree.blocks.push({
     id: figureId,

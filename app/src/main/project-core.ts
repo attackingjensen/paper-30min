@@ -81,6 +81,7 @@ interface ProjectCommitContext {
 }
 
 export interface ProjectCommitHooks {
+  verifyTransition?: (transition: RevisionTransition) => Promise<void>;
   onCommitPoint?: (point: ProjectCommitPoint, context: ProjectCommitContext) => void | Promise<void>;
 }
 
@@ -1050,6 +1051,20 @@ export async function commitRevision(
     const { document, tombstones } = validateBufferedRevisionTrees(files, manifest.paper.id);
     const revisionId = input.revisionId ?? randomUUID();
     const changeset = materializeRevisionChangeset(files, revisionId, baseDocument, input.baseRevision, document);
+    const transition =
+      current && baseDocument
+        ? {
+            root,
+            baseRevision: current,
+            revisionId,
+            source,
+            baseDocument,
+            document,
+            changeset,
+            tombstones,
+          }
+        : null;
+    if (transition) await hooks.verifyTransition?.(transition);
     const staged = await stageFiles(root, "revision", files);
     const revisionPath = `paper/revisions/${revisionId}`;
     const revisions = await ensureManagedDirectory(root, "paper/revisions");
@@ -1095,19 +1110,6 @@ export async function commitRevision(
     if (!existingRevision) await atomicJson(path.join(metadataDirectory, "revision.json"), revision);
     await hooks.onCommitPoint?.("revision-metadata", { revisionId });
 
-    const transition =
-      current && baseDocument
-        ? {
-            root,
-            baseRevision: current,
-            revisionId,
-            source,
-            baseDocument,
-            document,
-            changeset,
-            tombstones,
-          }
-        : null;
     if (transition && prepare && existingRevision) await setAsideMigration(root, revision);
     try {
       if (transition) await prepare?.(transition);

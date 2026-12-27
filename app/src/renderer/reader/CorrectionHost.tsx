@@ -317,6 +317,7 @@ export function CorrectionHost({
         baseRevision,
         revisionId: preview.revisionId,
         corrections: preview.edits,
+        expectedImpact: preview.impact,
       });
       if (drafts.get(unitId) === saved) drafts.discard(unitId);
       onPublished(revision.revisionId);

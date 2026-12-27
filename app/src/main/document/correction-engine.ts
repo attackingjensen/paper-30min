@@ -4,6 +4,7 @@
 // 预览与发布共用同一引擎，发布前按真实 current 重放并复核 baseRevision。
 // 本模块只在工程进程运行：不读磁盘、不发请求；资产字节由调用方提供。
 import { createHash } from "node:crypto";
+import { inspectRasterImage } from "../raster-image.js";
 import {
   appendRemovedTombstones,
   createDocumentChangeset,
@@ -14,7 +15,6 @@ import {
   atomPlaceholderToken,
   parseDocumentCorrection,
   unitEditText,
-  unitLogicalText,
   type DocumentCorrection,
 } from "../../shared/document/correction.js";
 import { parseDocumentTree, type DocumentTree } from "../../shared/document/tree.js";
@@ -86,8 +86,6 @@ function unitAtoms(tree: DocumentTree, unitId: string): string[] {
     tree.sentences[sentenceId].content.flatMap((part) => (part.kind === "atom" ? [part.atomId] : [])),
   );
 }
-
-/** 单元可编辑投影与占位令牌由共享契约提供（unitEditText/atomPlaceholderToken）。 */
 
 /** 把新文本与受保护 atom 序列重建为句子内容：按占位令牌定位 atom，
  * 令牌之间的文字原样保留；不猜测插入位置，不接受裸显示文本冒充占位。 */
@@ -194,11 +192,7 @@ function replaceUnitSentences(
   tree: DocumentTree,
   unitId: string,
   parts: InlinePart[],
-  retired: Array<{
-    nodeType: "unit" | "sentence" | "atom" | "block" | "section";
-    nodeId: string;
-    reason: Tombstone["reason"];
-  }>,
+  retired: Map<string, "split" | "merged">,
   nextId: (label: string) => string,
 ) {
   const unit = tree.units[unitId];
@@ -249,7 +243,7 @@ function replaceUnitSentences(
   }
   for (const oldId of oldIds) {
     if (kept.has(oldId)) continue;
-    retired.push({ nodeType: "sentence", nodeId: oldId, reason: "split" });
+    retired.set(oldId, "split");
     delete tree.sentences[oldId];
   }
   unit.sentenceIds = newIds;
@@ -274,22 +268,13 @@ function unitBlockIds(tree: DocumentTree, unitId: string): string[] {
     .map((block) => block.id);
 }
 
-function removeUnit(
-  tree: DocumentTree,
-  unitId: string,
-  retired: Array<{
-    nodeType: "unit" | "sentence" | "atom" | "block" | "section";
-    nodeId: string;
-    reason: Tombstone["reason"];
-  }>,
-) {
+function removeUnit(tree: DocumentTree, unitId: string) {
   const unit = tree.units[unitId];
   if (!unit) invalid(`修正目标单元不存在：${unitId}。`);
   for (const blockId of unitBlockIds(tree, unitId)) {
     const block = tree.blocks.find((entry) => entry.id === blockId)!;
     if (block.kind === "unit") {
       tree.blocks = tree.blocks.filter((entry) => entry.id !== blockId);
-      retired.push({ nodeType: "block", nodeId: blockId, reason: "removed" });
     } else if (block.kind === "figure") {
       block.captionUnitId = null;
     } else if (block.kind === "table") {
@@ -299,7 +284,6 @@ function removeUnit(
         .filter((row) => row.length > 0);
       if (!block.rows.length) {
         tree.blocks = tree.blocks.filter((entry) => entry.id !== blockId);
-        retired.push({ nodeType: "block", nodeId: blockId, reason: "removed" });
       }
     }
   }
@@ -307,10 +291,8 @@ function removeUnit(
     const sentence = tree.sentences[sentenceId];
     for (const part of sentence.content)
       if (part.kind === "atom") {
-        retired.push({ nodeType: "atom", nodeId: part.atomId, reason: "removed" });
         delete tree.atoms[part.atomId];
       }
-    retired.push({ nodeType: "sentence", nodeId: sentenceId, reason: "removed" });
     delete tree.sentences[sentenceId];
   }
   // 引用该单元的 atom 解除解析目标，保留来源文本（不猜测新目标）。
@@ -323,19 +305,11 @@ function removeUnit(
       invalid(`脚注引用 ${atom.id} 指向被删除单元；请先处理引用。`);
   }
   tree.sections[unit.sectionId].unitIds = tree.sections[unit.sectionId].unitIds.filter((id) => id !== unitId);
-  retired.push({ nodeType: "unit", nodeId: unitId, reason: "removed" });
   delete tree.units[unitId];
 }
 
 /** 删除单元后清理空章节：没有任何阅读块的章节不能保留（树校验要求可读内容）。 */
-function pruneEmptySections(
-  tree: DocumentTree,
-  retired: Array<{
-    nodeType: "unit" | "sentence" | "atom" | "block" | "section";
-    nodeId: string;
-    reason: Tombstone["reason"];
-  }>,
-) {
+function pruneEmptySections(tree: DocumentTree) {
   for (;;) {
     const empty = Object.values(tree.sections).filter(
       (section) =>
@@ -348,7 +322,6 @@ function pruneEmptySections(
         invalid("修正不能删除论文的全部可读内容。");
       const parent = section.parentSectionId ? tree.sections[section.parentSectionId] : null;
       if (parent) parent.childSectionIds = parent.childSectionIds.filter((id) => id !== section.id);
-      retired.push({ nodeType: "section", nodeId: section.id, reason: "removed" });
       delete tree.sections[section.id];
     }
   }
@@ -357,11 +330,7 @@ function pruneEmptySections(
 function applyOne(
   tree: DocumentTree,
   edit: DocumentCorrection,
-  retired: Array<{
-    nodeType: "unit" | "sentence" | "atom" | "block" | "section";
-    nodeId: string;
-    reason: Tombstone["reason"];
-  }>,
+  retired: Map<string, "split" | "merged">,
   assets: Record<string, { bytes: Uint8Array; mime: string }>,
   sha256: (bytes: Uint8Array) => string,
   nextId: (label: string) => string,
@@ -424,11 +393,11 @@ function applyOne(
       }
       // 旧结构整体退役（split）：新单元不继承旧身份。
       for (const sentenceId of unit.sentenceIds) {
-        retired.push({ nodeType: "sentence", nodeId: sentenceId, reason: "split" });
+        retired.set(sentenceId, "split");
         delete tree.sentences[sentenceId];
       }
-      retired.push({ nodeType: "unit", nodeId: edit.unitId, reason: "split" });
-      retired.push({ nodeType: "block", nodeId: block.id, reason: "split" });
+      retired.set(edit.unitId, "split");
+      retired.set(block.id, "split");
       delete tree.units[edit.unitId];
       section.unitIds.splice(position, 1, ...newUnitIds);
       tree.blocks.splice(blockPosition, 1, ...newBlocks);
@@ -442,49 +411,49 @@ function applyOne(
       });
       const sectionId = units[0].sectionId;
       if (units.some((unit) => unit.sectionId !== sectionId)) invalid("只能合并同一章节内的单元。");
-      if (units.some((unit) => unitAtoms(tree, unit.id).length > 0))
-        invalid("含原子的单元暂不支持合并；请先单独修正原子。");
-      const positions = units.map((unit) => tree.sections[sectionId].unitIds.indexOf(unit.id));
-      if (positions.some((position, index) => index > 0 && position !== positions[index - 1] + 1))
-        invalid("只能合并阅读顺序相邻的单元。");
+      const firstBlockPosition = tree.blocks.indexOf(blockOfUnit(tree, units[0].id));
+      const blocks = tree.blocks.slice(firstBlockPosition, firstBlockPosition + units.length);
       edit.unitIds.forEach((unitId, index) => {
+        const block = blocks[index];
+        if (block?.kind !== "unit" || block.unitId !== unitId) invalid("只能合并阅读顺序相邻的独立段落。");
         if (unitEditText(tree, unitId) !== edit.expected[index])
           invalid("单元原内容与预期不符：基线可能已变化，请重新读取后再修正。");
       });
       const kind = units[0].kind;
       if (units.some((unit) => unit.kind !== kind)) invalid("只能合并相同结构类型的单元。");
-      const blocks = units.map((unit) => blockOfUnit(tree, unit.id));
       const unitId = nextId("unit:0");
-      const text = edit.unitIds.map((id) => unitLogicalText(tree, id)).join(" ");
-      const sentences = splitSentences([{ kind: "text", text }]);
       const sentenceIds: string[] = [];
-      for (const content of sentences) {
-        const id = nextId(`sentence:${sentenceIds.length}`);
-        tree.sentences[id] = { id, unitId, content };
-        sentenceIds.push(id);
-      }
-      tree.units[unitId] = { id: unitId, sectionId, kind, sentenceIds };
-      const mergedBlockId = nextId("block:0");
-      const firstBlockPosition = tree.blocks.indexOf(blocks[0]);
       for (const [index, unit] of units.entries()) {
         for (const sentenceId of unit.sentenceIds) {
-          retired.push({ nodeType: "sentence", nodeId: sentenceId, reason: "merged" });
+          const id = nextId(`sentence:${sentenceIds.length}`);
+          const content = tree.sentences[sentenceId].content.map((part) => {
+            if (part.kind === "text") return part;
+            const atomId = nextId(`atom:${part.atomId}`);
+            tree.atoms[atomId] = { ...tree.atoms[part.atomId], id: atomId, unitId };
+            retired.set(part.atomId, "merged");
+            delete tree.atoms[part.atomId];
+            return { kind: "atom" as const, atomId };
+          });
+          tree.sentences[id] = { id, unitId, content };
+          sentenceIds.push(id);
+          retired.set(sentenceId, "merged");
           delete tree.sentences[sentenceId];
         }
-        retired.push({ nodeType: "unit", nodeId: unit.id, reason: "merged" });
-        retired.push({ nodeType: "block", nodeId: blocks[index].id, reason: "merged" });
+        retired.set(unit.id, "merged");
+        retired.set(blocks[index].id, "merged");
         delete tree.units[unit.id];
       }
-      tree.sections[sectionId].unitIds.splice(positions[0], units.length, unitId);
-      tree.blocks = tree.blocks.filter((block) => !blocks.some((entry) => entry.id === block.id));
-      tree.blocks.splice(firstBlockPosition, 0, { id: mergedBlockId, sectionId, kind: "unit", unitId });
+      tree.units[unitId] = { id: unitId, sectionId, kind, sentenceIds };
+      const order = tree.sections[sectionId].unitIds;
+      order.splice(order.indexOf(units[0].id), units.length, unitId);
+      tree.blocks.splice(firstBlockPosition, units.length, { id: nextId("block:0"), sectionId, kind: "unit", unitId });
       return;
     }
     case "unit-delete": {
       if (unitEditText(tree, edit.unitId) !== edit.expected)
         invalid("单元原内容与预期不符：基线可能已变化，请重新读取后再修正。");
-      removeUnit(tree, edit.unitId, retired);
-      pruneEmptySections(tree, retired);
+      removeUnit(tree, edit.unitId);
+      pruneEmptySections(tree);
       return;
     }
     case "unit-move": {
@@ -498,6 +467,8 @@ function applyOne(
       const anchorBlock = blockOfUnit(tree, anchorId);
       const from = tree.sections[unit.sectionId];
       const to = tree.sections[anchor.sectionId];
+      const neighbor = tree.blocks.indexOf(anchorBlock) + (edit.beforeUnitId ? -1 : 1);
+      if (from === to && tree.blocks[neighbor] === block) invalid("移动后仍在原位置，请选择其他位置。");
       from.unitIds = from.unitIds.filter((id) => id !== edit.unitId);
       const anchorPosition = to.unitIds.indexOf(anchorId);
       to.unitIds.splice(edit.beforeUnitId ? anchorPosition : anchorPosition + 1, 0, edit.unitId);
@@ -506,28 +477,19 @@ function applyOne(
       tree.blocks = tree.blocks.filter((entry) => entry.id !== block.id);
       const anchorIndex = tree.blocks.indexOf(anchorBlock);
       tree.blocks.splice(edit.beforeUnitId ? anchorIndex : anchorIndex + 1, 0, block);
-      pruneEmptySections(tree, retired);
+      pruneEmptySections(tree);
       return;
     }
     case "figure-asset": {
       const block = tree.blocks.find((entry) => entry.id === edit.blockId);
       if (!block || block.kind !== "figure") invalid(`资产替换目标不是图片块：${edit.blockId}。`);
+      const image = inspectRasterImage(Buffer.from(edit.bytes.buffer, edit.bytes.byteOffset, edit.bytes.byteLength));
+      if (image.status === "pixel-budget-exceeded") invalid("替换图片超过 1600 万像素。");
+      if (image.status === "invalid" || image.mime !== edit.mime)
+        invalid("图片格式不符或已损坏。请选择 PNG 或 JPEG 图片。");
       const hash = sha256(edit.bytes);
-      const extension =
-        edit.mime === "image/png"
-          ? "png"
-          : edit.mime === "image/jpeg"
-            ? "jpg"
-            : edit.mime === "image/svg+xml"
-              ? "svg"
-              : edit.mime === "image/webp"
-                ? "webp"
-                : edit.mime === "image/gif"
-                  ? "gif"
-                  : edit.mime === "image/avif"
-                    ? "avif"
-                    : invalid(`不支持的资产 MIME：${edit.mime}。`);
-      const path = `assets/${hash}.${extension}`;
+      if (block.asset?.sha256 === hash) invalid("所选图片与原图相同。");
+      const path = `assets/${hash}.${image.ext}`;
       assets[path] = { bytes: edit.bytes, mime: edit.mime };
       block.asset = { path, sha256: hash, mime: edit.mime };
       delete block.warning;
@@ -557,11 +519,7 @@ export function applyDocumentCorrections(input: {
   const tree = parseDocumentTree(structuredClone(input.base));
   const edits = input.corrections.map(parseDocumentCorrection);
   if (!edits.length) invalid("修正请求不能为空。");
-  const retired: Array<{
-    nodeType: "unit" | "sentence" | "atom" | "block" | "section";
-    nodeId: string;
-    reason: Tombstone["reason"];
-  }> = [];
+  const retired = new Map<string, "split" | "merged">();
   const assets: Record<string, { bytes: Uint8Array; mime: string }> = {};
   const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
   for (const [index, edit] of edits.entries()) {
@@ -575,42 +533,8 @@ export function applyDocumentCorrections(input: {
     baseRevision: input.baseRevision,
     revisionId: input.revisionId,
   });
-  // 保守退役：split/merged 由操作显式登记；removed 由 changeset 推导。
-  // 同一节点只保留一条 tombstone，显式结构原因优先于笼统 removed。
-  const explicit: Tombstone[] = retired
-    .filter((entry) => entry.reason !== "removed")
-    .filter((entry, index, all) => all.findIndex((other) => other.nodeId === entry.nodeId) === index)
-    .map((entry) => ({
-      nodeType: entry.nodeType,
-      nodeId: entry.nodeId,
-      lastRevision: input.baseRevision,
-      excerpt: excerptOf(input.base, entry.nodeType, entry.nodeId),
-      reason: entry.reason,
-    }));
-  const explicitIds = new Set(explicit.map((entry) => entry.nodeId));
-  const tombstones = parseDocumentTombstones(
-    [
-      ...(input.previousTombstones ?? []),
-      ...explicit,
-      ...appendRemovedTombstones(input.base, changeset).filter((entry) => !explicitIds.has(entry.nodeId)),
-    ],
-    document,
-  );
+  const removed = appendRemovedTombstones(input.base, changeset);
+  for (const entry of removed) entry.reason = retired.get(entry.nodeId) ?? entry.reason;
+  const tombstones = parseDocumentTombstones([...(input.previousTombstones ?? []), ...removed], document);
   return { document, changeset, tombstones, assets };
-}
-
-function excerptOf(tree: DocumentTree, nodeType: string, nodeId: string): string {
-  const text =
-    nodeType === "unit"
-      ? unitLogicalText(tree, nodeId)
-      : nodeType === "sentence"
-        ? (tree.sentences[nodeId]?.content
-            .map((part) => (part.kind === "text" ? part.text : tree.atoms[part.atomId].text))
-            .join("") ?? "")
-        : nodeType === "atom"
-          ? (tree.atoms[nodeId]?.text ?? "")
-          : nodeType === "section"
-            ? (tree.sections[nodeId]?.title ?? "")
-            : "";
-  return Array.from(text).slice(0, 500).join("");
 }

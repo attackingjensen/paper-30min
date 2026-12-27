@@ -1,19 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
-import { documentAnchorDependencies } from "../shared/document/anchor.js";
+import { isDeepStrictEqual } from "node:util";
+import { annotationAnchorMigration } from "../shared/annotations/migrate.js";
 import type { CorrectionPreview } from "../shared/document/correction.js";
-import type { DocumentTree } from "../shared/document/tree.js";
 import { readAnnotationStore } from "./annotations/store.js";
-import { applyDocumentCorrections } from "./document/correction-engine.js";
+import { prepareDocumentCorrections } from "./document/correction.js";
 import { readVerificationRecords } from "./pdf/verification.js";
-import { readCurrentContent, readManagedJson } from "./project-core.js";
+import { readManagedJson, type RevisionTransition } from "./project-core.js";
 import { parseTranslationIndex, sentenceSourceDigest } from "./translation/store.js";
 
-async function correctionImpact(
-  root: string,
-  revision: string,
-  base: DocumentTree,
-  { document, changeset }: Pick<CorrectionPreview, "document" | "changeset">,
-): Promise<CorrectionPreview["impact"]> {
+async function correctionImpact({
+  root,
+  baseRevision: revision,
+  baseDocument: base,
+  document,
+  changeset,
+}: Pick<RevisionTransition, "root" | "baseRevision" | "baseDocument" | "document" | "changeset">): Promise<
+  CorrectionPreview["impact"]
+> {
   const affected = new Set(
     changeset.changes.filter(({ status }) => status === "changed" || status === "removed").map(({ nodeId }) => nodeId),
   );
@@ -26,16 +29,13 @@ async function correctionImpact(
       sentences.add(sentence.id);
     }
   }
+  const migrateAnchor = annotationAnchorMigration(base, document, changeset);
   const annotations = readAnnotationStore(root, revision).then(
     ({ sidecar }) =>
       sidecar.records.filter(
         (record) =>
           !record.staleReason &&
-          record.selection.originalAnchors.some((anchor) =>
-            documentAnchorDependencies(base, anchor).some(
-              ({ nodeId }) => affected.has(nodeId) || sentences.has(nodeId),
-            ),
-          ),
+          record.selection.originalAnchors.some((anchor) => typeof migrateAnchor(anchor) === "string"),
       ).length,
   );
   const verifications = readVerificationRecords(root, revision).then(
@@ -79,6 +79,15 @@ async function correctionImpact(
   return { anchors: affected.size, annotations: notes, verifications: verification, translatedSentences: translations };
 }
 
+export function verifyCorrectionImpact(expected: CorrectionPreview["impact"] | undefined) {
+  if (expected === undefined) return;
+  return async (transition: RevisionTransition) => {
+    const current = await correctionImpact(transition);
+    if (Object.values(current).includes(null) || !isDeepStrictEqual(current, expected))
+      throw new Error("受影响的关联已变化或无法核对。请重新预览后确认。");
+  };
+}
+
 export async function previewDocumentCorrections(input: {
   root: string;
   baseRevision: string;
@@ -86,31 +95,21 @@ export async function previewDocumentCorrections(input: {
   revisionId?: string;
 }): Promise<CorrectionPreview> {
   const revisionId = input.revisionId ?? randomUUID();
-  const {
-    root,
-    documents: { document: base },
-    tombstones: previousTombstones,
-  } = await readCurrentContent(input.root, input.baseRevision);
-  const result = applyDocumentCorrections({
-    base,
-    baseRevision: input.baseRevision,
-    revisionId,
-    previousTombstones,
-    corrections: input.corrections,
-  });
-  const assets = Object.entries(result.assets).map(([relative, asset]) => ({
-    path: relative,
-    sha256: createHash("sha256").update(asset.bytes).digest("hex"),
-    mime: asset.mime,
-    size: asset.bytes.byteLength,
-  }));
+  const { root, base, result, assets } = await prepareDocumentCorrections({ ...input, revisionId });
   return {
     baseRevision: input.baseRevision,
     revisionId,
     document: result.document,
-    impact: await correctionImpact(root, input.baseRevision, base, result),
+    impact: await correctionImpact({ root, baseRevision: input.baseRevision, baseDocument: base, ...result }),
     changeset: result.changeset,
     tombstones: result.tombstones,
-    assets,
+    assets: assets
+      .filter(({ path }) => result.assets[path])
+      .map(({ path, size }) => ({
+        path,
+        size,
+        sha256: createHash("sha256").update(result.assets[path].bytes).digest("hex"),
+        mime: result.assets[path].mime,
+      })),
   };
 }
