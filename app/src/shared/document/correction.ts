@@ -8,7 +8,6 @@ import type { TranslationLanguage } from "../translation/contracts.js";
 
 type AtomNode = DocumentTree["atoms"][string];
 type InternalReference = Extract<AtomNode, { targetUnitId: string | null }>;
-type InlinePart = DocumentTree["sentences"][string]["content"][number];
 
 /** 单元文字修正：atom 以受保护占位表达，只改文本；句子按确定性分段重切。 */
 interface UnitTextEdit {
@@ -89,36 +88,19 @@ export type DocumentCorrection =
   | FigureAssetEdit
   | RawTextEdit;
 
-export function sentenceSeparator(left: InlinePart, right: InlinePart) {
-  if (
-    left.kind === "text" &&
-    /[\s。！？、，：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(left.text)
-  )
-    return "";
-  if (
-    right.kind === "text" &&
-    /^[\s。！？、，：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(right.text)
-  )
-    return "";
-  return " ";
-}
-
 export function* projectUnitSentences(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
   const unit = tree.units[unitId];
   if (!unit) throw new Error(`修正目标单元不存在：${unitId}。`);
-  let previous: InlinePart | undefined;
   for (const sentenceId of unit.sentenceIds) {
     const { content } = tree.sentences[sentenceId];
-    const gap = previous ? sentenceSeparator(previous, content[0]) : "";
     const text = content.map((part) => (part.kind === "text" ? part.text : atom(part.atomId))).join("");
-    yield { sentenceId, gap, text };
-    previous = content.at(-1);
+    yield { sentenceId, text };
   }
 }
 
 function projectUnitText(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
   let result = "";
-  for (const { gap, text } of projectUnitSentences(tree, unitId, atom)) result += gap + text;
+  for (const { text } of projectUnitSentences(tree, unitId, atom)) result += text;
   return result;
 }
 

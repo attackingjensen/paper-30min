@@ -261,6 +261,8 @@ test("document-core 合并后的句间空白与阅读、编辑和选区一致，
 test("document-core 合并多句段落后改字，阅读、编辑和句内公式选区仍一致", { tag: "@good" }, () => {
   for (const [left, right, joined, edit] of [
     ["Last.", "Next.", "Last. Next.", "Last. Edited."],
+    ["Last.", "中文。", "Last.中文。", "Last.B."],
+    ["Last. ", "Next.", "Last. Next.", "Last. 中文。"],
     ["Last.  ", "Next.", "Last.  Next.", "Last.  Edited."],
     ["Last.", " Next.", "Last. Next.", "Last. Edited."],
     ["第一句。", "第二句。", "第一句。第二句。", "第一句。下一句。"],

@@ -15,7 +15,6 @@ import {
   atomPlaceholderToken,
   parseDocumentCorrection,
   projectUnitSentences,
-  sentenceSeparator,
   unitEditText,
   type DocumentCorrection,
 } from "../../shared/document/correction.js";
@@ -108,6 +107,20 @@ function rebuildParts(atomIds: string[], text: string): InlinePart[] {
   return parts;
 }
 
+function sentenceSeparator(left: InlinePart, right: InlinePart) {
+  if (
+    left.kind === "text" &&
+    /[\s。！？、，：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(left.text)
+  )
+    return "";
+  if (
+    right.kind === "text" &&
+    /^[\s。！？、，：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(right.text)
+  )
+    return "";
+  return " ";
+}
+
 function trySentencePreservingEdit(
   tree: DocumentTree,
   { unitId, expected, text }: Extract<DocumentCorrection, { type: "unit-text" }>,
@@ -116,10 +129,9 @@ function trySentencePreservingEdit(
   const terminators = /[.!?](?=\s|$)|[。！？]/g;
   let oldEnd = 0;
   let end = 0;
-  for (const { sentenceId, gap, text: original } of projectUnitSentences(tree, unitId, atomPlaceholderToken)) {
-    if (!text.startsWith(gap, end)) return false;
-    const start = end + gap.length;
-    oldEnd += gap.length + original.length;
+  for (const { sentenceId, text: original } of projectUnitSentences(tree, unitId, atomPlaceholderToken)) {
+    const start = end;
+    oldEnd += original.length;
     if (oldEnd < expected.length && text.startsWith(original, start)) {
       end = start + original.length;
       continue;
