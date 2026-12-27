@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:31Z'
-updated_date: '2026-12-27T09:07:18Z'
+updated_date: '2026-12-27T09:28:20Z'
 field_updated_at:
   status: '2026-12-27T07:49:48.716Z'
   assignee: '2026-12-27T07:49:48.716Z'
-  content: '2026-12-27T09:07:18.463Z'
+  content: '2026-12-27T09:28:20.347Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -63,4 +63,6 @@ workflow_history:
 审查发现同名服务同协议模型可能共用翻译缓存；一条德语句子也会因单个 was 被当作英语。双栏整合与实际请求隔离验证进行中，保留规格中同输入同服务的缓存复用。
 
 4d466d0 对服务端点、模型和缓存来源做隔离，受控 156 非桌面和 27 Windows 桌面通过。新增德语中 was 加 Paper、法语引用 The Study 的反例，原识别各误发 1 次标题和 1 次正文。引入本机语言检测后 27 翻译编排通过，npm audit 572 包、4 低中危、0 高危严重。
+
+2e80bee 本机语言判断分段采样，长英文摘要加德语主体反例先红后绿，近似英语只在短文本结合不同英文特征词接受。#230 合流时旧断言缺生成来源（738/739），补强后 739/739，npm ci、静态、构建、依赖门禁均过，正在独立验证 Windows 受控服务。
 <!-- SECTION:NOTES:END -->
