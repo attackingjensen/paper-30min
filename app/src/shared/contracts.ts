@@ -159,7 +159,13 @@ export type CoreCommand =
   | { type: "coreTaskStatus"; operationId: string }
   | { type: "coreTaskCancel"; operationId: string }
   | { type: "coreCreateAnchorLink"; root: string; selection: import("./reader/reader-selection.js").ReaderSelection }
-  | { type: "coreResultCards"; root: string; revisionId: string; drafts: { path: string; text: string }[] }
+  | {
+      type: "coreResultCards";
+      root: string;
+      revisionId: string;
+      viewId?: string;
+      drafts: { path: string; text: string }[];
+    }
   | {
       type: "coreResolveAnchorLink";
       root: string;
