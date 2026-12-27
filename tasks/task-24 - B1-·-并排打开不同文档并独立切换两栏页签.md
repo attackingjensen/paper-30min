@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:11Z'
-updated_date: '2026-12-27T06:56:36Z'
+updated_date: '2026-12-27T07:54:34Z'
 field_updated_at:
   status: '2026-12-27T06:49:59.583Z'
   assignee: '2026-12-27T06:49:59.583Z'
-  content: '2026-12-27T06:56:36.589Z'
+  content: '2026-12-27T07:54:34.862Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -18,6 +18,7 @@ references:
   - app/src/renderer/DocumentTabs.tsx
   - app/src/renderer/usePanelLayout.ts
   - app/tests/desktop.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/227
 documentation:
   - doc-9
   - doc-6
@@ -54,3 +55,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 在 feat/task-24-panes 分支建立按视图区分的双栏状态。先验证普通打开与侧开规则，再用格式 2 工程核对左右切换、失败、焦点、窄窗和 Agent 连续性。保留原有单栏存储兼容，完整现场恢复由 TASK-29 交付。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+独立验证 1d4f8c2 基准与 03c4faa 对照。工作区 2 个单测、6 个 Windows Electron 场景通过。左右侧开与重复打开不复制，正文和笔记位置分别保留 420、340，560 和 1440 像素均可操作。跨栏流式回复实收 1 次请求，附件与未发消息保留。旧 pdf-import-electron:533 基准通过，但新版连续两次在“定位原页”时留在正文。定位到同栏菜单归焦误取消待开 PDF，a37b77c 修正后原路径连续 4 次通过，加 9 项桌面与静态门禁、构建、2 项单测通过。早前中文参考 PDF 曾在首窗退出，重新在新 head 单 worker 通过。待新 head 独立验收与 CI。
+<!-- SECTION:NOTES:END -->
