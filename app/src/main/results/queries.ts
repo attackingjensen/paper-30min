@@ -12,7 +12,7 @@ import { validateSelection } from "../annotations/commands.js";
 import { openProject, readRevisionDocument } from "../project-core.js";
 import { readTranslationProjection } from "../translation/store.js";
 import { resolve, scanResultCards } from "./cards.js";
-import { parseResultMarkdown } from "./markdown.js";
+import { resolveMarkdownOccurrence } from "./markdown.js";
 
 export async function createAnchorLink(command: Extract<ProjectQuery, { type: "coreCreateAnchorLink" }>) {
   const context = await validateSelection(command.root, command.selection);
@@ -67,10 +67,8 @@ export async function resolveAnchorLink({
   const { anchor, view } = resolved.payload;
   const target = { anchor, view, revisionId: context.revisionId };
   if (!occurrence) return target;
-  const links = parseResultMarkdown("", occurrence.text).links.filter((link) => link.url === url);
-  const index = links.findIndex((link) => link.offset === occurrence.offset);
-  if (index < 0) throw new Error("成果内容已变化，无法确认该处引用。");
-  return { ...target, occurrence: { index, count: links.length } };
+  if (occurrence.location.url !== url) throw new Error("无法确认该处引用。");
+  return { ...target, occurrence: resolveMarkdownOccurrence(occurrence.text, occurrence.location) };
 }
 
 const scans = new Map<string, AbortController>();

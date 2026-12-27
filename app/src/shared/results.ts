@@ -1,7 +1,27 @@
 import type { DocumentAnchor } from "./document/anchor.js";
 import type { ReaderSelection } from "./reader/reader-selection.js";
 
-export type ResultLocation = { url: string; offset: number; line: number; column: number };
+export interface ResultLocation {
+  url: string;
+  offset: number;
+  line: number;
+  column: number;
+  block: string;
+  evidence: {
+    sourceHash: string;
+    blockHash: string;
+    linkHash: string;
+    blockOffset: number;
+    matches: number;
+  };
+}
+
+export interface ResultOccurrence {
+  block: string;
+  index: number;
+  urls: string[];
+  sequence: number[];
+}
 
 export interface ResultCard {
   path: string;
