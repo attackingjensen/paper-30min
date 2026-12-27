@@ -1,9 +1,14 @@
 ---
 id: TASK-36
 title: D1 · Agent 按当前正文回答并在发送前核对选区
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:40Z'
+updated_date: '2026-12-27T06:50:03Z'
+field_updated_at:
+  status: '2026-12-27T06:50:03.984Z'
+  assignee: '2026-12-27T06:50:03.984Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -27,6 +32,9 @@ ordinal: 20000
 workflow_history:
   - at: '2026-12-27T06:37:41Z'
     status: To Do
+  - at: '2026-12-27T06:50:03Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
