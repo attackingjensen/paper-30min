@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T02:21:53Z'
-updated_date: '2026-12-27T03:33:44Z'
+updated_date: '2026-12-27T03:39:04Z'
 field_updated_at:
   status: '2026-12-27T03:31:45.666Z'
   assignee: '2026-12-27T03:33:44.599Z'
-  content: '2026-12-27T03:33:44.599Z'
+  content: '2026-12-27T03:39:04.556Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -54,3 +54,9 @@ TASK-4 盘点发现 #216 已能合并重复链接和打开指定引用，#219 �
 <!-- SECTION:PLAN:BEGIN -->
 前置：独立工作树核对 doc-2/6/8/13 与 decision-10，先用 Windows Electron 复现。独立工作：对照扫描契约，同时做同工程桌面验收。共享状态：分支、测试配置和产物均隔离。最小拆分：同一笔记的冲突、丢弃、移动串行验证，单独控制旧扫描返回顺序。复验后提交一个 PR。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+从 origin/main 53a6503 建独立分支 fix/task-21-result-cards。Windows Electron 格式 2 工程复现：notes/result.md 的初始笔记草稿和磁盘外部版本同时在冲突对照中可见，回正文只有一张草稿卡。正文激活时关闭后台笔记并确认丢弃，仍显示初始笔记草稿，未恢复外部版本。旧扫描延迟返回时也复现。原因是原位删除后传入阅读器的 Map 身份不变，未重新扫描。现有 result-cards、result-scan、markdown-results 三组契约通过，复用分组与位置逻辑。
+<!-- SECTION:NOTES:END -->
