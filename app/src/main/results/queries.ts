@@ -9,7 +9,7 @@ import { buildTranslationUnitViews, readerProjectionUnits } from "../../shared/r
 import { resultIssues, type ResultScan } from "../../shared/results.js";
 import { encodeAnchorLink } from "../annotations/anchor-link.js";
 import { validateSelection } from "../annotations/commands.js";
-import { openProject, readRevisionDocument } from "../project-core.js";
+import { readCurrentContent, readCurrentRevisionId } from "../project-core.js";
 import { readTranslationProjection } from "../translation/store.js";
 import { resolve, scanResultCards } from "./cards.js";
 import { resolveMarkdownOccurrence } from "./markdown.js";
@@ -38,9 +38,11 @@ export async function createAnchorLink(command: Extract<ProjectQuery, { type: "c
 }
 
 async function currentDocument(root: string, expectedRevision?: string) {
-  const revisionId = (await openProject(root)).currentRevision?.revisionId;
+  const revisionId = await readCurrentRevisionId(root);
   if (!revisionId || (expectedRevision && expectedRevision !== revisionId)) throw new Error("正文已更新，请重新定位。");
-  const tree = await readRevisionDocument(root, revisionId, "document");
+  const { documents, tombstones: retired } = await readCurrentContent(root, revisionId);
+  const tree = documents.document;
+  const tombstones = new Map(retired.map((entry) => [`${entry.nodeType}:${entry.nodeId}`, entry]));
   const cache = new Map<string, TranslationSelectionIndex | undefined>();
   const translation = async (language: "zh" | "en") => {
     if (!cache.has(language)) {
@@ -53,7 +55,7 @@ async function currentDocument(root: string, expectedRevision?: string) {
     }
     return cache.get(language);
   };
-  return { tree, revisionId, translation };
+  return { tree, revisionId, translation, tombstones };
 }
 
 export async function resolveAnchorLink({
@@ -63,7 +65,10 @@ export async function resolveAnchorLink({
 }: Extract<ProjectQuery, { type: "coreResolveAnchorLink" }>) {
   const context = await currentDocument(root);
   const resolved = await resolve(context, url);
-  if ("reason" in resolved) throw new Error(resultIssues[resolved.reason]);
+  if ("reason" in resolved) {
+    const message = resultIssues[resolved.reason];
+    throw new Error(resolved.excerpt ? `${message}。原引用摘录：${resolved.excerpt}` : message);
+  }
   const { anchor, view } = resolved.payload;
   const target = { anchor, view, revisionId: context.revisionId };
   if (!occurrence) return target;

@@ -1,8 +1,11 @@
 import type { ResultLocation, ResultCard as Card, resultIssues } from "../../shared/results.js";
 import { canonical } from "../../shared/canonical-json.js";
 import type { DocumentTree } from "../../shared/document/tree.js";
-import type { TranslationSelectionIndex } from "../../shared/reader/translation-selection.js";
-import type { Tombstone } from "../../shared/document/changeset.js";
+import {
+  classifyTranslationSelection,
+  type TranslationSelectionIndex,
+} from "../../shared/reader/translation-selection.js";
+import type { NodeType, Tombstone } from "../../shared/document/changeset.js";
 import { parseAnchorLinkPayload, verifyAnchorLinkPayload } from "../annotations/anchor-link.js";
 import { scanResultMarkdown } from "./scan.js";
 import type { parseResultMarkdown } from "./markdown.js";
@@ -17,7 +20,36 @@ interface Context {
   translation?: (language: "zh" | "en") => Promise<TranslationSelectionIndex | undefined>;
   tree: DocumentTree;
   translations?: Partial<Record<"en" | "zh", TranslationSelectionIndex>>;
-  tombstonesByRevision?: ReadonlyMap<string, readonly Tombstone[]>;
+  revisionId?: string;
+  tombstones?: ReadonlyMap<string, Tombstone>;
+}
+
+function retiredTarget(context: Context, { anchor, view }: Payload) {
+  const find = (type: NodeType, id: string) => context.tombstones?.get(`${type}:${id}`);
+  const findRange = ({ unitId, sentenceId }: { unitId: string; sentenceId: string }) =>
+    find("sentence", sentenceId) ?? find("unit", unitId);
+  for (const range of view?.ranges ?? []) {
+    const retired = findRange(range);
+    if (retired) return retired;
+  }
+  switch (anchor.kind) {
+    case "section":
+      return find("section", anchor.sectionId);
+    case "block":
+      return find("block", anchor.blockId);
+    case "unit":
+      return find("unit", anchor.unitId);
+    case "sentence":
+      return findRange(anchor);
+    case "atom":
+      return find("atom", anchor.atomId) ?? find("unit", anchor.unitId);
+    case "range":
+      for (const range of anchor.ranges) {
+        const retired = findRange(range);
+        if (retired) return retired;
+      }
+  }
+  return undefined;
 }
 
 export async function resolve(
@@ -30,53 +62,27 @@ export async function resolve(
   } catch {
     return { reason: "invalid" };
   }
-  if (payload.paper !== context.tree.paperId) return { reason: "wrong-paper" };
   const { anchor, view } = payload;
-  const tombstone = context.tombstonesByRevision?.get(payload.base)?.find((entry) => {
-    try {
-      return (
-        entry.nodeType ===
-          (anchor.kind === "range"
-            ? "unit"
-            : anchor.kind === "section"
-              ? "section"
-              : anchor.kind === "atom"
-                ? "atom"
-                : anchor.kind === "block"
-                  ? "block"
-                  : anchor.kind) &&
-        entry.nodeId ===
-          (anchor.kind === "range"
-            ? anchor.ranges[0]?.unitId
-            : anchor.kind === "section"
-              ? anchor.sectionId
-              : anchor.kind === "atom"
-                ? anchor.atomId
-                : anchor.kind === "block"
-                  ? anchor.blockId
-                  : anchor.kind === "sentence"
-                    ? anchor.sentenceId
-                    : anchor.unitId)
-      );
-    } catch {
-      return false;
-    }
-  });
-  if (tombstone) return { reason: "removed", excerpt: tombstone.excerpt };
+  const excerpt = view?.quote.text ?? (anchor.kind === "range" ? anchor.quote.text : payload.snapshot?.excerpt);
+  if (payload.paper !== context.tree.paperId) return { reason: "wrong-paper", excerpt };
+  const tombstone = retiredTarget(context, payload);
+  if (tombstone) return { reason: "removed", excerpt: excerpt || tombstone.excerpt };
   try {
     verifyAnchorLinkPayload({ tree: context.tree }, { ...payload, view: undefined });
   } catch {
-    return {
-      reason: "source-changed",
-      excerpt: payload.snapshot?.excerpt ?? (anchor.kind === "range" ? anchor.quote.text : undefined),
-    };
+    return { reason: payload.base === context.revisionId ? "invalid" : "source-changed", excerpt };
   }
   if (view) {
     const index = context.translations?.[view.language] ?? (await context.translation?.(view.language));
-    if (!index || view.ranges.some(({ sentenceId }) => index.sentences.get(sentenceId)?.status !== "ready"))
+    if (!index) return { reason: "translation-changed", excerpt: view.quote.text };
+    const selection = classifyTranslationSelection(index, view.translationRevision, view);
+    if (selection.status === "stale" || selection.status === "removed")
       return { reason: "translation-changed", excerpt: view.quote.text };
     try {
-      verifyAnchorLinkPayload({ tree: context.tree, translation: { language: view.language, index } }, payload);
+      payload = verifyAnchorLinkPayload(
+        { tree: context.tree, translation: { language: view.language, index } },
+        { ...payload, view: selection.status === "active" ? { ...view, quote: selection.quote } : view },
+      );
     } catch {
       return { reason: "translation-changed", excerpt: view.quote.text };
     }
@@ -100,7 +106,7 @@ async function fileCards(path: string, document: Markdown, context: Context | ((
       diagnostics.push({
         ...location,
         reason: result.reason,
-        ...("excerpt" in result && result.excerpt ? { excerpt: result.excerpt } : {}),
+        excerpt: result.excerpt || excerpt,
       });
       continue;
     }
