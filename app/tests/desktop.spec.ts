@@ -2267,6 +2267,7 @@ test("普通文件与工程论文改名移动保留内容并更新清单", async
   expect(await fs.stat(path.join(root, "notes/草稿.md")).catch(() => null)).toBeNull();
   await page.getByRole("button", { name: "原始论文", exact: true }).click();
   await page.getByRole("button", { name: "改名或移动", exact: true }).click();
+  await expect(page.getByLabel("工程内相对路径")).toHaveValue("text/paper.pdf");
   await page.getByLabel("工程内相对路径").fill("text/工程论文.pdf");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("tab", { name: "工程论文.pdf", exact: true })).toBeVisible();

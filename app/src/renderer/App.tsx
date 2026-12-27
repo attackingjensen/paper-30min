@@ -88,7 +88,6 @@ interface Opening {
 }
 
 interface OpeningPdf {
-  id: PaneId;
   tab: Extract<WorkspaceTab, { kind: "file" }>;
   source: PdfSource;
   target?: Destination;
@@ -153,9 +152,9 @@ export function App() {
   const [settings, setSettingsState] = useState<SettingsPage | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const navigationRequest = useRef(0);
-  const [openingPdf, setOpeningPdf] = useState<OpeningPdf | null>(null);
+  const [loading, setLoading] = useState<{ id: PaneId; pdf?: OpeningPdf } | null>(null);
   function nextRequest() {
-    setOpeningPdf(null);
+    setLoading(null);
     return ++navigationRequest.current;
   }
   const opening = useRef<Opening | null>(null);
@@ -422,6 +421,7 @@ export function App() {
     const request = nextRequest();
     const valid = () => request === navigationRequest.current && root === activeRoot.current;
     const { id, tab: existing } = openDestination(workspace, source, address, side);
+    setLoading({ id });
     const tab = existing ?? newTab(address);
     const ready: Opening = { key: tab.key, request };
     try {
@@ -432,7 +432,7 @@ export function App() {
       if (!valid()) return;
       const finish = (error?: string) => {
         if (!valid()) return;
-        setOpeningPdf(null);
+        setLoading(null);
         if (error) {
           setError(`无法打开${tab.title}。${error}`);
           return;
@@ -458,7 +458,7 @@ export function App() {
           }
         } else if (/\.pdf$/i.test(path)) {
           const source = await desktop.query({ type: "readPdf", root, path });
-          if (valid()) setOpeningPdf({ id, tab, target, source, finish });
+          if (valid()) setLoading({ id, pdf: { tab, target, source, finish } });
           return;
         } else ready.text = await desktop.query({ type: "read", root, path });
       }
@@ -472,6 +472,7 @@ export function App() {
       finish();
     } catch (error) {
       if (!valid()) return;
+      setLoading(null);
       if (destination && "url" in destination) throw error;
       const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
       setError(`无法打开${tab.title}。${message}`);
@@ -700,7 +701,7 @@ export function App() {
   }
 
   const secondPane: Pane | undefined =
-    panes[1] ?? (openingPdf && openingPdf.id !== panes[0].id ? { id: openingPdf.id, tabs: [], active: "" } : undefined);
+    panes[1] ?? (loading?.pdf && loading.id !== panes[0].id ? { id: loading.id, tabs: [], active: "" } : undefined);
   function renderPane(pane: Pane, index: number) {
     const { root, files } = project!;
     const current = activeTab(pane);
@@ -708,11 +709,12 @@ export function App() {
     const destination = isFocused ? pane.target : undefined;
     const ready = opening.current?.key === current?.key ? opening.current : null;
     const missingCurrent = !!current?.path && !files.some((file) => file.path === current.path && !file.directory);
+    const fileBusy = busy || loading?.id === pane.id;
     const external =
-      current?.kind === "file" && !missingCurrent && !busy
+      current?.kind === "file" && !missingCurrent && !fileBusy
         ? () => void run(() => desktop.openFile(root, current.path))
         : undefined;
-    const pending = openingPdf?.id === pane.id ? openingPdf : null;
+    const pending = loading?.id === pane.id ? loading.pdf : undefined;
     function pdfView(tab: OpeningPdf["tab"], preparing?: OpeningPdf) {
       const { path } = tab;
       const managedOriginal = path === pdfPath;
@@ -883,7 +885,7 @@ export function App() {
             {current?.kind === "file" && current.path !== pdfPath && !missingCurrent && (
               <IconButton
                 label="改名或移动"
-                disabled={busy}
+                disabled={fileBusy}
                 onClick={() => {
                   setError("");
                   setDialog({ type: "move", path: current.path, destination: current.path });

@@ -640,7 +640,7 @@ test("pdf-import 首页确认后回执缺少任务号，重开不再上传", asy
   const root = await createFromHome();
   await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
   const tasks = () => query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
-  await expect.poll(tasks).toMatchObject([{ phase: "unknown" }]);
+  await expect.poll(tasks).toMatchObject([{ phase: "unknown", diagnostic: { code: "baidu-submit-receipt-invalid" } }]);
   await reopenFromHome();
   await expectOriginalPage();
   const job = page.getByLabel("原任务号", { exact: true });
