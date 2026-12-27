@@ -8,9 +8,10 @@ import { InlineMessage } from "../ui/Feedback";
 
 export type OpenResult = (path: string, location: ResultLocation) => void;
 
-export function resultAnchor(anchor: ResultCard["anchor"]): ReadingPositionAnchor {
-  if (anchor.kind !== "range") return anchor;
-  const { unitId, sentenceId } = anchor.ranges[0];
+export function resultAnchor({ anchor, view }: Pick<ResultCard, "anchor" | "view">): ReadingPositionAnchor {
+  const location = view ?? anchor;
+  if (!("ranges" in location)) return location;
+  const { unitId, sentenceId } = location.ranges[0];
   return { kind: "sentence", unitId, sentenceId };
 }
 
@@ -25,7 +26,7 @@ function groupCards(projection: ReaderProjection, cards: ResultCard[]) {
     if (item.kind === "table") for (const id of Object.keys(item.cells)) blocks.set(id, item.blockId);
   }
   for (const card of cards) {
-    const anchor = resultAnchor(card.anchor);
+    const anchor = resultAnchor(card);
     const id =
       anchor.kind === "section"
         ? anchor.sectionId
@@ -73,7 +74,7 @@ export function useReaderResults(
     () => (reader && scan ? groupCards(reader.projection, scan.cards) : new Map<string, ResultCard[]>()),
     [reader, scan],
   );
-  return { groups, issues: scan?.issues ?? [], error };
+  return { groups, cards: scan?.cards, issues: scan?.issues ?? [], error };
 }
 
 export function ResultIssues({ issues, error }: Pick<ReturnType<typeof useReaderResults>, "issues" | "error">) {
@@ -120,7 +121,8 @@ export function ReaderResults({
           >
             <strong>{card.title}</strong>
             <span className="tw:text-muted">
-              {kinds[card.kind]} · {card.path}
+              {kinds[card.kind]} · {card.view ? (card.view.language === "zh" ? "中文译文" : "英文译文") : "原文"} ·{" "}
+              {card.path}
             </span>
             <span>{card.excerpt}</span>
           </button>

@@ -6,7 +6,7 @@ import { EditorState, StateField, StateEffect } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
-import { markdownRenderer as renderer } from "../shared/markdown-references";
+import { markdownRenderer as renderer, matchingPaperLink, parseMarkdownPreview } from "../shared/markdown-references";
 import "katex/dist/katex.min.css";
 import { isDirty, type MarkdownDraft, type MarkdownView } from "./useMarkdownDocuments";
 import "./markdown.css";
@@ -184,7 +184,7 @@ export function MarkdownDocument({
   }, [flushPosition]);
 
   const html = useMemo(() => {
-    const tokens = renderer.parse(draft.text.replace(/^\uFEFF/, ""), {});
+    const tokens = parseMarkdownPreview(draft.text);
     const visit = (list: typeof tokens) => {
       for (const token of list) {
         if (token.type === "image") {
@@ -208,30 +208,42 @@ export function MarkdownDocument({
   }, [draft.text, draft.path, root]);
 
   const located = useRef<ResultLocation | null>(null);
+  const previewVisible = readOnly || pane.mode !== "edit";
+  const previewReady = previewVisible && !draft.loading && !!draft.file;
+  const unreadable = !!draft.error && !isDirty(draft);
   useEffect(() => {
-    if (!target || draft.loading || draft.error || located.current === target) return;
+    if (!target || !previewReady || located.current === target) return;
+    if (unreadable) {
+      setLinkError("无法读取当前成果内容，无法确认该处引用。");
+      return;
+    }
     let active = true;
     const text = draft.text;
+    setLinkError("");
     void window.desktop
-      .query({ type: "coreResolveAnchorLink", root, url: target.url, occurrence: { text, offset: target.offset } })
+      .query({ type: "coreResolveAnchorLink", root, url: target.url, occurrence: { text, location: target } })
       .then(({ occurrence }) => {
         if (!active || !preview.current || text !== draft.text) return;
-        const links = [...preview.current.querySelectorAll("a")].filter(
-          (link) => link.getAttribute("href") === target.url,
+        if (!occurrence) throw new Error("无法确认该处引用。");
+        const links = [...preview.current.querySelectorAll<HTMLAnchorElement>("a[data-paper-block]")];
+        const index = matchingPaperLink(
+          links.map((link) => ({ block: link.dataset.paperBlock ?? null, href: link.getAttribute("href") })),
+          occurrence,
         );
-        if (!occurrence || links.length !== occurrence.count) throw new Error("无法确认该处引用。");
-        const link = links[occurrence.index];
+        if (index < 0) throw new Error("无法确认该处引用。");
+        located.current = target;
+        if (editor.current?.hasFocus) return;
+        const link = links[index];
         link.focus({ preventScroll: true });
         link.scrollIntoView({ block: "center" });
-        located.current = target;
       })
       .catch((error: Error) => {
-        if (active) setLinkError(error.message);
+        if (active && text === draft.text) setLinkError(error.message);
       });
     return () => {
       active = false;
     };
-  }, [root, draft, draft.loading, draft.error, draft.text, target]);
+  }, [root, draft, draft.text, target, previewReady, unreadable]);
 
   function switchMode(value: MarkdownView["mode"]) {
     flushSync(() => {

@@ -216,6 +216,12 @@ export function useMarkdownDocuments(
     drafts,
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
     views,
+    refreshForResult(path: string) {
+      const draft = drafts.get(path);
+      if (!draft || draft.loading || isDirty(draft)) return;
+      draft.loading = true;
+      void sync(draft);
+    },
     reload: (paths?: ReadonlySet<string>) => {
       for (const draft of drafts.values()) {
         if (!paths || paths.has(draft.path)) void sync(draft);

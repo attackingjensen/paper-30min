@@ -11,7 +11,7 @@ import type { DocumentTree } from "./document/tree.js";
 import type { DocumentMergeResult } from "./document/merge.js";
 import type { VerificationActorInput } from "./verification.js";
 import type { DocumentChangeset, Tombstone } from "./document/changeset.js";
-import type { ResultCard, ResultLocation, ResultScan } from "./results.js";
+import type { ResultCard, ResultLocation, ResultOccurrence, ResultScan } from "./results.js";
 import type { ReadingPosition } from "./reader/position.js";
 import type { TranslationProjection } from "./translation/contracts.js";
 
@@ -163,7 +163,7 @@ export type CoreCommand =
       type: "coreResolveAnchorLink";
       root: string;
       url: string;
-      occurrence?: Pick<ResultLocation, "offset"> & { text: string };
+      occurrence?: { text: string; location: ResultLocation };
     }
   | { type: "coreAnnotationRead"; root: string; revisionId: string }
   | {
@@ -743,7 +743,7 @@ interface QueryResults {
   coreResultCards: ResultScan;
   coreResolveAnchorLink: Pick<ResultCard, "anchor" | "view"> & {
     revisionId: string;
-    occurrence?: { index: number; count: number };
+    occurrence?: ResultOccurrence;
   };
   coreAnnotationRead: { sidecar: import("./annotations/records.js").AnnotationSidecar; hash: string | null };
   coreOpen: ProjectCoreSnapshot;

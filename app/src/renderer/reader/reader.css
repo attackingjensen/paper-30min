@@ -160,6 +160,20 @@ span.reader-warning {
 ::highlight(reader-related) {
   text-decoration: underline dotted var(--accent);
 }
+[data-result-hover] {
+  cursor: pointer;
+}
+::highlight(reader-result) {
+  text-decoration: underline solid var(--accent);
+}
+::highlight(reader-result-related),
+[data-result-related] ::highlight(reader-result-target) {
+  text-decoration: underline dotted var(--accent);
+}
+.full-reader:not([data-result-related]) ::highlight(reader-result-target) {
+  background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  text-decoration: underline solid var(--accent);
+}
 .reader-position-notice {
   @apply tw:my-3 tw:rounded-control tw:bg-warning-bg tw:px-4 tw:py-2;
   border: 1px solid var(--warning-border);
