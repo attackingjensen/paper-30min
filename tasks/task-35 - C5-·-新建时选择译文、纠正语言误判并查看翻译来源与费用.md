@@ -1,0 +1,41 @@
+---
+id: TASK-35
+title: C5 · 新建时选择译文、纠正语言误判并查看翻译来源与费用
+status: To Do
+assignee: []
+created_date: '2026-12-27T06:37:31Z'
+labels: []
+milestone: m-3
+dependencies: []
+references:
+  - app/src/renderer/reader/TranslationControls.tsx
+  - app/src/renderer/reader/translation-session.ts
+  - app/src/main/translation/run.ts
+  - app/tests/translation-electron.spec.ts
+documentation:
+  - doc-4
+  - doc-5
+  - doc-7
+  - doc-13
+decisions:
+  - decision-10
+type: feature
+ordinal: 19000
+workflow_history:
+  - at: '2026-12-27T06:37:32Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+阅读时切换语言、补缺和重译已经可用。读者还需在新建时决定是否翻译，能纠正检测结果，并核对实际使用的服务和模型。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 PDF 和 arXiv 新建可选只读原文或中英目标语言，等原文可读才启动。支持纠正源语言误判，同语、未知、不支持或缺配置时不误发请求，保留原文和可用提示。
+- [ ] #2 显示目标语言、模型、服务、进度和潜在费用，能追溯局部重译的生成来源。已有有效译文不因配置变化失效，全文重译单独确认。
+- [ ] #3 同版本同目标不重复调度，自动补缺遵守配置、提示、停止和次数约束。离线重开和完整缓存回切不新增请求，失败保留旧结果和手动补译路径。
+- [ ] #4 Windows Electron 受控服务覆盖两种导入、纠错及切换语言与刷新交叠。分别复核 TASK-4 的卡在生成中和缺口未消失，核对请求、落盘与界面终态。
+<!-- AC:END -->
