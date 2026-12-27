@@ -1,9 +1,15 @@
 ---
 id: TASK-27
 title: B4 · 双开同一笔记，共享草稿并保留各自的编辑位置
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T04:21:51Z'
+updated_date: '2026-12-27T09:02:44Z'
+field_updated_at:
+  status: '2026-12-27T09:02:44.061Z'
+  assignee: '2026-12-27T09:02:44.061Z'
+  content: '2026-12-27T09:02:44.061Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -26,6 +32,9 @@ ordinal: 11000
 workflow_history:
   - at: '2026-12-27T04:21:53Z'
     status: To Do
+  - at: '2026-12-27T09:02:44Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -41,3 +50,9 @@ workflow_history:
 - [ ] #3 改名、移动后所有相关页签跟随新路径。文件缺失仍保留页签、路径和草稿，提供放回后重试、另开或关闭的选择。同名文件跨工程隔离。
 - [ ] #4 在 Windows Electron 核对双开笔记、组合输入、保存中切栏、外部冲突、移走再放回和关闭副本，记录两栏状态、实际落盘内容及未能实测的输入法范围。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+以工程与文件路径共享唯一笔记草稿，以视图标识分别保存编辑状态。优先纳入 B3 的共用开视图接口，独立验证输入法组合、冲突、改名与关闭副本，记录实际磁盘内容和未覆盖的输入法。
+<!-- SECTION:PLAN:END -->
