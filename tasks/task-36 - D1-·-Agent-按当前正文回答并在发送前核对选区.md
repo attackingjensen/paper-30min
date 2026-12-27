@@ -5,10 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:40Z'
-updated_date: '2026-12-27T06:50:03Z'
+updated_date: '2026-12-27T06:56:39Z'
 field_updated_at:
   status: '2026-12-27T06:50:03.984Z'
   assignee: '2026-12-27T06:50:03.984Z'
+  content: '2026-12-27T06:56:39.328Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -50,3 +51,15 @@ workflow_history:
 - [ ] #3 发送或补充消息前核对工程、正文与译文版本及摘录，变化时保留输入并提示重取。历史与分支保留当时版本和摘录，不把本地修正冒充来源。
 - [ ] #4 用受控模型在 Windows Electron 核对纯 HTML 和 PDF 工程的实际请求、原译文切换、正文更新、会话重开及无模型时的历史访问。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在 feat/task-36-context 分支将活动文档和选区版本随会话输入提交，主进程校验后按需读取正文。用受控模型核对实际请求、拒发、历史和分支。与 TASK-24 的交接点限于活动页和提问动作。
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+原版 6609e99 的 npm audit 返回 5 项低中危、0 项高危及严重。Pi 固定 semver 7.8.5 使 M4 超出历史基线 1 项，单独核验仅对齐到项目已有的 7.8.6 的影响。
+<!-- SECTION:NOTES:END -->
