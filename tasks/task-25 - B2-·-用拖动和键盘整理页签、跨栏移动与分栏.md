@@ -1,0 +1,40 @@
+---
+id: TASK-25
+title: B2 · 用拖动和键盘整理页签、跨栏移动与分栏
+status: To Do
+assignee: []
+created_date: '2026-12-27T04:21:41Z'
+labels: []
+milestone: m-2
+dependencies:
+  - TASK-24
+references:
+  - app/src/renderer/DocumentTabs.tsx
+  - app/src/renderer/App.tsx
+  - app/tests/desktop.spec.ts
+documentation:
+  - doc-9
+  - doc-14
+  - doc-13
+decisions:
+  - decision-10
+type: feature
+ordinal: 9000
+workflow_history:
+  - at: '2026-12-27T04:21:45Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+读者需要整理已打开的文档，移动时继续使用原来的页签和阅读现场。现有页签已有键盘选择与关闭，需补齐重排、移动及分栏。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 拖回本栏页签条只改变顺序，拖到对侧移动整个页签。单栏时只有明确的左右分栏区域才创建另一栏。取消拖动或落在无效区域不改变布局。
+- [ ] #2 使用菜单或键盘也能重排、跨栏移动及向左右分栏。完成后焦点可见，原页签的输入、阅读位置与文档身份不丢失，不产生多余副本。
+- [ ] #3 移动或关闭最后一页后收起空栏，全部关闭显示空工作区。取消关闭保留页签与输入，关闭后台页不抢走活动栏焦点。
+- [ ] #4 在 Windows Electron 用实际拖动和键盘分别验证重排、跨栏、取消、空栏收尾和窄窗操作，记录移动前后页签数量、焦点、位置和草稿。
+<!-- AC:END -->
