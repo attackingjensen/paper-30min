@@ -140,9 +140,13 @@ function correctionTree(paperId: string) {
   return { tree, ids: { section, unitA, unitB, sentenceA, sentenceB, atom, blockA, blockB } };
 }
 
-async function correctionProject(name: string, image?: Buffer) {
+async function correctionProject(
+  name: string,
+  { image, prepare }: { image?: Buffer; prepare?: (paper: ReturnType<typeof correctionTree>) => void } = {},
+) {
   const created = await invoke<ProjectCoreSnapshot>({ type: "coreCreate", parent: sandbox, name });
   const { tree, ids } = correctionTree(created.manifest.paper.id);
+  prepare?.({ tree, ids });
   const assets: Record<string, Uint8Array> = {};
   if (image) {
     const sha256 = createHash("sha256").update(image).digest("hex");
@@ -410,7 +414,13 @@ test("reader 先改字再拆分/删除可预览发布：结构命令以中间文
 });
 
 test("reader 结构修正合并相邻段落，保留公式与修改后的文字，旧身份不再渲染", async () => {
-  const { created, ids, tree, revision } = await correctionProject("合并相邻段落");
+  const { created, ids, tree, revision } = await correctionProject("合并相邻段落", {
+    prepare({ tree, ids }) {
+      const id = randomUUID();
+      tree.sentences[id] = { id, unitId: ids.unitA, content: [{ kind: "text", text: "First sentence." }] };
+      tree.units[ids.unitA].sentenceIds.unshift(id);
+    },
+  });
   await openFolder(created.root);
   await openCorrection(page, ids.unitB);
   const host = page.locator(".correction-host");
@@ -420,6 +430,7 @@ test("reader 结构修正合并相邻段落，保留公式与修改后的文字�
   await host.getByRole("button", { name: "预览修正" }).click();
   const preview = host.locator(".correction-preview");
   await expect(preview).toContainText("Energy equals E=mc² in this study. Edited second paragraph.");
+  await expect(preview).toContainText("First sentence. Energy equals");
   await expect(preview).toContainText("旧段落的身份将退役");
   await expect(preview.getByRole("list").first().getByRole("listitem")).toHaveCount(1);
   await host.getByRole("button", { name: "取消修正" }).click();
@@ -432,12 +443,25 @@ test("reader 结构修正合并相邻段落，保留公式与修改后的文字�
   const reader = page.locator(".full-reader");
   await expect(reader.locator("[data-unit-id]")).toHaveCount(1);
   await expect(reader.locator("[data-unit-id]")).toContainText("in this study. Edited second paragraph.");
+  await expect(reader.locator("[data-unit-id]")).toContainText("First sentence. Energy equals");
   await expect(reader.locator(".katex")).toBeVisible();
   await expect(
     reader.locator(`[data-unit-id="${ids.unitA}"], [data-unit-id="${ids.unitB}"], [data-atom-id="${ids.atom}"]`),
   ).toHaveCount(0);
   const revisionId = (await reader.getAttribute("data-revision-id"))!;
   expect(await query({ type: "coreReadDocument", root: created.root, revisionId, tree: "source-base" })).toEqual(tree);
+  const merged = reader.locator("[data-unit-id]");
+  const mergedId = (await merged.getAttribute("data-unit-id"))!;
+  await openCorrection(page, mergedId);
+  const input = host.getByLabel("段落文字");
+  await input.fill((await input.inputValue()).replace("Edited second", "Revised second"));
+  await host.getByRole("button", { name: "预览修正" }).click();
+  await expect(preview).toContainText("First sentence. Energy equals E=mc² in this study. Revised second paragraph.");
+  await host.getByRole("button", { name: "确认发布" }).click();
+  await expect(merged).toContainText("in this study. Revised second paragraph.");
+  await expect(merged).toContainText("First sentence. Energy equals");
+  await expect(merged).toHaveAttribute("data-unit-id", mergedId);
+  await expect(merged.locator(".katex")).toBeVisible();
 });
 
 test("reader 结构修正移动目标消失后保留原选择和输入，不能沿用预览发布", async () => {
@@ -495,7 +519,7 @@ test("reader 结构修正拒绝伪造和超限图片，预览新旧图，确认�
     revision,
     tree,
     ids,
-  } = await correctionProject("替换图片", original);
+  } = await correctionProject("替换图片", { image: original });
   const width = (image: Locator) => image.evaluate((node: HTMLImageElement) => node.naturalWidth);
   await openFolder(root);
   const reader = page.locator(".full-reader");

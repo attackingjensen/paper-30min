@@ -14,6 +14,7 @@ import {
 import {
   atomPlaceholderToken,
   parseDocumentCorrection,
+  projectUnitSentences,
   sentenceSeparator,
   unitEditText,
   type DocumentCorrection,
@@ -65,7 +66,7 @@ function splitSentences(parts: InlinePart[]): InlinePart[][] {
     }
     let rest = part.text;
     for (;;) {
-      const match = /[.!?](?=\s|$)|[。！？]/.exec(rest);
+      const match = /(?:[.!?](?=\s|$)|[。！？])\s*/.exec(rest);
       if (!match) {
         if (rest) current.push({ kind: "text", text: rest });
         break;
@@ -73,7 +74,7 @@ function splitSentences(parts: InlinePart[]): InlinePart[][] {
       const end = match.index + match[0].length;
       current.push({ kind: "text", text: rest.slice(0, end) });
       flush();
-      rest = rest.slice(end).replace(/^\s+/, "");
+      rest = rest.slice(end);
     }
   }
   flush();
@@ -90,7 +91,7 @@ function unitAtoms(tree: DocumentTree, unitId: string): string[] {
 
 /** 把新文本与受保护 atom 序列重建为句子内容：按占位令牌定位 atom，
  * 令牌之间的文字原样保留；不猜测插入位置，不接受裸显示文本冒充占位。 */
-function rebuildParts(tree: DocumentTree, atomIds: string[], text: string): InlinePart[] {
+function rebuildParts(atomIds: string[], text: string): InlinePart[] {
   const parts: InlinePart[] = [];
   let cursor = 0;
   for (const atomId of atomIds) {
@@ -107,86 +108,28 @@ function rebuildParts(tree: DocumentTree, atomIds: string[], text: string): Inli
   return parts;
 }
 
-/** 普通文字修正的保边界路径：按原句边界把新文本切回各句，逐句重建内容。
- * 句数与每句 atom 分布不变时保留全部句子 ID（内容变化记 changed）；
- * 用户真实增删句子终止符或移动 atom 时返回 false，交由重切分保守处理。 */
-function trySentencePreservingEdit(tree: DocumentTree, unitId: string, text: string): boolean {
-  const unit = tree.units[unitId];
-  const atomIds = unitAtoms(tree, unitId);
-  // 校验全部 atom 令牌按原顺序恰好出现一次。
+function trySentencePreservingEdit(
+  tree: DocumentTree,
+  { unitId, expected, text }: Extract<DocumentCorrection, { type: "unit-text" }>,
+): boolean {
+  if (expected === text) return true;
   let cursor = 0;
-  for (const atomId of atomIds) {
-    const token = atomPlaceholderToken(atomId);
-    const at = text.indexOf(token, cursor);
-    if (at < 0) return false;
-    if (text.indexOf(token, at + token.length) >= 0) return false;
-    cursor = at + token.length;
-  }
-  // 按原句投影定位每句在新文本中的范围：句间以单个空格连接（投影口径）。
-  // 每句的 atom 令牌序列是锚；句文本＝首 atom 前文字＋atom 间文字＋末 atom 后文字。
-  const ranges: Array<{ start: number; end: number }> = [];
-  let searchFrom = 0;
-  for (const [index, sentenceId] of unit.sentenceIds.entries()) {
+  for (const { sentenceId, gap, text: original } of projectUnitSentences(tree, unitId, atomPlaceholderToken)) {
+    if (!text.startsWith(gap, cursor)) return false;
+    const start = cursor + gap.length;
+    cursor = start + original.length;
+    if (cursor < expected.length && text.startsWith(original, start)) continue;
+    const end = cursor + text.length - expected.length;
+    if (end <= start || !text.endsWith(expected.slice(cursor))) return false;
+    const edited = text.slice(start, end);
+    const terminators = (value: string) => (value.match(/[.!?](?=\s|$)|[。！？]/g) ?? []).length;
+    if (terminators(edited) !== terminators(original)) return false;
     const sentence = tree.sentences[sentenceId];
-    const sentenceAtoms = sentence.content.flatMap((part) => (part.kind === "atom" ? [part.atomId] : []));
-    const start = searchFrom;
-    let end = text.length;
-    if (index < unit.sentenceIds.length - 1) {
-      // 下一句的首个 atom 令牌（或本句末终止符）界定本句结尾；end 不含连接空格。
-      const nextSentence = tree.sentences[unit.sentenceIds[index + 1]];
-      const nextFirstAtom = nextSentence.content.find((part) => part.kind === "atom");
-      if (nextFirstAtom && nextFirstAtom.kind === "atom") {
-        const nextTokenAt = text.indexOf(atomPlaceholderToken(nextFirstAtom.atomId), searchFrom);
-        if (nextTokenAt < 0 || text[nextTokenAt - 1] !== " ") return false;
-        end = nextTokenAt - 1;
-      } else {
-        const tail = text.slice(searchFrom);
-        // 本句末终止符＝下一句首文字之前的最后一个「终止符＋空白」。
-        // 下一句无 atom 时以其原投影首段定位边界，避免吞掉下一句的终止符。
-        const nextProjection = nextSentence.content
-          .map((part) => (part.kind === "text" ? part.text : atomPlaceholderToken(part.atomId)))
-          .join("");
-        const nextStart = tail.indexOf(nextProjection.slice(0, Math.min(12, nextProjection.length)));
-        const scope = nextStart >= 0 ? tail.slice(0, nextStart) : tail;
-        const matches = [...scope.matchAll(/[.!?](?=\s)|[。！？](?=\s|$)/g)];
-        const last = matches.at(-1);
-        if (!last || last.index === undefined) return false;
-        end = searchFrom + last.index + last[0].length;
-      }
-      if (text[end] !== " ") return false;
-    }
-    // 校验本句范围内 atom 令牌序列与原句一致（end 含句间连接空格）。
-    const slice = text.slice(start, end);
-    let localCursor = 0;
-    for (const atomId of sentenceAtoms) {
-      const token = atomPlaceholderToken(atomId);
-      const at = slice.indexOf(token, localCursor);
-      if (at < 0) return false;
-      localCursor = at + token.length;
-    }
-    ranges.push({ start, end });
-    // 下一句从连接空格之后开始；末句 end 即文本末尾。
-    searchFrom = index < unit.sentenceIds.length - 1 ? end + 1 : end;
+    const atomIds = sentence.content.flatMap((part) => (part.kind === "atom" ? [part.atomId] : []));
+    sentence.content = rebuildParts(atomIds, edited);
+    return true;
   }
-  if (searchFrom > text.length) return false;
-  // 逐句重建内容并校验终止符数量不变。
-  const terminatorCount = (value: string) => (value.match(/[.!?](?=\s|$)|[。！？]/g) ?? []).length;
-  for (const [index, sentenceId] of unit.sentenceIds.entries()) {
-    const sentence = tree.sentences[sentenceId];
-    const { start, end } = ranges[index];
-    const slice = text.slice(start, end);
-    const parts = rebuildParts(
-      tree,
-      sentence.content.flatMap((part) => (part.kind === "atom" ? [part.atomId] : [])),
-      slice,
-    );
-    const newText = parts.map((part) => (part.kind === "text" ? part.text : "")).join("");
-    const oldText = sentence.content.map((part) => (part.kind === "text" ? part.text : "")).join("");
-    const normalizedNew = index < unit.sentenceIds.length - 1 ? `${newText} ` : newText;
-    if (terminatorCount(normalizedNew) !== terminatorCount(oldText)) return false;
-    tree.sentences[sentenceId] = { ...sentence, content: parts };
-  }
-  return true;
+  return false;
 }
 
 function replaceUnitSentences(
@@ -342,15 +285,8 @@ function applyOne(
       if (!unit) invalid(`修正目标单元不存在：${edit.unitId}。`);
       if (unitEditText(tree, edit.unitId) !== edit.expected)
         invalid("单元原内容与预期不符：基线可能已变化，请重新读取后再修正。");
-      // 优先保边界路径：句内文字修正保留全部句子 ID；真实边界变化才重切分。
-      if (!trySentencePreservingEdit(tree, edit.unitId, edit.text))
-        replaceUnitSentences(
-          tree,
-          edit.unitId,
-          rebuildParts(tree, unitAtoms(tree, edit.unitId), edit.text),
-          retired,
-          nextId,
-        );
+      const parts = rebuildParts(unitAtoms(tree, edit.unitId), edit.text);
+      if (!trySentencePreservingEdit(tree, edit)) replaceUnitSentences(tree, edit.unitId, parts, retired, nextId);
       return;
     }
     case "atom": {
@@ -425,14 +361,6 @@ function applyOne(
       const unitId = nextId("unit:0");
       const sentenceIds: string[] = [];
       for (const [index, unit] of units.entries()) {
-        const previous = sentenceIds.at(-1);
-        if (previous && unit.sentenceIds.length) {
-          const tail = tree.sentences[previous].content;
-          const last = tail.at(-1)!;
-          const gap = sentenceSeparator(last, tree.sentences[unit.sentenceIds[0]].content[0]);
-          if (last.kind === "text") last.text += gap;
-          else if (gap) tail.push({ kind: "text", text: gap });
-        }
         for (const sentenceId of unit.sentenceIds) {
           const id = nextId(`sentence:${sentenceIds.length}`);
           const content = tree.sentences[sentenceId].content.map((part) => {
@@ -443,6 +371,14 @@ function applyOne(
             delete tree.atoms[part.atomId];
             return { kind: "atom" as const, atomId };
           });
+          const previous = sentenceIds.at(-1);
+          if (previous) {
+            const tail = tree.sentences[previous].content;
+            const last = tail.at(-1)!;
+            const gap = sentenceSeparator(last, content[0]);
+            if (last.kind === "text") last.text += gap;
+            else if (gap) tail.push({ kind: "text", text: gap });
+          }
           tree.sentences[id] = { id, unitId, content };
           sentenceIds.push(id);
           retired.set(sentenceId, "merged");

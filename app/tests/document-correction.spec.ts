@@ -17,7 +17,7 @@ import {
 } from "../src/main/project-core";
 import { mutateAnnotation } from "../src/main/annotations/commands";
 import { dispatchCoreCommand } from "../src/main/core-commands";
-import { createRangeAnchor } from "../src/shared/document/anchor";
+import { createRangeAnchor, projectSentenceText } from "../src/shared/document/anchor";
 import { readAnnotationStore } from "../src/main/annotations/store";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { createVerification, readVerificationRecords } from "../src/main/pdf/verification";
@@ -226,6 +226,53 @@ test("document-core 合并后的句间空白与阅读、编辑和选区一致，
       ]).quote.text,
     ).toBe(read(from) + "\n" + right);
   }
+});
+
+test("document-core 合并多句段落后改字，阅读、编辑和句内公式选区仍一致", { tag: "@good" }, () => {
+  for (const [left, right, joined, edit] of [
+    ["Last.", "Next.", "Last. Next.", "Last. Edited."],
+    ["Last.  ", "Next.", "Last.  Next.", "Last.  Edited."],
+    ["Last.", " Next.", "Last. Next.", "Last. Edited."],
+    ["第一句。", "第二句。", "第一句。第二句。", "第一句。下一句。"],
+    ["結果は", "次の通り。", "結果は次の通り。", "結果は以下の通り。"],
+  ]) {
+    const base = testSelectionTree(randomUUID());
+    const { unit, secondUnit, sentence, secondSentence, thirdSentence, section } = selectionIds;
+    base.sentences[secondSentence].content = [{ kind: "text", text: left }];
+    base.sentences[thirdSentence].content = [{ kind: "text", text: right }];
+    const unitIds = [unit, secondUnit];
+    const expected = unitIds.map((id) => unitEditText(base, id));
+    const { document } = apply(base, [{ type: "unit-merge", unitIds, expected }]);
+    const [unitId] = document.sections[section].unitIds;
+    const ids = document.units[unitId].sentenceIds;
+    const first = projectSentenceText(base, sentence) + (left.startsWith("Last") ? " " : "");
+    const read = (tree: DocumentTree) =>
+      tree.units[unitId].sentenceIds.map((id) => projectSentenceText(tree, id)).join("");
+    expect(read(document)).toBe(first + joined);
+    const original = unitEditText(document, unitId);
+    const text = original.replace(joined, edit);
+    const result = apply(document, [{ type: "unit-text", unitId, expected: original, text }]);
+    expect(read(result.document)).toBe(first + edit);
+    expect(unitLogicalText(result.document, unitId)).toBe(first + edit);
+    expect(unitEditText(result.document, unitId)).toBe(text);
+    expect(result.document.units[unitId].sentenceIds).toEqual(ids);
+    expect(result.changeset.changes.filter((item) => item.status === "changed").map((item) => item.nodeId)).toEqual([
+      ids[2],
+    ]);
+    expect(createRangeAnchor(result.document, [{ unitId, sentenceId: ids[0], start: 4, end: 5 }]).quote.text).toBe(
+      "3.14",
+    );
+  }
+});
+
+test("document-core 新增句子后按输入保留句间空白", () => {
+  const tree = testSelectionTree(randomUUID());
+  const unitId = selectionIds.secondUnit;
+  const text = "Added.  Next unit.\t第二句。 最后。";
+  const result = apply(tree, [{ type: "unit-text", unitId, expected: "Next unit.", text }]);
+  const sentences = result.document.units[unitId].sentenceIds.map((id) => projectSentenceText(result.document, id));
+  expect(sentences).toEqual(["Added.  ", "Next unit.\t", "第二句。 ", "最后。"]);
+  expect(unitEditText(result.document, unitId)).toBe(text);
 });
 
 test("document-core 删除单元建立 removed tombstone；引用原子解除目标不猜测", () => {

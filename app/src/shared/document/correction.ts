@@ -101,17 +101,23 @@ export function sentenceSeparator(left: InlinePart, right: InlinePart) {
   return " ";
 }
 
-function projectUnitText(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
+export function* projectUnitSentences(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
   const unit = tree.units[unitId];
   if (!unit) throw new Error(`修正目标单元不存在：${unitId}。`);
-  return unit.sentenceIds
-    .map((sentenceId, index) => {
-      const { content } = tree.sentences[sentenceId];
-      const previous = index ? tree.sentences[unit.sentenceIds[index - 1]].content.at(-1) : null;
-      const gap = previous ? sentenceSeparator(previous, content[0]) : "";
-      return gap + content.map((part) => (part.kind === "text" ? part.text : atom(part.atomId))).join("");
-    })
-    .join("");
+  let previous: InlinePart | undefined;
+  for (const sentenceId of unit.sentenceIds) {
+    const { content } = tree.sentences[sentenceId];
+    const gap = previous ? sentenceSeparator(previous, content[0]) : "";
+    const text = content.map((part) => (part.kind === "text" ? part.text : atom(part.atomId))).join("");
+    yield { sentenceId, gap, text };
+    previous = content.at(-1);
+  }
+}
+
+function projectUnitText(tree: DocumentTree, unitId: string, atom: (id: string) => string) {
+  let result = "";
+  for (const { gap, text } of projectUnitSentences(tree, unitId, atom)) result += gap + text;
+  return result;
 }
 
 export function unitLogicalText(tree: DocumentTree, unitId: string): string {
