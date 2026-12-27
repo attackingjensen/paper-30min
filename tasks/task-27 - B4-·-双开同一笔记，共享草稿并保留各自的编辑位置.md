@@ -1,0 +1,43 @@
+---
+id: TASK-27
+title: B4 · 双开同一笔记，共享草稿并保留各自的编辑位置
+status: To Do
+assignee: []
+created_date: '2026-12-27T04:21:51Z'
+labels: []
+milestone: m-2
+dependencies:
+  - TASK-24
+references:
+  - app/src/renderer/useMarkdownDocuments.ts
+  - app/src/renderer/MarkdownDocument.tsx
+  - app/src/renderer/App.tsx
+  - app/tests/desktop.spec.ts
+documentation:
+  - doc-9
+  - doc-2
+  - doc-8
+  - doc-13
+  - doc-14
+decisions:
+  - decision-10
+type: feature
+ordinal: 11000
+workflow_history:
+  - at: '2026-12-27T04:21:53Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+现有 Markdown 草稿按文件共享，编辑视图按页签保存。读者需要让同一篇笔记在一侧编辑、另一侧阅读，避免同时输入、外部修改或关闭一侧时误丢内容。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 明确新开视图后，两栏显示同一份最新笔记和冲突状态。两边的光标、选区、阅读或编辑模式和滚动位置独立，输入法组合期间另一侧更新不打断输入。
+- [ ] #2 外部变化与本地编辑冲突时保留双方。保存、继续编辑或丢弃的结果在两侧一致，不发生重复覆盖。关闭一个副本不丢弃仍在使用的草稿，关闭最后一个视图时保护未保存内容。
+- [ ] #3 改名、移动后所有相关页签跟随新路径。文件缺失仍保留页签、路径和草稿，提供放回后重试、另开或关闭的选择。同名文件跨工程隔离。
+- [ ] #4 在 Windows Electron 核对双开笔记、组合输入、保存中切栏、外部冲突、移走再放回和关闭副本，记录两栏状态、实际落盘内容及未能实测的输入法范围。
+<!-- AC:END -->
