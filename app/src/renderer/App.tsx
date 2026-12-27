@@ -402,8 +402,9 @@ export function App() {
 
   function focusPane(id: PaneId) {
     if (layout.overlay && right) setRight(false);
-    if (openingPdf || id !== focused) nextRequest();
-    if (id !== focused) dispatch({ type: "focus", id });
+    if (id === focused) return;
+    nextRequest();
+    dispatch({ type: "focus", id });
   }
   function selectTab(id: PaneId, tab: WorkspaceTab) {
     nextRequest();
