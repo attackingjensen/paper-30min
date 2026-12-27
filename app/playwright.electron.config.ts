@@ -1,3 +1,5 @@
+// Electron 44 在首次导入时下载并解压，先由主进程完成，避免两个测试进程同时写入 dist。
+import "electron";
 import { defineConfig } from "@playwright/test";
 import baseConfig, { testOutputRoot } from "./playwright.config";
 
