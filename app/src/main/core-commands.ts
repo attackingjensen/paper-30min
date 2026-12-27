@@ -330,6 +330,7 @@ export async function dispatchCoreCommand(
     case "coreArxivReconvert":
       return arxivCandidateCommand(
         reconvertArxivCandidate({
+          signal: task!.signal,
           root: command.root,
           sourceSnapshotId: command.sourceSnapshotId,
           baseRevision: command.baseRevision,

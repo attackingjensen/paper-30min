@@ -124,7 +124,7 @@ export function useArxivUpdate(source: Source | null, onPreview: (preview: Arxiv
   async function run(action: Action) {
     if (!source || !current || pending.current) return;
     const { root, revisionId: baseRevision } = source;
-    const operation = { id: crypto.randomUUID(), cancellable: action.kind !== "choose" && action.kind !== "convert" };
+    const operation = { id: crypto.randomUUID(), cancellable: action.kind !== "choose" };
     pending.current = operation;
     const stage = describe(action, current);
     setStatus({ phase: "running", message: "正在" + stage + "…", cancellable: operation.cancellable });
@@ -161,7 +161,13 @@ export function useArxivUpdate(source: Source | null, onPreview: (preview: Arxiv
         action.kind === "get"
           ? { type: "coreArxivUpdateCandidate", ...network, baseRevision, reference: action.target }
           : action.kind === "convert"
-            ? { type: "coreArxivReconvert", root, baseRevision, sourceSnapshotId: action.snapshot.sourceSnapshotId }
+            ? {
+                type: "coreArxivReconvert",
+                root,
+                baseRevision,
+                sourceSnapshotId: action.snapshot.sourceSnapshotId,
+                operationId: operation.id,
+              }
             : { type: "coreArxivRefetch", ...network, baseRevision },
       );
       if (pending.current !== operation) return;

@@ -426,13 +426,13 @@ export type ArxivPdfFallbackCommandResult =
   | { ok: true; request: PdfFallbackRequest }
   | { ok: false; diagnostic: ImportDiagnostic };
 
-/** 新版本检查经生产 IPC 的结果（SPEC-arxiv-import §8.1）：只读 abs 的版本状态。 */
 export interface ArxivSnapshotChoice {
   sourceSnapshotId: string;
   canonicalId: string;
   createdAt: string;
 }
 
+/** 新版本检查经生产 IPC 的结果（SPEC-arxiv-import §8.1）：只读 abs 的版本状态。 */
 export type ArxivUpdateCheckCommandResult =
   | {
       ok: true;

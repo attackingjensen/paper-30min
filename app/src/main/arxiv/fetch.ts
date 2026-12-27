@@ -193,6 +193,7 @@ export type ArxivSnapshotResult =
 
 export interface FetchArxivSnapshotInput {
   root: string;
+  requireAvailableVersion?: boolean;
   /** 必须已固定版本（version 为正整数）。 */
   reference: ArxivReference;
   transport: ArxivTransport;

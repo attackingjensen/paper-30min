@@ -226,7 +226,11 @@ function parseManifest(value: unknown, revisionId: string): StoredCandidateManif
  * 同一 revisionId 已存在时核验身份与基线后直接复用存储字节——转换器为新增
  * 节点分配随机 UUID，重建内容不可逐字节重放，存储才是候选的权威内容。
  * 返回落盘候选（首次写入即本次构建；已存在即既有存储）。 */
-export async function storeUpdateCandidate(candidate: DocumentMergeCandidate): Promise<DocumentMergeCandidate> {
+export async function storeUpdateCandidate(
+  candidate: DocumentMergeCandidate,
+  signal?: AbortSignal,
+): Promise<DocumentMergeCandidate> {
+  signal?.throwIfAborted();
   const opened = await openProject(candidate.root);
   const root = opened.root;
   const directory = candidateDirectory(root, candidate.revisionId);
@@ -277,6 +281,7 @@ export async function storeUpdateCandidate(candidate: DocumentMergeCandidate): P
     createdAt: new Date().toISOString(),
   };
   return withProjectWriteLock(root, async () => {
+    signal?.throwIfAborted();
     const existing = await fs.lstat(directory).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
       throw error;
@@ -297,13 +302,15 @@ export async function storeUpdateCandidate(candidate: DocumentMergeCandidate): P
     const staging = path.join(root, ".paper30min", "staging", `candidate-${randomUUID()}`);
     await fs.mkdir(staging, { recursive: true });
     try {
-      for (const { name, bytes } of treeRecords) await fs.writeFile(path.join(staging, `${name}.json`), bytes);
+      for (const { name, bytes } of treeRecords)
+        await fs.writeFile(path.join(staging, `${name}.json`), bytes, { signal });
       for (const [relative, asset] of assetEntries) {
         const target = path.join(staging, relative);
         await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.writeFile(target, asset.bytes);
+        await fs.writeFile(target, asset.bytes, { signal });
       }
       await writeJsonAtomic(path.join(staging, "candidate.json"), manifest);
+      signal?.throwIfAborted();
       await renameManaged(staging, directory);
     } catch (error) {
       await fs.rm(staging, { recursive: true, force: true });
