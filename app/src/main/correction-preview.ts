@@ -101,7 +101,7 @@ async function correctionImpact({
     annotations: notes,
     ...(redirectedReferences.length ? { redirectedReferences } : {}),
     verifications: verification,
-    translatedSentences: translations ? translations[0].count + translations[1].count : null,
+    translatedSentences: translations ? translations[0].count + translations[1].count : sentences.size ? null : 0,
     ...(removedSections.size
       ? { removedTitleTranslations: translations?.flatMap(({ titles }) => titles) ?? null }
       : {}),

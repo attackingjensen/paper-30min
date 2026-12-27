@@ -266,10 +266,15 @@ test.describe("translation 标题与 raw 原子发布与投影", () => {
       { sectionId: ids.empty, language: "zh", title: "研究结果" },
     ]);
     const folder = path.join(sidecar(root, baseRevision, "zh"), "sections");
-    const file = path.join(folder, (await fs.readdir(folder)).find((name) => name.startsWith(ids.empty))!);
+    const file = path.join(
+      folder,
+      (await fs.readdir(folder)).find((name) => name.startsWith(ids.empty))!,
+    );
     const original = await fs.readFile(file, "utf8");
     await fs.writeFile(file, original.replace("研究结果", "错误结果"));
-    expect((await previewDocumentCorrections(command)).impact.removedTitleTranslations).toBeNull();
+    const damaged = await previewDocumentCorrections(command);
+    expect(damaged.impact.removedTitleTranslations).toBeNull();
+    expect(damaged.impact.translatedSentences).toBe(0);
     await expect(confirm(second)).rejects.toThrow(/无法核对/);
     await fs.writeFile(file, original);
     await confirm(second);
