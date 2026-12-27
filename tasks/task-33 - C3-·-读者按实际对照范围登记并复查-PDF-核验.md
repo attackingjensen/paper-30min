@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:25Z'
-updated_date: '2026-12-27T07:43:43Z'
+updated_date: '2026-12-27T07:45:10Z'
 field_updated_at:
   status: '2026-12-27T07:43:43.980Z'
   assignee: '2026-12-27T06:57:50.626Z'
-  content: '2026-12-27T07:43:43.980Z'
+  content: '2026-12-27T07:45:10.573Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -28,18 +28,17 @@ documentation:
 decisions:
   - decision-10
 modified_files:
-  - |-
-    app/src/main/core-commands.ts
-    app/src/main/pdf/verification.ts
-    app/src/main/project-core.ts
-    app/src/renderer/reader/FullReader.tsx
-    app/src/renderer/reader/ReaderVerification.tsx
-    app/src/renderer/reader/SourcePanel.tsx
-    app/src/shared/contracts.ts
-    app/src/shared/verification.ts
-    app/tests/pdf-core-commands.spec.ts
-    app/tests/pdf-import-electron.spec.ts
-    app/tests/pdf-verification.spec.ts
+  - app/src/main/core-commands.ts
+  - app/src/main/pdf/verification.ts
+  - app/src/main/project-core.ts
+  - app/src/renderer/reader/FullReader.tsx
+  - app/src/renderer/reader/ReaderVerification.tsx
+  - app/src/renderer/reader/SourcePanel.tsx
+  - app/src/shared/contracts.ts
+  - app/src/shared/verification.ts
+  - app/tests/pdf-core-commands.spec.ts
+  - app/tests/pdf-import-electron.spec.ts
+  - app/tests/pdf-verification.spec.ts
 type: feature
 ordinal: 17000
 workflow_history:
