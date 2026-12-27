@@ -34,7 +34,7 @@ import type {
   PdfPosition,
 } from "../shared/contracts";
 import type { ResultLocation } from "../shared/results";
-import type { ResultTarget } from "./reader/ReaderResults";
+import type { ResultTarget } from "./reader/ResultMarks";
 import { FullReader } from "./reader/FullReader";
 import { usePanelLayout } from "./usePanelLayout";
 import { DocumentActions, DocumentTabs } from "./DocumentTabs";
@@ -332,6 +332,17 @@ export function App() {
           break;
         case "recover":
           recover = true;
+          break;
+        case "translation":
+          setTarget((target) =>
+            target &&
+            "result" in target &&
+            target.root === directory &&
+            target.result.revisionId === change.revisionId &&
+            target.result.view?.language === change.language
+              ? undefined
+              : target,
+          );
           break;
         case "directory":
           listing = true;
@@ -663,15 +674,12 @@ export function App() {
               : undefined
           }
           markdownDrafts={documents.drafts}
-          resultTarget={destination && "result" in destination ? destination.result : undefined}
-          onLocateResult={(card) =>
-            void openPaperLink(card.occurrences[0].url).catch((error: Error) => setError(error.message))
-          }
           onOpenResult={(path, location) => {
             const request = ++navigationRequest.current;
             void openPath(
               path,
               () => {
+                documents.refreshForResult(path);
                 const tab = tabs.find((tab) => tab.path === path);
                 const view = tab && documents.views.get(tab.key);
                 if (view?.mode === "edit") view.mode = "read";
@@ -680,6 +688,10 @@ export function App() {
               request,
             );
           }}
+          resultTarget={destination && "result" in destination ? destination.result : undefined}
+          onLocateResult={(card) =>
+            void openPaperLink(card.occurrences[0].url).catch((error: Error) => setError(error.message))
+          }
           savedPosition={readerPositions.current[root] ?? null}
           onPosition={(position) => saveReaderPosition(root, position)}
           onAsk={(action) => {

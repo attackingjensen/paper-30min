@@ -7,31 +7,67 @@ import type { ResultCard } from "../../shared/results";
 import type { TranslationLanguage } from "../../shared/translation/contracts";
 import { Dialog } from "../ui/Dialog";
 import { sentenceRanges } from "./ReaderAnnotations";
-import { ReaderResults, type OpenResult, type ResultTarget } from "./ReaderResults";
+import type { ReadingPositionAnchor } from "../../shared/reader/position";
+import { ReaderResults, type OpenResult } from "./ReaderResults";
 
-type Hit = { card: ResultCard; range: Range };
+export type ResultTarget = Pick<ResultCard, "anchor" | "view"> & { revisionId: string };
 
-function cardsAt(event: MouseEvent, marks: Map<string, Hit[]>) {
-  const element = event.target;
-  if (!(element instanceof Element) || element.closest("a, button, [data-stale-source]")) return [];
-  const id = element.closest<HTMLElement>("[data-sentence-id]")?.dataset.sentenceId;
-  const entries = id && marks.get(id);
-  if (!entries) return [];
+export const positionAnchorSelector = (anchor: ReadingPositionAnchor): string => {
+  switch (anchor.kind) {
+    case "section":
+      return `[data-section-id="${anchor.sectionId}"]`;
+    case "unit":
+      return `[data-unit-id="${anchor.unitId}"]`;
+    case "sentence":
+      return `[data-sentence-id="${anchor.sentenceId}"]`;
+    case "atom":
+      return `[data-atom-id="${anchor.atomId}"]`;
+    case "block":
+      return `[data-block-id="${anchor.blockId}"]`;
+  }
+};
+
+function cardsAt(event: MouseEvent, marks: Map<AbstractRange, ResultCard>) {
+  if (!(event.target instanceof Element) || event.target.closest("a, button, [data-stale-source]")) return [];
   const cards = new Set<ResultCard>();
-  for (const { card, range } of entries) {
-    for (const rect of range.getClientRects()) {
-      if (
-        event.clientX >= rect.left &&
-        event.clientX < rect.right &&
-        event.clientY >= rect.top &&
-        event.clientY < rect.bottom
-      ) {
-        cards.add(card);
-        break;
-      }
+  for (const hit of CSS.highlights.highlightsFromPoint(event.clientX, event.clientY)) {
+    for (const range of hit.ranges) {
+      const card = marks.get(range);
+      if (card) cards.add(card);
     }
   }
   return [...cards];
+}
+
+function* resultRanges(
+  root: HTMLElement,
+  sentences: Map<string, HTMLElement>,
+  { anchor, view }: ResultTarget | ResultCard,
+  precise: boolean,
+) {
+  const location = view ?? anchor;
+  if ("ranges" in location) {
+    for (const slice of location.ranges) {
+      const sentence = sentences.get(slice.sentenceId);
+      if (sentence) yield* sentenceRanges(sentence, precise ? slice : undefined);
+    }
+    return;
+  }
+  const node = root.querySelector<HTMLElement>(positionAnchorSelector(location));
+  if (!node) return;
+  const sentence = node.closest<HTMLElement>("[data-sentence-id]");
+  if (sentence && (location.kind !== "atom" || !precise)) {
+    yield* sentenceRanges(sentence);
+    return;
+  }
+  const children = node.querySelectorAll<HTMLElement>("[data-sentence-id]");
+  if (children.length) {
+    for (const child of children) yield* sentenceRanges(child);
+    return;
+  }
+  const range = new Range();
+  range.selectNodeContents(node);
+  yield range;
 }
 
 export function useResultMarks({
@@ -57,15 +93,13 @@ export function useResultMarks({
     const sentences = new Map<string, HTMLElement>();
     for (const sentence of root.querySelectorAll<HTMLElement>("[data-sentence-id]"))
       sentences.set(sentence.dataset.sentenceId!, sentence);
-    const marks = new Map<string, Hit[]>();
+    const marks = new Map<AbstractRange, ResultCard>();
     const exact = new Highlight();
     const related = new Highlight();
     const selected = new Highlight();
     let first: Range | undefined;
-    function mark(result: ResultCard | ResultTarget) {
-      const { view, anchor } = result;
-      const location = view ?? anchor;
-      if (!("ranges" in location)) return;
+    const mark = (result: ResultCard | ResultTarget) => {
+      const { view } = result;
       const precise = (view?.language ?? null) === language;
       if (
         view &&
@@ -74,20 +108,12 @@ export function useResultMarks({
       )
         return;
       const highlight = result === target ? selected : precise ? exact : related;
-      for (const slice of location.ranges) {
-        const sentence = sentences.get(slice.sentenceId);
-        if (!sentence) continue;
-        for (const range of sentenceRanges(sentence, slice, precise)) {
-          highlight.add(range);
-          if (result === target) first ??= range;
-          if ("occurrences" in result) {
-            const hits = marks.get(slice.sentenceId) ?? [];
-            hits.push({ card: result, range });
-            marks.set(slice.sentenceId, hits);
-          }
-        }
+      for (const range of resultRanges(root, sentences, result, precise)) {
+        highlight.add(range);
+        if (result === target) first ??= range;
+        if ("occurrences" in result) marks.set(range, result);
       }
-    }
+    };
     cards?.forEach(mark);
     if (target) mark(target);
     CSS.highlights.set("reader-result", exact);

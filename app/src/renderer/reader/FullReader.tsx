@@ -3,15 +3,8 @@ import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine, Refresh
 import { DocumentActions } from "../DocumentTabs";
 import type { ResultCard } from "../../shared/results";
 import type { MarkdownDraft } from "../useMarkdownDocuments";
-import {
-  ReaderResults,
-  resultStart,
-  ResultIssues,
-  useReaderResults,
-  type OpenResult,
-  type ResultTarget,
-} from "./ReaderResults";
-import { ResultDialog, useResultMarks } from "./ResultMarks";
+import { ReaderResults, resultAnchor, ResultIssues, useReaderResults, type OpenResult } from "./ReaderResults";
+import { ResultDialog, useResultMarks, positionAnchorSelector, type ResultTarget } from "./ResultMarks";
 import type { CorrectionDrafts } from "./correction-draft";
 // Full 全文阅读器（SPEC-reader §1–2，paper-30min-qa3.1）。
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
@@ -140,21 +133,6 @@ interface PositionNotice {
   text: string;
   excerpt: string | null;
 }
-
-const positionAnchorSelector = (anchor: ReadingPositionAnchor): string => {
-  switch (anchor.kind) {
-    case "section":
-      return `[data-section-id="${anchor.sectionId}"]`;
-    case "unit":
-      return `[data-unit-id="${anchor.unitId}"]`;
-    case "sentence":
-      return `[data-sentence-id="${anchor.sentenceId}"]`;
-    case "atom":
-      return `[data-atom-id="${anchor.atomId}"]`;
-    case "block":
-      return `[data-block-id="${anchor.blockId}"]`;
-  }
-};
 
 /** 捕获时锚点所属父 section：removed 回退规则的唯一依据。 */
 function parentSectionOf(tree: DocumentTree, anchor: ReadingPositionAnchor): string | null {
@@ -541,9 +519,9 @@ export function FullReader({
   root,
   epoch = 0,
   markdownDrafts,
+  onOpenResult,
   resultTarget,
   onLocateResult,
-  onOpenResult,
   originalPdf,
   onAsk,
   savedPosition = null,
@@ -555,9 +533,9 @@ export function FullReader({
   onClose: () => void;
   epoch?: number;
   markdownDrafts: ReadonlyMap<string, MarkdownDraft>;
+  onOpenResult: OpenResult;
   resultTarget?: ResultTarget;
   onLocateResult: (card: ResultCard) => void;
-  onOpenResult: OpenResult;
   originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
   onAsk?: (action: { text: string }) => void;
@@ -1144,7 +1122,7 @@ export function FullReader({
         setNotice({ text: "无法定位此处引用，请重新打开链接。", excerpt: target.view?.quote.text ?? null });
         return;
       }
-      jumpTo(positionAnchorSelector(resultStart(target)), first);
+      jumpTo(positionAnchorSelector(resultAnchor(target)), first);
     },
   });
 

@@ -7,9 +7,8 @@ import { Button } from "../ui/Button";
 import { InlineMessage } from "../ui/Feedback";
 
 export type OpenResult = (path: string, location: ResultLocation) => void;
-export type ResultTarget = Pick<ResultCard, "anchor" | "view"> & { revisionId: string };
 
-export function resultStart({ anchor, view }: Pick<ResultCard, "anchor" | "view">): ReadingPositionAnchor {
+export function resultAnchor({ anchor, view }: Pick<ResultCard, "anchor" | "view">): ReadingPositionAnchor {
   const location = view ?? anchor;
   if (!("ranges" in location)) return location;
   const { unitId, sentenceId } = location.ranges[0];
@@ -27,7 +26,7 @@ function groupCards(projection: ReaderProjection, cards: ResultCard[]) {
     if (item.kind === "table") for (const id of Object.keys(item.cells)) blocks.set(id, item.blockId);
   }
   for (const card of cards) {
-    const anchor = resultStart(card);
+    const anchor = resultAnchor(card);
     const id =
       anchor.kind === "section"
         ? anchor.sectionId
