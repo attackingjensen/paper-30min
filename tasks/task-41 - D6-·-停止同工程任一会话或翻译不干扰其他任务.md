@@ -5,10 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:38:03Z'
-updated_date: '2026-12-27T06:50:08Z'
+updated_date: '2026-12-27T06:56:41Z'
 field_updated_at:
   status: '2026-12-27T06:50:08.146Z'
   assignee: '2026-12-27T06:50:08.146Z'
+  content: '2026-12-27T06:56:41.873Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -46,3 +47,9 @@ TASK-1 已临时验证两条会话和同工程翻译的定向停止。将这些�
 - [ ] #2 两会话均在准备时单独停止其一，被停止方不发送，另一方正常回复。关闭工程时的整体退出仍按原规则处理。
 - [ ] #3 受控服务与 Windows Electron 分别核对每项任务的请求数、终态和重开后的内容。保留 TASK-23 既有有效断言和环境跳过边界，无需真实付费服务。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在 test/task-41-stop 分支用回环服务区分两个会话和同一工程翻译。Windows Electron 对照三种停止目标、准备时停止、重开后的请求与落盘内容。
+<!-- SECTION:PLAN:END -->
