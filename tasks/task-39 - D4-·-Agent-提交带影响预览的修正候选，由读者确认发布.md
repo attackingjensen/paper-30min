@@ -1,0 +1,44 @@
+---
+id: TASK-39
+title: D4 · Agent 提交带影响预览的修正候选，由读者确认发布
+status: To Do
+assignee: []
+created_date: '2026-12-27T06:37:53Z'
+labels: []
+milestone: m-4
+dependencies:
+  - TASK-38
+  - TASK-34
+references:
+  - app/src/main/document/correction.ts
+  - app/src/renderer/reader/CorrectionHost.tsx
+  - app/src/main/agent-tools.ts
+  - app/tests/reader-correction-electron.spec.ts
+documentation:
+  - doc-3
+  - doc-6
+  - doc-8
+  - doc-10
+  - doc-13
+decisions:
+  - decision-10
+type: feature
+ordinal: 23000
+workflow_history:
+  - at: '2026-12-27T06:37:56Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+读者要求纠错后需要先看实际修改及关联影响。复用 C4 和既有正文发布流程，Agent 没有直接发布或覆盖原件的权限。
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 有明确授权才形成限定对象的修正候选，绑定所见版本、原内容、修改和必要查证依据。普通讨论、越权和无依据的来源结论不能产生已发布修正。
+- [ ] #2 读者能在修正流程查看内容、顺序或资产差异与批注、译文、核验影响。逐项解决冲突并明确确认才可发布。
+- [ ] #3 拒绝、停止、失效基线和发布失败时不改当前正文或来源，保留可复核输入和原因。工具卡区分候选、已发布和失败。
+- [ ] #4 在 Windows Electron 用受控模型核对文字与结构候选、外部版本推进、拒绝、发布和重开，验证实际版本与关联变化。
+<!-- AC:END -->
