@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import type { TabPlacement } from "./workspace";
 
@@ -13,6 +21,13 @@ interface DragStart {
   y: number;
   frame: number;
   scroll: Map<HTMLElement, number>;
+}
+
+function restoreDrag(start: RefObject<DragStart | null>) {
+  if (!start.current) return;
+  cancelAnimationFrame(start.current.frame);
+  for (const [strip, left] of start.current.scroll) strip.scrollLeft = left;
+  start.current = null;
 }
 
 function dropAt(button: HTMLButtonElement, hit: Element | null, x: number, canSplit: boolean): Drop | null {
@@ -58,11 +73,10 @@ export function useTabDrag(canSplit: boolean, onMove: (key: string, to: TabPlace
 
   function cancel() {
     if (!start.current) return;
-    cancelAnimationFrame(start.current.frame);
-    for (const [strip, left] of start.current.scroll) strip.scrollLeft = left;
-    start.current = null;
+    restoreDrag(start);
     setDrag(null);
   }
+  useLayoutEffect(() => () => restoreDrag(start), []);
   useEffect(() => {
     if (!dragging) return;
     const escape = (event: KeyboardEvent) => {

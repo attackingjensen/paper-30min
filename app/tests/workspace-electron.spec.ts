@@ -153,6 +153,31 @@ test("拖动页签重排、取消和跨栏保留阅读位置，窄窗移走末�
   await expect(preview).toHaveJSProperty("scrollTop", 340);
 });
 
+test("拖动期间关闭来源窗格后恢复目标页签的滚动", async () => {
+  const { left, right } = await openWorkspace();
+  await openNotes();
+  await selected(left).press("Control+Shift+ArrowRight");
+  await page.setViewportSize({ width: 420, height: 720 });
+  const strip = left.getByRole("tablist");
+  const target = selected(left);
+  await expect(target).toHaveText("精解.md");
+  await expect(target).toBeInViewport({ ratio: 1 });
+  const scroll = await strip.evaluate((element) => element.scrollLeft);
+  expect(scroll).toBeGreaterThan(0);
+  const source = selected(right);
+  await source.focus();
+  await dragTab(source, strip, 0.04);
+  await expect.poll(() => strip.evaluate((element) => element.scrollLeft)).toBeLessThan(scroll);
+  await page.keyboard.press("Delete");
+  await expect(right).toHaveCount(0);
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 6; frame++) await new Promise<void>((done) => requestAnimationFrame(() => done()));
+  });
+  await page.mouse.up();
+  await expect(target).toBeInViewport({ ratio: 1 });
+  await expect(left.getByRole("tab")).toHaveText(["原始论文", "精解.md"]);
+});
+
 test("键盘及页签菜单分栏与跨栏保留冲突草稿，关闭后台页不打断编辑", async () => {
   const { left, right, root } = await openWorkspace();
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -233,11 +258,20 @@ test("移动原文修正页签后保留草稿和焦点，取消关闭后仍可�
   await expect(page.getByRole("navigation", { name: "选择修正段落" }).getByRole("button").first()).toBeFocused();
   const correction = page.getByRole("textbox", { name: /段落文字/ });
   await correction.fill("调整中的原文");
+  await selected(left).press("ArrowRight");
+  await expect(selected(left)).toHaveText("观察.md");
+  await button("阅读导航").click();
+  await button("原始论文").click();
+  await expect(correction).toHaveValue("调整中的原文");
+  await expect(main(left)).toBeFocused();
   await dragTab(selected(left), main(left), 0.08);
   await page.mouse.up();
   await expect(right.getByRole("tab")).toHaveText("观察.md");
   await expect(selected(left)).toBeFocused();
   await expect(correction).toHaveValue("调整中的原文");
+  await selected(right).focus();
+  await correction.click();
+  await expect(correction).toBeFocused();
   await left.getByRole("button", { name: "所有页签" }).click();
   await page.getByRole("menuitem", { name: "移到右侧窗格" }).click();
   await expect(right).toHaveCount(0);

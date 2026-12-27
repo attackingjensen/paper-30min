@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps } from "react";
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps, type RefObject } from "react";
 import type { ReaderUnitContent } from "../../shared/reader/projection";
 import { Button } from "../ui/Button";
 import { CorrectionHost } from "./CorrectionHost";
@@ -16,8 +16,9 @@ function excerpt(unit: ReaderUnitContent) {
 
 export function CorrectionPage({
   units,
+  focusRequest,
   ...editor
-}: ComponentProps<typeof CorrectionHost> & { units: ReaderUnitContent[] }) {
+}: ComponentProps<typeof CorrectionHost> & { units: ReaderUnitContent[]; focusRequest: RefObject<boolean> }) {
   const { tree, unitId, drafts, baseRevision } = editor;
   const list = useRef<HTMLElement>(null);
   const count = useSyncExternalStore(drafts.subscribe, () => drafts.size);
@@ -26,12 +27,14 @@ export function CorrectionPage({
     const panel = list.current;
     const current = panel?.querySelector<HTMLElement>('[aria-current="true"]');
     if (!panel || !current) return;
-    if (document.activeElement === document.body || panel.closest("main")?.contains(document.activeElement))
+    if (focusRequest.current) {
+      focusRequest.current = false;
       current.focus({ preventScroll: true });
+    }
     const observer = new ResizeObserver(() => current.scrollIntoView({ block: "center" }));
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [unitId]);
+  }, [unitId, focusRequest]);
   return (
     <div className="reader-editor-layout">
       <nav ref={list} aria-label="选择修正段落" className="reader-paragraphs">
