@@ -389,6 +389,10 @@ function applyOne(
         delete tree.units[unit.id];
       }
       tree.units[unitId] = { id: unitId, sectionId, kind, sentenceIds };
+      const merged = new Set(edit.unitIds);
+      for (const atom of Object.values(tree.atoms)) {
+        if ("targetUnitId" in atom && atom.targetUnitId && merged.has(atom.targetUnitId)) atom.targetUnitId = unitId;
+      }
       const order = tree.sections[sectionId].unitIds;
       order.splice(order.indexOf(units[0].id), units.length, unitId);
       tree.blocks.splice(firstBlockPosition, units.length, { id: nextId("block:0"), sectionId, kind: "unit", unitId });

@@ -505,6 +505,11 @@ export function CorrectionHost({
               {`空章节「${tree.sections[sectionId].title}」及其${language === "zh" ? "中文" : "英文"}标题译文「${title}」将被移除。`}
             </p>
           ))}
+          {preview.impact.redirectedReferences?.map(({ id, kind, text }) => (
+            <p key={id} className="tw:wrap-anywhere">
+              {atomNames[kind]}「{text}」将指向合并后的段落。
+            </p>
+          ))}
           {!checked && <InlineMessage variant="error">部分关联无法核对。请检查工程文件后重新预览。</InlineMessage>}
           <ul className="correction-counts">
             {Object.entries(counts)

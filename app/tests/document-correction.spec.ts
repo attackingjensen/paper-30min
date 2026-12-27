@@ -183,6 +183,25 @@ test("document-core 合并相邻单元退役旧 ID（merged），阅读流只留
   };
   base.sections[selectionIds.section].unitIds.push(thirdUnit);
   base.blocks.push({ id: thirdBlock, sectionId: selectionIds.section, kind: "unit", unitId: thirdUnit });
+  const unitId = selectionIds.unit;
+  const references: DocumentTree["atoms"][string][] = [
+    {
+      id: randomUUID(),
+      unitId,
+      kind: "cross-reference",
+      text: "see below",
+      sourceTarget: "next",
+      targetUnitId: selectionIds.secondUnit,
+    },
+    { id: randomUUID(), unitId, kind: "citation", text: "[1]", targetUnitId: thirdUnit },
+    { id: randomUUID(), unitId, kind: "footnote-reference", text: "2", targetUnitId: thirdUnit },
+    { id: randomUUID(), unitId, kind: "cross-reference", text: "see below", sourceTarget: "next", targetUnitId: null },
+    { id: randomUUID(), unitId, kind: "link", text: "external", href: "https://example.org/#next" },
+  ];
+  for (const atom of references) {
+    base.atoms[atom.id] = atom;
+    base.sentences[selectionIds.secondSentence].content.push({ kind: "atom", atomId: atom.id });
+  }
   const result = apply(base, [
     {
       type: "unit-merge",
@@ -196,6 +215,17 @@ test("document-core 合并相邻单元退役旧 ID（merged），阅读流只留
   const section = result.document.sections[selectionIds.section];
   expect(section.unitIds).toHaveLength(2);
   expect(unitLogicalText(result.document, section.unitIds[1])).toBe("Next unit. Third unit.");
+  expect(result.document.units[unitId]).toEqual(base.units[unitId]);
+  expect(references.map(({ id }) => result.document.atoms[id])).toEqual([
+    ...references.slice(0, 3).map((atom) => ({ ...atom, targetUnitId: section.unitIds[1] })),
+    ...references.slice(3),
+  ]);
+  expect(
+    result.changeset.changes
+      .filter((change) => change.status === "changed")
+      .map((change) => change.nodeId)
+      .sort(),
+  ).toEqual([selectionIds.section, ...references.slice(0, 3).map(({ id }) => id)].sort());
 });
 
 test("document-core 合并后的句间空白与阅读、编辑和选区一致，保留中日文和已有空白", { tag: "@good" }, () => {

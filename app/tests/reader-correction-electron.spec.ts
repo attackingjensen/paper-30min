@@ -419,7 +419,23 @@ test("reader 结构修正合并相邻段落，保留公式与修改后的文字�
   const { created, ids, tree, revision } = await correctionProject("合并相邻段落", {
     prepare({ tree, ids }) {
       const id = randomUUID();
-      tree.sentences[id] = { id, unitId: ids.unitA, content: [{ kind: "text", text: "First sentence." }] };
+      const ref = randomUUID();
+      tree.atoms[ref] = {
+        id: ref,
+        unitId: ids.unitA,
+        kind: "cross-reference",
+        text: "See next",
+        sourceTarget: "next",
+        targetUnitId: ids.unitB,
+      };
+      tree.sentences[id] = {
+        id,
+        unitId: ids.unitA,
+        content: [
+          { kind: "atom", atomId: ref },
+          { kind: "text", text: ". First sentence." },
+        ],
+      };
       tree.units[ids.unitA].sentenceIds.unshift(id);
     },
   });
@@ -433,6 +449,7 @@ test("reader 结构修正合并相邻段落，保留公式与修改后的文字�
   const preview = host.locator(".correction-preview");
   await expect(preview).toContainText("Energy equals E=mc² in this study. Edited second paragraph.");
   await expect(preview).toContainText("First sentence. Energy equals");
+  await expect(preview).toContainText("交叉引用「See next」将指向合并后的段落。");
   await expect(preview).toContainText("旧段落的身份将退役");
   await expect(preview.getByRole("list").first().getByRole("listitem")).toHaveCount(1);
   await host.getByRole("button", { name: "取消修正" }).click();
@@ -454,6 +471,8 @@ test("reader 结构修正合并相邻段落，保留公式与修改后的文字�
   expect(await query({ type: "coreReadDocument", root: created.root, revisionId, tree: "source-base" })).toEqual(tree);
   const merged = reader.locator("[data-unit-id]");
   const mergedId = (await merged.getAttribute("data-unit-id"))!;
+  await merged.getByRole("button", { name: "See next" }).click();
+  await expect(merged).toBeFocused();
   await openCorrection(page, mergedId);
   const input = host.getByLabel("段落文字");
   await input.fill((await input.inputValue()).replace("Edited second", "Revised second"));

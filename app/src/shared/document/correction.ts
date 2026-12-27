@@ -7,6 +7,7 @@ import type { DocumentChangeset, Tombstone } from "./changeset.js";
 import type { TranslationLanguage } from "../translation/contracts.js";
 
 type AtomNode = DocumentTree["atoms"][string];
+type InternalReference = Extract<AtomNode, { targetUnitId: string | null }>;
 type InlinePart = DocumentTree["sentences"][string]["content"][number];
 
 /** 单元文字修正：atom 以受保护占位表达，只改文本；句子按确定性分段重切。 */
@@ -291,6 +292,7 @@ export interface CorrectionPreview {
     annotations: number | null;
     translatedSentences: number | null;
     removedTitleTranslations?: Array<{ sectionId: string; language: TranslationLanguage; title: string }> | null;
+    redirectedReferences?: Array<Pick<InternalReference, "id" | "kind" | "text" | "targetUnitId">>;
     verifications: number | null;
   };
   changeset: DocumentChangeset;

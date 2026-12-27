@@ -32,6 +32,11 @@ async function correctionImpact({
     }
   }
   const migrateAnchor = annotationAnchorMigration(base, document, changeset);
+  const redirectedReferences = Object.values(document.atoms).flatMap((atom) =>
+    "targetUnitId" in atom && atom.targetUnitId && !base.units[atom.targetUnitId]
+      ? [{ id: atom.id, kind: atom.kind, text: atom.text, targetUnitId: atom.targetUnitId }]
+      : [],
+  );
   const annotations = readAnnotationStore(root, revision).then(
     ({ sidecar }) =>
       sidecar.records.filter(
@@ -94,6 +99,7 @@ async function correctionImpact({
   return {
     anchors: affected.size,
     annotations: notes,
+    ...(redirectedReferences.length ? { redirectedReferences } : {}),
     verifications: verification,
     translatedSentences: translations ? translations[0].count + translations[1].count : null,
     ...(removedSections.size
