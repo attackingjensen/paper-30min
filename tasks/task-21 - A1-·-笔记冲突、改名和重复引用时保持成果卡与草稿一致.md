@@ -3,12 +3,13 @@ id: TASK-21
 title: A1 · 笔记冲突、改名和重复引用时保持成果卡与草稿一致
 status: In Progress
 assignee:
-  - '--plan'
+  - '@codex'
 created_date: '2026-12-27T02:21:53Z'
-updated_date: '2026-12-27T03:31:45Z'
+updated_date: '2026-12-27T03:33:44Z'
 field_updated_at:
   status: '2026-12-27T03:31:45.666Z'
-  assignee: '2026-12-27T03:31:45.666Z'
+  assignee: '2026-12-27T03:33:44.599Z'
+  content: '2026-12-27T03:33:44.599Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -47,3 +48,9 @@ TASK-4 盘点发现 #216 已能合并重复链接和打开指定引用，#219 �
 - [ ] #3 改名或移动后卡片和打开的文档跟随新路径，复制后各自独立。临时成果不入卡，正式保存到普通目录才出现。编辑或删除笔记链接不改动原生批注。
 - [ ] #4 在同一格式 2 工程以 Windows Electron 验证编辑、冲突、保存或丢弃、文件变动后返回正文，并用受控时序核对迟到结果。记录实际卡片、草稿和磁盘差异及限制。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+前置：独立工作树核对 doc-2/6/8/13 与 decision-10，先用 Windows Electron 复现。独立工作：对照扫描契约，同时做同工程桌面验收。共享状态：分支、测试配置和产物均隔离。最小拆分：同一笔记的冲突、丢弃、移动串行验证，单独控制旧扫描返回顺序。复验后提交一个 PR。
+<!-- SECTION:PLAN:END -->
