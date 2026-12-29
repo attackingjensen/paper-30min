@@ -274,6 +274,8 @@ test.describe("translation 任务编排", () => {
         null,
       ],
       ["We study progressive reading.", "en"],
+      ["We study the effects of Deep Learning in the Wild.", "en"],
+      ["We introduce Deep Learning in the Wild as a new method.", "en"],
       ["We propose a novel approach to multilingual summarization.", "en"],
       ["We present an efficient algorithm for sentiment classification.", "en"],
       ["Our results show improved performance.", "en"],
@@ -311,6 +313,10 @@ test.describe("translation 任务编排", () => {
     ["德语正文中的 was", "Diese Studie zeigt, was neue Methoden bewirken und wie unsere Ergebnisse zu verstehen sind."],
     ["德语正文中的 was 和 Paper", "Wir zeigen, was dieses Paper zu aktuellen Fragen beiträgt."],
     ["法语正文中的英文引用", "Les auteurs citent «The Study» dans une longue liste de travaux récents."],
+    ["法语正文中带介词的方法名称", "La méthode de Deep Learning in the Wild est utilisée ici."],
+    ["法语句末的英文论文名", "Les auteurs citent The Study of Reading."],
+    ["法语句中的英文论文名", "Nous comparons The Study and Research dans les essais."],
+    ["法语句中用引号标出的英文", "Les auteurs citent «the study of reading» dans le texte."],
   ])
     test(`${name} 不代表英文，选择中文时标题和正文均不发送`, { tag: "@good" }, async () => {
       const { tree, ids } = metaTree(randomUUID());

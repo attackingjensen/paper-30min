@@ -203,6 +203,10 @@ const englishWords = new Set(
    propose present describe compare examine introduce investigate evaluate demonstrate`.split(/\s+/),
 );
 
+const quotedText = /«[^»]*»|“[^”]*”|"[^"]*"/g;
+const englishTitle =
+  /\b[A-Z][A-Za-z-]*(?:\s+(?:(?:of|on|in|to|the|and|or|for|by|as|with|from|at|a|an)\s+)*[A-Z][A-Za-z-]*)+\b/g;
+
 function isEnglish(texts: string[]) {
   const length = texts.reduce((total, text) => total + text.length + 1, 0);
   const excerptLength = 512;
@@ -216,10 +220,11 @@ function isEnglish(texts: string[]) {
     }
     offset += text.length + 1;
   }
-  const [best, second] = francAll(sample);
-  const shortEnglishCandidate = sample.length < 100 && second?.[0] === "eng" && second[1] >= 0.9;
+  const prose = sample.replace(quotedText, " ").replace(englishTitle, " ").trim();
+  const [best, second] = francAll(prose);
+  const shortEnglishCandidate = prose.length < 100 && second?.[0] === "eng" && second[1] >= 0.9;
   if (best[0] !== "eng" && !shortEnglishCandidate) return false;
-  const words = sample.toLowerCase().match(/[a-z]+/g) ?? [];
+  const words = prose.toLowerCase().match(/[a-z]+/g) ?? [];
   const evidence = new Set(words.filter((word) => englishWords.has(word)));
   return evidence.size >= 2;
 }
