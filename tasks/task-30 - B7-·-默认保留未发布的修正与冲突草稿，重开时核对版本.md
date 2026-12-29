@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2026-12-29T17:35:11Z'
+updated_date: '2026-12-29T17:43:41Z'
 field_updated_at:
   status: '2026-12-29T17:35:11.929Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2026-12-29T17:35:11.930Z'
+  content: '2026-12-29T17:43:41.425Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -59,3 +59,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 在 B6 会话中独立保存草稿索引与实际载荷，完整核对后再换恢复指针。按视图保留原文修正和来源冲突，Markdown 同文件共享。关闭默认保留，并提供取消、明确放弃和失败时复制。重启或搬迁时复核基线，旧选择不得自动套用。用中断、损坏、外部版本前进和 Windows Electron 关闭、重开验证三类输入与磁盘的一致性。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+B6 已合，按恢复会话实现独立输入、逐实例关闭和恢复。来源冲突不再随每次选择改写共享候选，发布前用本视图完整选择复算；arXiv、PDF 重解析、合并和冲突候选定向 73/73。工作区存储契约初验 24/24，继续桌面和故障复验。
+<!-- SECTION:NOTES:END -->
