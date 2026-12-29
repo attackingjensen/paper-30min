@@ -100,6 +100,10 @@ export function MarkdownDocument({
   pane,
   onChange,
   onSave,
+  onResolve,
+  onRetry,
+  onOtherFile,
+  onClose,
   onOpen,
   onPaperLink,
   target,
@@ -110,6 +114,10 @@ export function MarkdownDocument({
   pane: MarkdownView;
   onChange: () => void;
   onSave: () => void;
+  onResolve: (action: "save" | "discard") => void;
+  onRetry: () => void;
+  onOtherFile: () => void;
+  onClose: () => void;
   onOpen: (path: string) => void;
   onPaperLink: (url: string) => Promise<void>;
   target?: ResultLocation;
@@ -117,7 +125,6 @@ export function MarkdownDocument({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLElement>(null);
-  const [showConflict, setShowConflict] = useState(false);
   const [linkError, setLinkError] = useState("");
   const callbacks = useRef({ onChange, onSave, onPosition });
   callbacks.current = { onChange, onSave, onPosition };
@@ -133,8 +140,9 @@ export function MarkdownDocument({
   }, [flushPosition]);
   const readOnly = /^sources\//i.test(draft.path);
   const editing = !readOnly && pane.mode !== "read";
+  const ready = !draft.loading && !!draft.file;
   useLayoutEffect(() => {
-    if (!host.current || !editing || !draft.file) return;
+    if (!host.current || !editing || !ready) return;
     function finishComposition() {
       const pending = pane.composition;
       if (!pending) return;
@@ -220,10 +228,10 @@ export function MarkdownDocument({
       pane.live = undefined;
       finishComposition();
     };
-  }, [pane, draft, editing, draft.loading, draft.revision, recordPosition]);
+  }, [pane, draft, editing, ready, draft.revision, recordPosition]);
   useLayoutEffect(() => {
     if (preview.current) preview.current.scrollTop = pane.readScroll;
-  }, [pane, pane.mode, draft.loading]);
+  }, [pane, pane.mode, ready]);
   useEffect(() => {
     window.addEventListener("beforeunload", flushPosition);
     return () => {
@@ -258,8 +266,8 @@ export function MarkdownDocument({
 
   const located = useRef<ResultLocation | null>(null);
   const previewVisible = readOnly || pane.mode !== "edit";
-  const previewReady = previewVisible && !draft.loading && !!draft.file;
-  const unreadable = !!draft.error && !isDirty(draft);
+  const previewReady = previewVisible && ready;
+  const unreadable = (!!draft.error || draft.external === null) && !isDirty(draft);
   useEffect(() => {
     if (!target || !previewReady || located.current === target) return;
     if (unreadable) {
@@ -296,7 +304,6 @@ export function MarkdownDocument({
 
   function switchMode(value: MarkdownView["mode"]) {
     flushSync(() => {
-      setShowConflict(false);
       pane.mode = value;
       flushPosition();
     });
@@ -304,14 +311,27 @@ export function MarkdownDocument({
     else pane.live?.focus();
   }
   if (draft.loading) return <EmptyState role="status">正在读取文档…</EmptyState>;
+  const missing = draft.external === null && (
+    <InlineMessage variant="warning" className="markdown-notice" role="alert">
+      <span>
+        文件已被删除或移动。请将文件放回 <strong>{draft.path}</strong> 后重试。
+      </span>
+      <Button onClick={onRetry}>放回后重试</Button>
+      <Button onClick={onOtherFile}>另开文件</Button>
+      <Button onClick={onClose}>关闭此视图</Button>
+    </InlineMessage>
+  );
   if (!draft.file)
     return (
-      <InlineMessage variant="error" className="markdown-notice">
-        无法读取 {draft.path}。{draft.error} 请检查文件后刷新工程。
-      </InlineMessage>
+      missing || (
+        <InlineMessage variant="error" className="markdown-notice">
+          无法读取 {draft.path}。{draft.error} 请检查文件后刷新工程。
+        </InlineMessage>
+      )
     );
   const conflict = draft.external !== undefined;
   const dirty = isDirty(draft);
+  const saving = !!draft.pendingSave;
   return (
     <section className="markdown-document">
       <div className="markdown-actions">
@@ -334,59 +354,37 @@ export function MarkdownDocument({
         )}
         {!readOnly && (
           <span className="tw:text-muted" role="status">
-            {draft.saving ? "正在保存…" : conflict ? "已暂停自动保存" : dirty ? "未保存" : "已保存"}
+            {saving ? "正在保存…" : conflict ? "已暂停自动保存" : dirty ? "未保存" : "已保存"}
           </span>
         )}
       </div>
       {(draft.error || conflict || linkError) && (
         <div className="markdown-feedback">
-          {conflict ? (
-            <InlineMessage variant="warning" className="markdown-notice" role="alert">
-              <span>
-                {draft.external === null
-                  ? "文件已被删除或移动，你的内容仍保留在此标签中。请将文件放回原路径后刷新工程。"
-                  : "文档已在外部修改。你的编辑已保留，尚未覆盖磁盘文件。"}
-              </span>
-              <Button aria-expanded={showConflict} onClick={() => setShowConflict(!showConflict)}>
-                {showConflict ? "收起对照" : "查看双方内容"}
-              </Button>
-              {showConflict && !readOnly && (
-                <Button onClick={() => switchMode(editing ? pane.mode : "edit")}>返回编辑器</Button>
+          {missing}
+          {draft.external && (
+            <MarkdownConflict
+              key={pane.mode}
+              text={draft.text}
+              disk={draft.external.text}
+              saving={saving}
+              onEdit={() => switchMode(editing ? pane.mode : "edit")}
+              onResolve={onResolve}
+            />
+          )}
+          {draft.error && (
+            <InlineMessage variant="error" className="markdown-notice">
+              <span>{draft.error}</span>
+              {dirty && !conflict && (
+                <Button onClick={onSave} disabled={saving}>
+                  重试自动保存
+                </Button>
               )}
             </InlineMessage>
-          ) : (
-            draft.error && (
-              <InlineMessage variant="error" className="markdown-notice">
-                <span>{draft.error}</span>
-                {dirty && (
-                  <Button onClick={onSave} disabled={draft.saving}>
-                    重试自动保存
-                  </Button>
-                )}
-              </InlineMessage>
-            )
           )}
           {linkError && (
             <InlineMessage variant="error" className="markdown-notice">
               {linkError}
             </InlineMessage>
-          )}
-          {showConflict && conflict && (
-            <div className="markdown-conflict-inputs">
-              <label>
-                我的未保存内容
-                <textarea className="ui-input" aria-label="我的未保存内容" readOnly value={draft.text} />
-              </label>
-              <label>
-                当前磁盘内容
-                <textarea
-                  className="ui-input"
-                  aria-label="当前磁盘内容"
-                  readOnly
-                  value={draft.external?.text ?? "文件已不存在"}
-                />
-              </label>
-            </div>
           )}
         </div>
       )}
@@ -430,5 +428,61 @@ export function MarkdownDocument({
         )}
       </div>
     </section>
+  );
+}
+
+function MarkdownConflict({
+  text,
+  disk,
+  saving,
+  onEdit,
+  onResolve,
+}: {
+  text: string;
+  disk: string;
+  saving: boolean;
+  onEdit: () => void;
+  onResolve: (action: "save" | "discard") => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <InlineMessage variant="warning" className="markdown-notice" role="alert">
+        <span>文档已在外部修改。你的编辑已保留，尚未覆盖磁盘文件。</span>
+        <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "收起对照" : "查看双方内容"}
+        </Button>
+        {expanded && (
+          <>
+            <Button
+              onClick={() => {
+                setExpanded(false);
+                onEdit();
+              }}
+            >
+              返回编辑器
+            </Button>
+            <Button disabled={saving} onClick={() => onResolve("save")}>
+              保存我的版本
+            </Button>
+            <Button disabled={saving} onClick={() => onResolve("discard")}>
+              丢弃我的编辑
+            </Button>
+          </>
+        )}
+      </InlineMessage>
+      {expanded && (
+        <div className="markdown-conflict-inputs">
+          <label>
+            我的未保存内容
+            <textarea className="ui-input" aria-label="我的未保存内容" readOnly value={text} />
+          </label>
+          <label>
+            当前磁盘内容
+            <textarea className="ui-input" aria-label="当前磁盘内容" readOnly value={disk} />
+          </label>
+        </div>
+      )}
+    </>
   );
 }
