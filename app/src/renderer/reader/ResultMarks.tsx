@@ -180,7 +180,10 @@ export function ResultDialog({
             close();
             onLocate(card);
           }}
-          onOpen={onOpen}
+          onOpen={(card, location, position) => {
+            close();
+            onOpen(card, location, position);
+          }}
         />
       </div>
     </Dialog>

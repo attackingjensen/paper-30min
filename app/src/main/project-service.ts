@@ -464,7 +464,14 @@ export class ProjectService {
       if (
         (p.defaultFolder !== null && typeof p.defaultFolder !== "string") ||
         !Array.isArray(p.recent) ||
-        p.recent.some((r) => typeof r.root !== "string" || typeof r.name !== "string")
+        p.recent.some((r) => typeof r.root !== "string" || typeof r.name !== "string") ||
+        (p.resultOpen !== undefined &&
+          (!p.resultOpen ||
+            typeof p.resultOpen !== "object" ||
+            Array.isArray(p.resultOpen) ||
+            Object.entries(p.resultOpen).some(
+              ([kind, position]) => !["note", "explanation"].includes(kind) || !["current", "side"].includes(position),
+            )))
       )
         throw new Error("本机配置已损坏。");
       return p;
@@ -715,6 +722,15 @@ export class ProjectService {
       await this.savePreferences(p);
       return p;
     }
+    if (command.type === "setResultOpen") {
+      const { kind, position } = command;
+      if (!["note", "explanation"].includes(kind) || !["current", "side"].includes(position))
+        throw new Error("成果打开位置无效。");
+      const p = await this.preferences();
+      p.resultOpen = { ...p.resultOpen, [kind]: position };
+      await this.savePreferences(p);
+      return p;
+    }
     if (command.type === "closeProject") return this.closeProject(command.root);
     const root = await canonicalRoot(command.root);
     if (command.type === "open") {
@@ -723,10 +739,16 @@ export class ProjectService {
     }
     if (isProjectQuery(command)) {
       const { manifest, value } = await this.activeManifest(root);
-      if (command.type === "projectHead")
+      if (command.type === "projectHead") {
+        if (command.expectedMarkdown) {
+          const expected = command.expectedMarkdown;
+          const file = await this.markdown(root, expected.path).catch(() => null);
+          if (file?.version !== expected.version) throw new Error("成果内容已变化，无法确认该处引用。");
+        }
         return manifest.paper.path === ""
           ? { root, currentRevision: parseProjectManifest(value).paper.currentRevision }
           : { root };
+      }
       return this.executeAtRoot(command, root, manifest);
     }
     return this.write(root, (manifest) => this.executeAtRoot(command, root, manifest));

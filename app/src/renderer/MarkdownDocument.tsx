@@ -1,4 +1,4 @@
-import type { ResultLocation } from "../shared/results";
+import type { ResultDestination } from "./workspace";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invertedEffects } from "@codemirror/commands";
@@ -126,8 +126,8 @@ export function MarkdownDocument({
   onOtherFile: () => void;
   onClose: () => void;
   onOpen: (path: string) => void;
-  onPaperLink: (url: string) => Promise<void>;
-  target?: ResultLocation;
+  onPaperLink: (url: string, text: string) => Promise<void>;
+  target?: ResultDestination;
   onPosition: (position: { mode: MarkdownView["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -247,8 +247,9 @@ export function MarkdownDocument({
     };
   }, [flushPosition]);
 
+  const previewText = draft.text;
   const html = useMemo(() => {
-    const tokens = parseMarkdownPreview(draft.text);
+    const tokens = parseMarkdownPreview(previewText);
     const visit = (list: typeof tokens) => {
       for (const token of list) {
         if (token.type === "image") {
@@ -269,45 +270,32 @@ export function MarkdownDocument({
     };
     visit(tokens);
     return renderer.renderer.render(tokens, renderer.options, {});
-  }, [draft.text, draft.path, root]);
+  }, [previewText, draft.path, root]);
 
-  const located = useRef<ResultLocation | null>(null);
+  const located = useRef<ResultDestination | null>(null);
   const previewVisible = readOnly || pane.mode !== "edit";
   const previewReady = previewVisible && ready;
-  const unreadable = (!!draft.error || draft.external === null) && !isDirty(draft);
-  useEffect(() => {
-    if (!target || !previewReady || located.current === target) return;
-    if (unreadable) {
+  useLayoutEffect(() => {
+    if (!target || !previewReady || located.current === target || !preview.current) return;
+    located.current = target;
+    if (target.text !== draft.text || draft.external === null) {
       setLinkError("无法读取当前成果内容，无法确认该处引用。");
       return;
     }
-    let active = true;
-    const text = draft.text;
+    const links = [...preview.current.querySelectorAll<HTMLAnchorElement>("a[data-paper-block]")];
+    const index = matchingPaperLink(
+      links.map((link) => ({ block: link.dataset.paperBlock ?? null, href: link.getAttribute("href") })),
+      target.location,
+    );
+    if (index < 0) {
+      setLinkError("无法确认该处引用。");
+      return;
+    }
     setLinkError("");
-    void window.desktop
-      .query({ type: "coreResolveAnchorLink", root, url: target.url, occurrence: { text, location: target } })
-      .then(({ occurrence }) => {
-        if (!active || !preview.current || text !== draft.text) return;
-        if (!occurrence) throw new Error("无法确认该处引用。");
-        const links = [...preview.current.querySelectorAll<HTMLAnchorElement>("a[data-paper-block]")];
-        const index = matchingPaperLink(
-          links.map((link) => ({ block: link.dataset.paperBlock ?? null, href: link.getAttribute("href") })),
-          occurrence,
-        );
-        if (index < 0) throw new Error("无法确认该处引用。");
-        located.current = target;
-        if (pane.live?.hasFocus) return;
-        const link = links[index];
-        link.focus({ preventScroll: true });
-        link.scrollIntoView({ block: "center" });
-      })
-      .catch((error: Error) => {
-        if (active && text === draft.text) setLinkError(error.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [root, draft, draft.text, pane, target, previewReady, unreadable]);
+    const link = links[index];
+    link.focus({ preventScroll: true });
+    link.scrollIntoView({ block: "center" });
+  }, [draft.text, draft.external, target, previewReady]);
 
   function switchMode(value: MarkdownView["mode"]) {
     flushSync(() => {
@@ -418,7 +406,7 @@ export function MarkdownDocument({
                 return;
               }
               if (href.startsWith("paper://anchor/")) {
-                void onPaperLink(href).catch((error: Error) => setLinkError(error.message));
+                void onPaperLink(href, previewText).catch((error: Error) => setLinkError(error.message));
                 return;
               }
               if (href.startsWith("#")) return;

@@ -23,6 +23,9 @@ export interface ResultOccurrence {
   sequence: number[];
 }
 
+export type ResultOpenKind = "note" | "explanation";
+export type ResultOpenPosition = "current" | "side";
+
 export interface ResultCard {
   path: string;
   title: string;
