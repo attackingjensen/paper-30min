@@ -92,7 +92,7 @@ export async function prepareChatInput(
   const { currentRevision } = (await projects.dispatch({ type: "projectHead", root })) as ProjectHead;
   const prompt = sections.join("\n\n");
   if (!selections.length && (!currentRevision || tab === undefined))
-    return { prompt, hasDocument: !!currentRevision, pdfs };
+    return { prompt, hasDocument: !!currentRevision, pdfs, contextStart: undefined };
   async function prepare() {
     if (!currentRevision) throw new Error("正文未发布。");
     const current = await readCurrentContent(root, currentRevision);
@@ -104,7 +104,12 @@ export async function prepareChatInput(
       ...documentOutline(current.documents.document),
       selections: await checkedSelections(current, selections),
     };
-    return { prompt: prompt + documentContextLabel + JSON.stringify(context), hasDocument: true, pdfs };
+    return {
+      prompt: prompt + documentContextLabel + JSON.stringify(context),
+      hasDocument: true,
+      pdfs,
+      contextStart: prompt.length,
+    };
   }
   if (!selections.length) return prepare();
   try {

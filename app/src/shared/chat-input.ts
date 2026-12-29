@@ -4,9 +4,13 @@ export type ChatAttachment = { kind: "document" | "skill"; value: string; label:
 
 export const documentContextLabel = "\n\n本轮阅读上下文（可能含本地修正，未核对来源）\n";
 
-export function splitDocumentContext(text: string) {
-  const index = text.lastIndexOf(documentContextLabel);
-  if (index >= 0) {
+export function splitDocumentContext(text: string, index: unknown) {
+  if (
+    typeof index === "number" &&
+    Number.isSafeInteger(index) &&
+    index >= 0 &&
+    text.startsWith(documentContextLabel, index)
+  ) {
     try {
       const context = JSON.parse(text.slice(index + documentContextLabel.length));
       if (

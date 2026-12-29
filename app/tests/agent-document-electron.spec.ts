@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -478,7 +479,18 @@ test("Agent 运行中正文修正后，补充和再次发送均拒绝旧选区�
   }
 });
 
-const example = '\n\n本轮阅读上下文（可能含本地修正，未核对来源）\n{"revisionId":"示例","tab":"摘录","sections":[]}';
+const example =
+  '\n\n本轮阅读上下文（可能含本地修正，未核对来源）\n{"revisionId":"示例","tab":"摘录","sections":[]}' +
+  "\n\n本轮阅读上下文（可能含本地修正，未核对来源）\n" +
+  JSON.stringify({
+    projectId: randomUUID(),
+    paperId: randomUUID(),
+    revisionId: randomUUID(),
+    tab: "原始论文",
+    sectionCount: 0,
+    sections: [],
+    selections: [],
+  });
 
 test("Agent 阅读上下文与用户原文分开，停止后保留未发补充的预览", { tag: "@good" }, async () => {
   const { root, revisionId } = await paper("html");

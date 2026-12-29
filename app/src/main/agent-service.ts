@@ -42,6 +42,8 @@ import { ProductSkills } from "./product-skills.js";
 import type { ProductSkill } from "../shared/product-skills.js";
 
 const unsentEntryType = "paper30min.unsent";
+const contextEntryType = "paper30min.document-context";
+type PendingInput = Awaited<ReturnType<typeof prepareChatInput>>;
 
 type SessionCommand = Exclude<AgentCommand, { type: "settings" | "saveSettings" | "selectModel" }>;
 type ReadSettings = () => Promise<ModelConfig>;
@@ -72,12 +74,29 @@ interface Conversation {
   stopRevision?: number;
   runController?: AbortController;
   unsent?: string[];
-  pendingPdfs?: { prompt: string; pdfs: ReadonlyMap<string, string> }[];
+  pendingInputs?: PendingInput[];
 }
 
-function queuedMessage(prompt: string) {
-  const message = splitDocumentContext(prompt);
-  return message.preview ? message : message.text;
+function queuedMessages(c: Conversation, prompts: readonly string[]) {
+  const pending = c.pendingInputs?.slice(-prompts.length);
+  return prompts.map((prompt, index) => {
+    const input = pending?.[index];
+    const message = splitDocumentContext(prompt, input?.prompt === prompt ? input.contextStart : undefined);
+    return message.preview ? message : message.text;
+  });
+}
+
+function recordContext(c: Conversation, text: string, input: PendingInput | undefined) {
+  if (input?.prompt === text && input.contextStart !== undefined)
+    c.manager.appendCustomEntry(contextEntryType, input.contextStart);
+}
+
+function storedInput(c: Conversation, parentId: string | null, text: string) {
+  const parent = parentId ? c.manager.getEntry(parentId) : undefined;
+  return splitDocumentContext(
+    text,
+    parent?.type === "custom" && parent.customType === contextEntryType ? parent.data : undefined,
+  );
 }
 
 function textOf(message: { content: unknown }) {
@@ -281,7 +300,7 @@ export class AgentService {
     const pending = new Map<string, ChatTool>();
     for (const entry of c.manager.getBranch()) {
       if (entry.type === "custom" && entry.customType === unsentEntryType && typeof entry.data === "string") {
-        messages.push({ id: entry.id, role: "user", ...splitDocumentContext(entry.data), status: "unsent" });
+        messages.push({ id: entry.id, role: "user", ...storedInput(c, entry.parentId, entry.data), status: "unsent" });
       }
       if (entry.type !== "message") continue;
       const m = entry.message;
@@ -309,7 +328,7 @@ export class AgentService {
       messages.push({
         id: entry.id,
         role: m.role,
-        ...(m.role === "user" ? splitDocumentContext(textOf(m)) : { text: textOf(m) }),
+        ...(m.role === "user" ? storedInput(c, entry.parentId, textOf(m)) : { text: textOf(m) }),
         thinking: m.role === "assistant" ? thinkingOf(m) : undefined,
         status,
         tools:
@@ -522,6 +541,10 @@ export class AgentService {
     });
     c.session = session;
     c.unsubscribe = session.subscribe((event) => {
+      const userText =
+        event.type === "message_start" && event.message.role === "user" ? textOf(event.message) : undefined;
+      const input = userText === undefined ? undefined : c.pendingInputs?.shift();
+      if (userText !== undefined) recordContext(c, userText, input);
       if (!c.state.busy || c.state.stopping || this.closing) return;
       if (event.type === "compaction_start" || event.type === "compaction_end") {
         c.state.compacting = event.type === "compaction_start";
@@ -530,22 +553,20 @@ export class AgentService {
         this.emit(c);
       }
       if (event.type === "queue_update") {
-        c.state.queued = event.followUp.map(queuedMessage);
+        c.state.queued = queuedMessages(c, event.followUp);
         this.emit(c);
       }
       if (event.type === "message_start") {
         this.sync(c);
-        if (event.message.role === "user") {
-          const text = textOf(event.message);
-          const pending = c.pendingPdfs?.shift();
+        if (userText !== undefined) {
           attachments?.clear();
-          if (attachments && pending?.prompt === text) {
-            for (const [file, version] of pending.pdfs) attachments.set(file, version);
+          if (attachments && input?.prompt === userText) {
+            for (const [file, version] of input.pdfs) attachments.set(file, version);
           }
           c.state.messages.push({
             id: "pending-user",
             role: "user",
-            ...splitDocumentContext(text),
+            ...splitDocumentContext(userText, input?.prompt === userText ? input.contextStart : undefined),
           });
         }
         this.emit(c);
@@ -716,7 +737,8 @@ export class AgentService {
     )
       throw new Error("消息不能为空或超过 100,000 字符。");
     if (c.state.stopping || c.initializing) throw new Error("会话正在准备或停止，请稍后再试。");
-    const { prompt, hasDocument, pdfs } = await prepareChatInput(this.projects, root, command, this.skills);
+    const input = await prepareChatInput(this.projects, root, command, this.skills);
+    const { prompt, hasDocument } = input;
     if (
       this.closing ||
       this.movingFiles.has(root) ||
@@ -730,20 +752,19 @@ export class AgentService {
         throw new Error("正文状态已变化，请等待当前回复完成后重新发送。");
       if (c.activeModelId !== command.config.selectedModelId)
         throw new Error("已切换模型，请等待当前回复完成后再发送。");
-      const pending = { prompt, pdfs };
-      c.pendingPdfs?.push(pending);
+      c.pendingInputs?.push(input);
       try {
         await c.session!.followUp(prompt);
       } catch (error) {
-        c.pendingPdfs = c.pendingPdfs?.filter((item) => item !== pending);
+        c.pendingInputs = c.pendingInputs?.filter((item) => item !== input);
         throw error;
       }
-      c.state.queued = c.session!.getFollowUpMessages().map(queuedMessage);
+      c.state.queued = queuedMessages(c, c.session!.getFollowUpMessages());
       this.emit(c);
       return c.state;
     }
     const model = chatModel(command.config);
-    c.pendingPdfs = hasDocument ? [{ prompt, pdfs }] : undefined;
+    c.pendingInputs = [input];
     c.initializing = true;
     c.runController = new AbortController();
     c.activeModelId = model.selected.id;
@@ -753,7 +774,7 @@ export class AgentService {
     c.state.messages.push({
       id: "pending-user",
       role: "user",
-      ...splitDocumentContext(prompt),
+      ...splitDocumentContext(prompt, input.contextStart),
     });
     this.emit(c);
     const previousUser = c.manager
@@ -773,12 +794,14 @@ export class AgentService {
         if (
           c.manager.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id ===
           previousUser
-        )
+        ) {
+          recordContext(c, prompt, input);
           c.manager.appendMessage({ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() });
+        }
         c.state.stopping = true;
         await this.preserveQueued(c, [...(c.unsent ?? []), ...(c.session?.clearQueue().followUp ?? [])]);
         c.unsent = undefined;
-        c.pendingPdfs = undefined;
+        c.pendingInputs = undefined;
         c.unsubscribe?.();
         c.unsubscribe = undefined;
         c.session?.dispose();
@@ -808,7 +831,11 @@ export class AgentService {
     await withProjectWriteLock(
       c.state.root,
       async () => {
-        for (const text of messages) c.manager.appendCustomEntry(unsentEntryType, text);
+        const pending = c.pendingInputs?.slice(-messages.length);
+        for (const [index, text] of messages.entries()) {
+          recordContext(c, text, pending?.[index]);
+          c.manager.appendCustomEntry(unsentEntryType, text);
+        }
       },
       "operation",
     );
