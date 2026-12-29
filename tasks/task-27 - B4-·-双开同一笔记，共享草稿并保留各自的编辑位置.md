@@ -1,15 +1,15 @@
 ---
 id: TASK-27
 title: B4 · 双开同一笔记，共享草稿并保留各自的编辑位置
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:51Z'
-updated_date: '2026-12-29T14:19:53Z'
+updated_date: '2026-12-29T14:26:54Z'
 field_updated_at:
-  status: '2026-12-27T09:02:44.061Z'
+  status: '2026-12-29T14:26:54.102Z'
   assignee: '2026-12-27T09:02:44.061Z'
-  content: '2026-12-29T14:19:53.141Z'
+  content: '2026-12-29T14:26:54.103Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -28,6 +28,13 @@ documentation:
   - doc-14
 decisions:
   - decision-10
+modified_files:
+  - app/src/renderer/App.tsx
+  - app/src/renderer/MarkdownDocument.tsx
+  - app/src/renderer/markdown.css
+  - app/src/renderer/useMarkdownDocuments.ts
+  - app/tests/desktop.spec.ts
+  - app/tests/markdown-views-electron.spec.ts
 type: feature
 ordinal: 11000
 workflow_history:
@@ -36,6 +43,10 @@ workflow_history:
   - at: '2026-12-27T09:02:44Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T14:26:54Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -46,10 +57,10 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 明确新开视图后，两栏显示同一份最新笔记和冲突状态。两边的光标、选区、阅读或编辑模式和滚动位置独立，输入法组合期间另一侧更新不打断输入。
-- [ ] #2 外部变化与本地编辑冲突时保留双方。保存、继续编辑或丢弃的结果在两侧一致，不发生重复覆盖。关闭一个副本不丢弃仍在使用的草稿，关闭最后一个视图时保护未保存内容。
-- [ ] #3 改名、移动后所有相关页签跟随新路径。文件缺失仍保留页签、路径和草稿，提供放回后重试、另开或关闭的选择。同名文件跨工程隔离。
-- [ ] #4 在 Windows Electron 核对双开笔记、组合输入、保存中切栏、外部冲突、移走再放回和关闭副本，记录两栏状态、实际落盘内容及未能实测的输入法范围。
+- [x] #1 明确新开视图后，两栏显示同一份最新笔记和冲突状态。两边的光标、选区、阅读或编辑模式和滚动位置独立，输入法组合期间另一侧更新不打断输入。
+- [x] #2 外部变化与本地编辑冲突时保留双方。保存、继续编辑或丢弃的结果在两侧一致，不发生重复覆盖。关闭一个副本不丢弃仍在使用的草稿，关闭最后一个视图时保护未保存内容。
+- [x] #3 改名、移动后所有相关页签跟随新路径。文件缺失仍保留页签、路径和草稿，提供放回后重试、另开或关闭的选择。同名文件跨工程隔离。
+- [x] #4 在 Windows Electron 核对双开笔记、组合输入、保存中切栏、外部冲突、移走再放回和关闭副本，记录两栏状态、实际落盘内容及未能实测的输入法范围。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -72,4 +83,12 @@ Ready PR #235，83f2ce4（c3a7b95 之上）。最终测试在确认 AxyB 后的�
 PR #235 在 83f2ce4 的 Windows CI 52433986400 出现移走文件后末视图关闭未请求确认，Ubuntu 通过。独立合流回归原本通过。按焦点切换与关闭另一副本同一事件重放，发现旧视图列表在关闭期间把已删除的副本重新登记，使最后一次关闭误判仍有其他副本。保留最后视图保护并回归。
 
 d9ad4cb 的旧页签同步在工作区提交关闭前跳过已接受关闭的视图，视图从页签列表消失后释放标记。按 CI 原鼠标点击路径单独复试 4 次均保留最后一栏的继续编辑、明确放弃和磁盘内容检查。强化回归在同一浏览器任务激活和关闭后台副本，旧版漏掉确认，修后通过。Windows 单进程桌面 19 项、非桌面 22 项、类型、架构、lint、凭据与格式通过。
+
+PR #235（d9ad4cb）通过最终增量独立审查与 Electron CI 52539079634 的 Ubuntu、Windows 检查，已合入 main 76aaa3f。Windows 专项 9、桌面 260 通过，仅 W2 既有 3 项环境跳过。独立验收在两分支合流树 5892971 通过 33 项非桌面与 45 次 Windows Electron 执行，含四个关键场景各两轮。合流版全跑 @good，24 非桌面、32 Windows 通过，另测 10 个窗口宽度均无锚点偏移。两栏改名后磁盘保留 AxyzwB，组合输入与另一侧撤销后混合换行精确保留为 A\r\nB\nC拼。移走文件后继续编辑可见原文xyz，放弃不改磁盘原文xy。分别复验后台选区、独立撤销、外部冲突、保存中换栏和同名文件跨工程隔离。Windows 用 Chromium CDP 模拟组合输入，未覆盖原生输入法候选窗。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+同一笔记可双开，草稿、保存和冲突状态共享，光标、选区、滚动和阅读或编辑模式分别保留。改名移动同步两栏，文件缺失可保留草稿重试或另开。修复组合输入与另一栏撤销时换行变化、快速关闭副本后跳过最后视图未保存确认。
+<!-- SECTION:FINAL_SUMMARY:END -->
