@@ -431,7 +431,11 @@ export function App() {
       const sourcePath = sourceDraft?.path;
       const checkSource = async () => {
         if (!sourceDraft) return;
-        if (!(await documents.sync(sourceDraft)) || sourceDraft.path !== sourcePath || sourceDraft.text !== sourceText)
+        if (
+          !(await documents.verify(sourceDraft)) ||
+          sourceDraft.path !== sourcePath ||
+          sourceDraft.text !== sourceText
+        )
           throw new Error("成果内容已变化，无法确认该处引用。");
         return sourceDraft.external ?? sourceDraft.file;
       };
@@ -460,17 +464,19 @@ export function App() {
         };
         const file = await read();
         if (!valid()) return file;
-        if (result.view) {
-          const current = await desktop.query({ type: "coreResolveAnchorLink", root, url });
-          if (current.revisionId !== result.revisionId) throw new Error("正文已更新，请重新定位。");
-        }
-        const { currentRevision } = await desktop.query({
-          type: "projectHead",
-          root,
-          expectedMarkdown: path && file ? { path, version: file.version } : undefined,
-        });
-        if (revisionChanged || currentRevision !== result.revisionId) throw new Error("正文已更新，请重新定位。");
-        if (documentChanged) throw new Error("成果内容已变化，无法确认该处引用。");
+        do {
+          documentChanged = false;
+          if (result.view) {
+            const current = await desktop.query({ type: "coreResolveAnchorLink", root, url });
+            if (current.revisionId !== result.revisionId) throw new Error("正文已更新，请重新定位。");
+          }
+          const { currentRevision } = await desktop.query({
+            type: "projectHead",
+            root,
+            expectedMarkdown: path && file ? { path, version: file.version } : undefined,
+          });
+          if (revisionChanged || currentRevision !== result.revisionId) throw new Error("正文已更新，请重新定位。");
+        } while (documentChanged && valid());
         return file;
       };
       const finish = (error?: string) => {
@@ -492,7 +498,7 @@ export function App() {
         const read = async (): Promise<MarkdownFile> => {
           if (!draft) return desktop.query({ type: "readMarkdown", root, path });
           if (
-            !(await documents.sync(draft)) ||
+            !(await documents.verify(draft)) ||
             documents.drafts.get(path) !== draft ||
             !draft.file ||
             [...draft.views.values()].some((view) => view.composition)

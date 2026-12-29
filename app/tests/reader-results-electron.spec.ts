@@ -555,6 +555,23 @@ async function settleResultResponses() {
   });
 }
 
+test("后台刷新与成果定位同时读取同一份笔记，定位使用最新读取结果", { tag: "@good" }, async () => {
+  const { left, right } = await openResultsWorkspace();
+  await resultAction(left, "跨段观察", "侧栏打开 2/2").click();
+  await expect(resultPreview(right).getByRole("link", { name: "再次" })).toBeFocused();
+  const gate = await holdResultQuery("readMarkdown");
+  try {
+    await resultAction(left, "跨段观察", "侧栏打开 1/2").click();
+    await expect.poll(() => gate.evaluate((state) => state.held)).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  } finally {
+    await gate.evaluate((state) => state.release());
+    await gate.dispose();
+  }
+  await expect(resultPreview(right).getByRole("link", { name: "首次" })).toBeFocused();
+  await expect(resultTab(left)).toHaveText("原始论文");
+});
+
 test("笔记反向定位等待正文核对时移走源文件，不激活正文", async () => {
   const { left, right, file, root } = await openResultsWorkspace();
   await resultAction(left, "跨段观察", "侧栏打开 2/2").click();

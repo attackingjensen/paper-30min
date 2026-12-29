@@ -316,16 +316,20 @@ test("工作区受管目录不能通过链接读写外部位置", async () => {
   await fs.mkdir(outside);
   await fs.writeFile(path.join(outside, "keep.txt"), "keep");
   await fs.symlink(outside, workspaceDir(), process.platform === "win32" ? "junction" : "dir");
-  const recovery = await openWorkspace(root, projectId);
-  expect(recovery.recovery).toMatchObject({
-    status: "choose",
-    options: [],
-    message: expect.stringContaining("安全访问"),
-  });
-  await expect(saveWorkspace(root, projectId, recovery.base, layout("不可写"))).rejects.toThrow(/安全访问/);
-  await expect(chooseWorkspace(root, projectId, recovery.base, null)).rejects.toThrow(/安全访问/);
-  expect(await fs.readdir(outside)).toEqual(["keep.txt"]);
-  expect(await fs.readFile(path.join(outside, "keep.txt"), "utf8")).toBe("keep");
+  try {
+    const recovery = await openWorkspace(root, projectId);
+    expect(recovery.recovery).toMatchObject({
+      status: "choose",
+      options: [],
+      message: expect.stringContaining("安全访问"),
+    });
+    await expect(saveWorkspace(root, projectId, recovery.base, layout("不可写"))).rejects.toThrow(/安全访问/);
+    await expect(chooseWorkspace(root, projectId, recovery.base, null)).rejects.toThrow(/安全访问/);
+    expect(await fs.readdir(outside)).toEqual(["keep.txt"]);
+    expect(await fs.readFile(path.join(outside, "keep.txt"), "utf8")).toBe("keep");
+  } finally {
+    await fs.unlink(workspaceDir());
+  }
 });
 
 test("首次保存中断留下完整孤儿，不能自动激活且可明确恢复", async () => {
