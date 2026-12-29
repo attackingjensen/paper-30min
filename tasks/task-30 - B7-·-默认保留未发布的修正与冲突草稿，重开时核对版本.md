@@ -1,9 +1,15 @@
 ---
 id: TASK-30
 title: B7 · 默认保留未发布的修正与冲突草稿，重开时核对版本
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T04:22:42Z'
+updated_date: '2026-12-29T17:35:11Z'
+field_updated_at:
+  status: '2026-12-29T17:35:11.929Z'
+  assignee: '2026-12-29T17:35:11.929Z'
+  content: '2026-12-29T17:35:11.930Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -29,6 +35,9 @@ ordinal: 14000
 workflow_history:
   - at: '2026-12-27T04:22:45Z'
     status: To Do
+  - at: '2026-12-29T17:35:11Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -44,3 +53,9 @@ workflow_history:
 - [ ] #3 保存失败或恢复数据损坏时明确提示，上一份完整记录仍可使用，提供复制或导出可取回内容的途径。不得因恢复失败清空输入。
 - [ ] #4 在 Windows Electron 复验默认保留、取消和明确丢弃，覆盖原文修正、来源冲突及 Markdown 外改冲突。对照保存中断、外部版本推进和恢复失败前后的输入、磁盘与当前正文。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+在 B6 会话中独立保存草稿索引与实际载荷，完整核对后再换恢复指针。按视图保留原文修正和来源冲突，Markdown 同文件共享。关闭默认保留，并提供取消、明确放弃和失败时复制。重启或搬迁时复核基线，旧选择不得自动套用。用中断、损坏、外部版本前进和 Windows Electron 关闭、重开验证三类输入与磁盘的一致性。
+<!-- SECTION:PLAN:END -->
