@@ -1,15 +1,15 @@
 ---
 id: TASK-35
 title: C5 · 新建时选择译文、纠正语言误判并查看翻译来源与费用
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:31Z'
-updated_date: '2026-12-29T15:08:12Z'
+updated_date: '2026-12-29T15:26:51Z'
 field_updated_at:
-  status: '2026-12-27T07:49:48.716Z'
+  status: '2026-12-29T15:26:51.472Z'
   assignee: '2026-12-27T07:49:48.716Z'
-  content: '2026-12-29T15:08:12.754Z'
+  content: '2026-12-29T15:26:51.472Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -26,6 +26,45 @@ documentation:
   - doc-13
 decisions:
   - decision-10
+modified_files:
+  - app/package-lock.json
+  - app/package.json
+  - app/src/main/agent-settings.ts
+  - app/src/main/core-commands.ts
+  - app/src/main/model-config.ts
+  - app/src/main/project-service.ts
+  - app/src/main/translation/model-request.ts
+  - app/src/main/translation/response-cache.ts
+  - app/src/main/translation/run.ts
+  - app/src/main/translation/store.ts
+  - app/src/renderer/AgentPanel.tsx
+  - app/src/renderer/App.tsx
+  - app/src/renderer/ArxivProjectDialog.tsx
+  - app/src/renderer/DocumentTabs.tsx
+  - app/src/renderer/TranslationTarget.tsx
+  - app/src/renderer/reader/FullReader.tsx
+  - app/src/renderer/reader/ReaderSentence.tsx
+  - app/src/renderer/reader/TranslationControls.tsx
+  - app/src/renderer/reader/translation-session.ts
+  - app/src/renderer/useModelCatalog.ts
+  - app/src/shared/contracts.ts
+  - app/src/shared/reader/position.ts
+  - app/src/shared/reader/translation-view.ts
+  - app/src/shared/translation/contracts.ts
+  - app/tests/arxiv-import-electron.spec.ts
+  - app/tests/fixtures/translation-server.ts
+  - app/tests/markdown-views-electron.spec.ts
+  - app/tests/pdf-import-electron.spec.ts
+  - app/tests/translation-boundary.spec.ts
+  - app/tests/translation-cache.spec.ts
+  - app/tests/translation-electron.spec.ts
+  - app/tests/translation-meta.spec.ts
+  - app/tests/translation-migrate.spec.ts
+  - app/tests/translation-run.spec.ts
+  - app/tests/translation-session.spec.ts
+  - app/tests/translation-store.spec.ts
+  - app/tests/translation-view.spec.ts
+  - app/tests/workspace-electron.spec.ts
 type: feature
 ordinal: 19000
 workflow_history:
@@ -34,6 +73,10 @@ workflow_history:
   - at: '2026-12-27T07:49:48Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T15:26:51Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -44,10 +87,10 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 PDF 和 arXiv 新建可选只读原文或中英目标语言，等原文可读才启动。支持纠正源语言误判，同语、未知、不支持或缺配置时不误发请求，保留原文和可用提示。
-- [ ] #2 显示目标语言、模型、服务、进度和潜在费用，能追溯局部重译的生成来源。已有有效译文不因配置变化失效，全文重译单独确认。
-- [ ] #3 同版本同目标不重复调度，自动补缺遵守配置、提示、停止和次数约束。离线重开和完整缓存回切不新增请求，失败保留旧结果和手动补译路径。
-- [ ] #4 Windows Electron 受控服务覆盖两种导入、纠错及切换语言与刷新交叠。分别复核 TASK-4 的卡在生成中和缺口未消失，核对请求、落盘与界面终态。
+- [x] #1 PDF 和 arXiv 新建可选只读原文或中英目标语言，等原文可读才启动。支持纠正源语言误判，同语、未知、不支持或缺配置时不误发请求，保留原文和可用提示。
+- [x] #2 显示目标语言、模型、服务、进度和潜在费用，能追溯局部重译的生成来源。已有有效译文不因配置变化失效，全文重译单独确认。
+- [x] #3 同版本同目标不重复调度，自动补缺遵守配置、提示、停止和次数约束。离线重开和完整缓存回切不新增请求，失败保留旧结果和手动补译路径。
+- [x] #4 Windows Electron 受控服务覆盖两种导入、纠错及切换语言与刷新交叠。分别复核 TASK-4 的卡在生成中和缺口未消失，核对请求、落盘与界面终态。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -86,4 +129,12 @@ d42869d 在新建选择时逐字段合入最新表单。目录延迟返回时旧
 上一条中 0817654 为临时本地提交。质量检查要求保留原右栏断言原句，最终 fc3d0e2 逐行检查左右栏，保留所有既有断言。类型、依赖使用、凭据、架构 204 模块、类型感知 lint、293 文件格式均过。独立验证在 bd65427 的真实构建中通过 25 项 Windows 及 48 次默认 100ms 动画压力，键盘打开后等菜单完全离开 DOM，右栏仍聚焦，原栏位置与脚注、副本关闭均符合预期。fc3d0e2 相比此构建只改手动重试测试。
 
 最终头 fc3d0e2 的非桌面复跑 757/757，脚注双开与笔记手动重试在双进程各四轮共 8/8。首次额外非桌面验证时 arxiv-transport 有 0 ms 的 Windows 进程异常退出 0xC0000409，未记录业务断言失败，拆组 20 项复验三轮通过。PR CI 52545321309 首次 Ubuntu 通过，Windows 专项 9 通过，桌面 264 通过、3 真实模型门控跳过、4 失败。三项在约一分钟内集中超时，名称及目录正确、界面处于创建处理中，同期启动和关闭也慢。另一次为 PDF 第 2 页放大至 150% 后页码显示 1。独立树原样串行三轮 12/12，另用真实查看器观测 40 轮缩放，预览页码、工具栏和落盘均为第 2 页。尚未确定初次异常的具体原因，保留原断言与原有时限，正复验并行场景和相同提交的 Windows CI。
+
+PR #234（fc3d0e2）已通过独立验收及增量审查，squash 合入 main 015035c，文件树与验收一致。Electron CI 52545321309 首次 Ubuntu 757 项通过，原提交重跑 Windows 专项 9 项和桌面 268 项通过，仅 W2 登记的 3 项跳过。先前四项失败原断言分单、双进程各三轮共 24/24 通过，另 6 次降低渲染速度的冷启动缩放保持第 2 页，屏幕与磁盘位置差小于 1 px。未修改验收时限或跳过条件，初次异常未能复现。最终头独立 Windows Electron 全量单进程 268 通过、3 项 W2 真实模型门控跳过、0 失败，另验笔记放回与末视图保护和菜单退场焦点 2/2。两栏共用单次任务，仅 2 次正文和 1 次元数据，左右独立滚动位置 314 与 652，切回缓存零新增调用。先前与双栏笔记合流后另验 33 非桌面、45 次桌面及 @good 历史回归 24 非桌面、32 桌面。受控服务下原文入口零翻译请求，arXiv 英译中 19 次正文和 1 次元数据，PDF 中译英 3 次正文。普通、工程刷新、窗口重聚焦各 2 次正文和 1 次元数据，剩余缺口手补共 4 次正文和 1 次元数据，落盘结束、运行停止、已就绪 2 句且缺口清零。原 TASK-4 历史偶发症状未稳定复现，已覆盖可控乱序与限次反例。语言识别不保证所有短句或混合语种，保留人工纠正。未使用付费模型或真实云解析。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+新建 PDF 和 arXiv 工程时可只读原文或选择中、英文译文。正文可用后按需启动，原文语言可纠正并保留。阅读时可核对运行模型、费用、进度及每条译文的生成来源，切换配置不会使现有译文失效。请求回执与刷新交叠、重复补译、文末跳动和创建表单覆盖均补了回归。新视图打开时保留对侧焦点，菜单退出不会再抢回焦点。
+<!-- SECTION:FINAL_SUMMARY:END -->
