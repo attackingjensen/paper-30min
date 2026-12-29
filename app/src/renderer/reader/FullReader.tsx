@@ -759,9 +759,13 @@ export function FullReader({
       const current = stateRef.current;
       if (revision && current?.root === root && current.revisionId === revision.revisionId) {
         refreshSidecars();
-        if (current.facts.pdfMissing) {
+        if (current.snapshot.kind === "pdf-parse") {
           const facts = await readSourceFacts(root, current.snapshot, current.context);
-          if (!disposed && !facts.pdfMissing) setState({ ...current, facts });
+          if (
+            !disposed &&
+            (facts.pdfMissing !== current.facts.pdfMissing || facts.pdfSha256 !== current.facts.pdfSha256)
+          )
+            setState({ ...current, facts });
         }
         return;
       }

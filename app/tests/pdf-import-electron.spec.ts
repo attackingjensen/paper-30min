@@ -930,6 +930,16 @@ test("pdf-import 读者重解析结果不明且原件丢失时仍可查记录，
   await page.getByRole("button", { name: "查看解析记录" }).click();
   await expect(pdfHistory().getByLabel("原任务号")).toBeEnabled();
   await expect(pdfHistory()).not.toContainText("恢复原始 PDF");
+  await page.keyboard.press("Escape");
+  await expect(pdfHistory()).toHaveCount(0);
+  const changed = Buffer.from(bytes);
+  changed[changed.length - 1] ^= 1;
+  await fs.writeFile(file, changed);
+  await page.getByRole("button", { name: "刷新工程", exact: true }).click();
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await expect(pdfHistory().getByLabel("原任务号")).toBeDisabled();
+  await expect(pdfHistory()).toContainText("恢复原始 PDF");
+  await fs.writeFile(file, bytes);
   await reopenFromHome();
   await page.getByRole("button", { name: "查看解析记录" }).click();
   await pdfHistory().getByLabel("原任务号").fill("job-electron-1");
