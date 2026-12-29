@@ -1,15 +1,15 @@
 ---
 id: TASK-36
 title: D1 · Agent 按当前正文回答并在发送前核对选区
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:40Z'
-updated_date: '2026-12-27T09:28:17Z'
+updated_date: '2026-12-29T01:49:26Z'
 field_updated_at:
-  status: '2026-12-27T06:50:03.984Z'
+  status: '2026-12-29T01:49:26.546Z'
   assignee: '2026-12-27T06:50:03.984Z'
-  content: '2026-12-27T09:28:17.893Z'
+  content: '2026-12-29T01:49:26.547Z'
 labels: []
 milestone: m-4
 dependencies: []
@@ -33,6 +33,26 @@ decisions:
 modified_files:
   - app/package.json
   - app/package-lock.json
+  - app/src/main/agent-service.ts
+  - app/src/main/agent-tools.ts
+  - app/src/main/annotations/commands.ts
+  - app/src/main/chat-materials.ts
+  - app/src/main/document-tool.ts
+  - app/src/main/pdf-tools.ts
+  - app/src/renderer/AgentMessage.tsx
+  - app/src/renderer/AgentPanel.tsx
+  - app/src/renderer/AgentReferences.tsx
+  - app/src/renderer/App.tsx
+  - app/src/renderer/reader/FullReader.tsx
+  - app/src/renderer/session-drafts.ts
+  - app/src/shared/chat-input.ts
+  - app/src/shared/chat-selection.ts
+  - app/src/shared/contracts.ts
+  - app/src/shared/document-text.ts
+  - app/src/shared/document/tree.ts
+  - app/src/shared/reader/selection.ts
+  - app/tests/agent-document-electron.spec.ts
+  - app/tests/session-drafts.spec.ts
 type: feature
 ordinal: 20000
 workflow_history:
@@ -41,6 +61,10 @@ workflow_history:
   - at: '2026-12-27T06:50:03Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T01:49:26Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -51,10 +75,10 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 普通讨论只提供当前页面和必要结构线索，按需读取当前版本的章节、句子、公式、表格和图注，标明降级内容。无需旧转录稿或完整 PDF，不自动附全文、写文件或登记核验。
-- [ ] #2 选区含原句、所属单元、章节和必要邻文，译文另附译文摘录与对应原文。可预览、移除或补充，切页不替换，明确发送前不请求模型。
-- [ ] #3 发送或补充消息前核对工程、正文与译文版本及摘录，变化时保留输入并提示重取。历史与分支保留当时版本和摘录，不把本地修正冒充来源。
-- [ ] #4 用受控模型在 Windows Electron 核对纯 HTML 和 PDF 工程的实际请求、原译文切换、正文更新、会话重开及无模型时的历史访问。
+- [x] #1 普通讨论只提供当前页面和必要结构线索，按需读取当前版本的章节、句子、公式、表格和图注，标明降级内容。无需旧转录稿或完整 PDF，不自动附全文、写文件或登记核验。
+- [x] #2 选区含原句、所属单元、章节和必要邻文，译文另附译文摘录与对应原文。可预览、移除或补充，切页不替换，明确发送前不请求模型。
+- [x] #3 发送或补充消息前核对工程、正文与译文版本及摘录，变化时保留输入并提示重取。历史与分支保留当时版本和摘录，不把本地修正冒充来源。
+- [x] #4 用受控模型在 Windows Electron 核对纯 HTML 和 PDF 工程的实际请求、原译文切换、正文更新、会话重开及无模型时的历史访问。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -81,4 +105,12 @@ D1 接入已发布当前正文和选区。初版 7 个受控模型新场景、37
 PR #229 4e37f94 复核章节顺序及跨公式译文选区，新增 Windows 重译后拒发旧摘录并保留输入。独立 17 非桌面、9 Windows 桌面和旧失败脚本通过，与 #230 组合静态、构建、53 非桌面及 12 桌面通过。首次 CI 52084208254 Ubuntu 通过，Windows 旧会话选择等待超时、R7 历史用户文字多出阅读上下文。暂停合并，排查跨会话持久化与模型输入边界。
 
 CI #229 大小写路径别名在本地复现写锁占用，改用规范 root，关窗前核对 Pi 回复实际落盘。R7 原断言未改，58ea318 分离显示文本与模型上下文，Windows 三项各连续通过 3 次、相关 19 桌面和 8 非桌面，另独立 10 桌面与 7 非桌面通过。完整合法 JSON 示例在无上下文时仍可能被误分类，已实测先红。正给自动附加部分记录独立来源标志。
+
+独立复核 1e79c15，#229 已 squash 为 45c3792，合并树与验收树一致。Windows Electron 受控模型 17/17，另跑 2 项工程路径别名与流式回复落盘反例均通过。HTML 与 PDF 讨论只携带当前版本、页面和至多 8 项章节提示，按需 read_document 分页读取（每次至多 12000 字符）、公式、表图与降级，只有显式附加 PDF 的该条消息读取附件。不自动传全文、写文件或登记来源。原文、译文和跨公式选区均在发送时核对工程、版本、摘录，切页、重译、停止时排队补充、会话重开、无模型历史和分支都已核对。用户手写完整/残缺 JSON 可原样重开，自动附加部分只凭会话元数据区分。独立静态、生产构建、架构 199 模块通过。123 项非桌面首轮 122 通过，agent-shutdown 启动 0ms 异常退出 0xc0000409，隔离连续 3 次通过。CI 52424263729 Ubuntu 732，Windows 9 加桌面 243 通过，沿用已有 3 项跳过。只使用受控服务，不含后续来源固定和授权写入。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+普通会话仅携带当前版本、页面和必要结构，可按需读取原文。原译文选区可预览、移除和补充，发送前复核；历史和分支保留当时摘录，用户手写内容原样显示。已合并 #229。
+<!-- SECTION:FINAL_SUMMARY:END -->
