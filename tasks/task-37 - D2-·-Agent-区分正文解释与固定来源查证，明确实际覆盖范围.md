@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:43Z'
-updated_date: '2026-12-29T16:02:11Z'
+updated_date: '2026-12-29T16:27:46Z'
 field_updated_at:
   status: '2026-12-29T16:02:11.064Z'
   assignee: '2026-12-29T16:02:11.064Z'
-  content: '2026-12-29T16:02:11.064Z'
+  content: '2026-12-29T16:27:46.703Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -58,3 +58,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 按任务记录固定来源实际读取范围和限制，区分正文讨论、原始 HTML、资产、PDF 与视觉证据。通过受控模型、Windows 桌面工具卡、落盘及取消失败用例验证，后续授权登记沿用本轮证据。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+已对接固定来源的 HTML、原始资产、PDF 阅读与本轮证据，3 项 Windows 实机专项通过，含跟进消息、正文推进和停止。正在收紧同字节不同 PDF 快照的身份校验，复跑 C3 与 D1 兼容。
+<!-- SECTION:NOTES:END -->
