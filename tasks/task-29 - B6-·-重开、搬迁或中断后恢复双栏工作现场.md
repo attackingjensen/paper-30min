@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:19Z'
-updated_date: '2026-12-29T16:01:57Z'
+updated_date: '2026-12-29T16:27:39Z'
 field_updated_at:
   status: '2026-12-29T16:01:57.854Z'
   assignee: '2026-12-29T16:01:57.855Z'
-  content: '2026-12-29T16:01:57.855Z'
+  content: '2026-12-29T16:27:39.188Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -57,3 +57,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 为格式 2 工程建立独立恢复会话，完整写入布局与各视图位置后切换恢复指针。兼容旧阅读记录。实测双栏重开、搬迁、损坏诊断、中断及竞争选择，保持正文版本不变。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+B6 已接入 Windows 客户端与恢复选择，对单栏兼容采用已提交记录向旧位置文件的单向投影。存储 17/17、实际独立子进程 3/3 通过，含占用拒写、正常释放与强制终止接管、双版本选择、搬迁及已发布文档/清单逐字节复核。客户端重启和故障专项验证中。
+<!-- SECTION:NOTES:END -->
