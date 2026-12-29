@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:41Z'
-updated_date: '2026-12-29T01:19:50Z'
+updated_date: '2026-12-29T15:40:24Z'
 field_updated_at:
   status: '2026-12-29T01:19:50.700Z'
   assignee: '2026-12-27T08:28:50.983Z'
-  content: '2026-12-29T01:19:50.701Z'
+  content: '2026-12-29T15:40:24.927Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -80,6 +80,8 @@ workflow_history:
 独立反例在单栏剩余页签时复现拖动 Delete 遮罩滞留。ef9e44f 按原实例是否仍在该栏撤销预览、动画并恢复滚动。正式 Windows 隐藏窗口工作区 12/12，另两条独立反例 2/2。最终独立复验 7 项桌面、两条反例均通过。背景失效落点不影响 Agent 草稿，再拖仍可分栏。PR #231 等待双平台 CI。
 
 最终 ef9e44f。实测 3 个页签 2+1 → 1+2 → 3，未增加副本。Markdown 滚动 340px、原文 420px、PDF 第 2 页和冲突、修正草稿保持。420px、560px、1440px 窗口涵盖边缘滚动、菜单、键盘和无效落点。独立 7+2 Windows 桌面，主控工作区 4 非桌面+12 桌面、原失败独立脚本 2/2。两平台 CI 52087342977 Ubuntu 732，Windows 9+234 通过，原 W2 环境跳过 3 项。与会话、PDF 更新阶段组合非桌面 734 通过。
+
+最终集成 015035c。隔离工作树全新 npm ci，npm run check:full 通过。非桌面 757/757，Windows Electron 双进程 268 通过、3 项 W2 真实模型环境跳过、0 失败，报告未发现不稳定用例。主线 CI 52552208981 首轮 Ubuntu、Windows 均通过。合并树 293 个文件格式通过，凭据检查通过。依赖审计 572 项，无高危或严重项，2 个低危与 2 个中危涉及的包版本与本批改动前相同。菜单、键盘与跨栏拖动均包含在最终回归。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
