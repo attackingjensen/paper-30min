@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:43Z'
-updated_date: '2026-12-29T16:27:46Z'
+updated_date: '2026-12-29T16:47:05Z'
 field_updated_at:
   status: '2026-12-29T16:02:11.064Z'
   assignee: '2026-12-29T16:02:11.064Z'
-  content: '2026-12-29T16:27:46.703Z'
+  content: '2026-12-29T16:47:05.903Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -19,6 +19,7 @@ references:
   - app/src/main/pdf-tools.ts
   - app/src/main/pdf/verification.ts
   - app/tests/pdf-tools.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/237
 documentation:
   - doc-3
   - doc-4
@@ -63,4 +64,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 已对接固定来源的 HTML、原始资产、PDF 阅读与本轮证据，3 项 Windows 实机专项通过，含跟进消息、正文推进和停止。正在收紧同字节不同 PDF 快照的身份校验，复跑 C3 与 D1 兼容。
+
+PR #237 头 e654d2e0b58d。来源读取及工具卡最初 758 项非桌面通过；25 项受控 Agent 桌面首次 23/25，2 项启动时异常与新增 3 项最终单跑全过。复现原始 HTML 含“任务已停止”会误报中止，改为结构化执行结果，保留 Pi 命令中止末行。最新主干重建后 PDF 契约 43 项、Windows 来源与中止回归 8 项通过；质量、架构、类型感知及依赖门通过。独立验证和 CI 进行中。
 <!-- SECTION:NOTES:END -->
