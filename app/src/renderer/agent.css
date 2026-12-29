@@ -198,6 +198,9 @@
 .tool-source {
   @apply tw:mb-2 tw:flex tw:max-w-full tw:items-center tw:gap-2 tw:p-1 tw:wrap-anywhere tw:text-accent-ink;
 }
+.tool-source-report {
+  @apply tw:mb-3 tw:space-y-1 tw:wrap-anywhere;
+}
 .tool-conflict label {
   @apply tw:mt-2 tw:block tw:text-danger;
 }

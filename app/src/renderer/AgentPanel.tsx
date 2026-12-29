@@ -566,6 +566,7 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
     | {
         artifacts?: string[];
         pdf?: { path: string; page: number; pageCount: number };
+        sourceReport?: { checked: string[]; unchecked: string[] };
         change?: { path: string; patch: string };
         conflict?: {
           base: string | null;
@@ -598,6 +599,9 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
             {{
               read: "读取文件",
               read_document: "读取当前正文",
+              read_source_html: "查阅固定 HTML 来源",
+              read_source_asset: "查阅来源原始图片",
+              read_source_pdf: "查阅固定 PDF 原页",
               read_pdf: "读取 PDF 原文",
               write: "写入文件",
               edit: "编辑文件",
@@ -630,6 +634,14 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
         {tool.status === "done" && details?.pdf && (
           <div className="tool-source">
             <FileText /> 来源 · {details.pdf.path} · 第 {details.pdf.page} 页，共 {details.pdf.pageCount} 页
+          </div>
+        )}
+        {details?.sourceReport && (
+          <div className="tool-source-report">
+            <div className="process-label">已查范围</div>
+            <div>{details.sourceReport.checked.join("；") || "无"}</div>
+            <div className="process-label">未查范围</div>
+            <div>{details.sourceReport.unchecked.join("；") || "无"}</div>
           </div>
         )}
         <div className="process-label">参数 · {tool.name}</div>
