@@ -611,6 +611,9 @@ export function App() {
       makeDefault: !preferences.defaultFolder,
     });
   }
+  function updateNewProject(fields: Partial<Extract<Dialog, { type: "create" }>>) {
+    setDialog((current) => (current?.type === "create" ? { ...current, ...fields } : current));
+  }
   async function newArxivProject() {
     dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!(await documents.mayLeave())) return;
@@ -1335,7 +1338,7 @@ export function App() {
                   value={dialog.name}
                   disabled={busy}
                   onChange={(e) => {
-                    setDialog({ ...dialog, name: e.target.value });
+                    updateNewProject({ name: e.target.value });
                     setError("");
                   }}
                   required
@@ -1353,14 +1356,14 @@ export function App() {
                 makeDefault={dialog.makeDefault}
                 busy={busy}
                 previewId="project-preview"
-                onParentChange={(parent) => setDialog({ ...dialog, parent })}
-                onDefaultChange={(makeDefault) => setDialog({ ...dialog, makeDefault })}
+                onParentChange={(parent) => updateNewProject({ parent })}
+                onDefaultChange={(makeDefault) => updateNewProject({ makeDefault })}
                 onError={setError}
               />
               <TranslationTargetField
                 value={dialog.language}
                 disabled={busy}
-                onChange={(language) => setDialog({ ...dialog, language })}
+                onChange={(language) => updateNewProject({ language })}
               />
             </>
           ) : dialog.type === "note" ? (

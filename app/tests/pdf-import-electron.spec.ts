@@ -466,6 +466,56 @@ test("pdf-import 新建选择英文，上传确认与翻译分开，正文可读
   }
 });
 
+test("pdf-import 保存位置返回时保留已修改的工程名称和阅读语言", { tag: "@good" }, async () => {
+  const gate = await desktop.evaluateHandle(
+    ({ dialog }, { source, parent }) => {
+      const pending = Promise.withResolvers<void>();
+      const original = dialog.showOpenDialog.bind(dialog);
+      const paths = [source, parent];
+      const state = {
+        held: false,
+        release() {
+          pending.resolve();
+          dialog.showOpenDialog = original;
+        },
+      };
+      dialog.showOpenDialog = async () => {
+        const selected = paths.shift()!;
+        if (selected === parent) {
+          state.held = true;
+          await pending.promise;
+        }
+        return { canceled: false, filePaths: [selected] };
+      };
+      return state;
+    },
+    { source: SAMPLE, parent: sandbox },
+  );
+  try {
+    await page.getByRole("button", { name: "从 PDF 新建工程", exact: true }).click();
+    await page.getByRole("button", { name: "选择位置", exact: true }).click();
+    await expect.poll(() => gate.evaluate((state) => state.held)).toBe(true);
+    const name = page.getByLabel("工程名称", { exact: true });
+    const target = page.getByLabel("新建后阅读");
+    const makeDefault = page.getByLabel("将此位置设为默认工程文件夹");
+    await name.fill("新工程名称");
+    await target.selectOption("en");
+    await makeDefault.uncheck();
+    await expect(page.getByLabel("完整工程路径")).toHaveText("尚未选择保存位置");
+    await gate.evaluate((state) => state.release());
+    await expect(page.getByLabel("完整工程路径")).toHaveText(path.join(sandbox, "新工程名称"));
+    await expect(name).toHaveValue("新工程名称");
+    await expect(target).toHaveValue("en");
+    await expect(makeDefault).not.toBeChecked();
+    await page.getByRole("button", { name: "创建工程", exact: true }).click();
+    await expect(confirmDialog()).toContainText("sample_paper.pdf");
+    expect(counts.posts).toBe(0);
+  } finally {
+    await gate.evaluate((state) => state.release());
+    await gate.dispose();
+  }
+});
+
 test("pdf-import 首页拒绝上传后重开可看原页，手动确认后正文可离线重开", async () => {
   const root = await createFromHome();
   await confirmDialog().getByRole("button", { name: "取消", exact: true }).click();

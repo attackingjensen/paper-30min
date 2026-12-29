@@ -443,6 +443,7 @@ test("translation 双栏切换同名服务，运行快照与局部重译保留�
 });
 
 test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、离线重开与不重复请求", { tag: "@good" }, async () => {
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 768));
   const { created, ids } = await englishProject("翻译工程", { long: true });
   const abstractHold = Promise.withResolvers<void>();
   const bodyHold = Promise.withResolvers<void>();
@@ -476,12 +477,14 @@ test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、�
     const bodySentence = reader.locator(`[data-sentence-id="${ids.bodySentence}"]`);
     await expect(bodySentence).toHaveAttribute("data-translation-status", "gap");
     await expect(bodySentence).toContainText("Translations appear unit by unit");
-    // 阅读位置稳定：滚到接近文末，使 body 单元成为视口锚点（摘要在上方）；
-    // 放行 body 后上方摘要译文已就绪、body 自身长度变化由锚点重对齐吸收。
-    const readerBox = (await reader.boundingBox())!;
+    const panel = readerPanel();
+    const readerBox = (await panel.boundingBox())!;
     await page.mouse.move(readerBox.x + readerBox.width / 2, readerBox.y + readerBox.height / 2);
     await page.mouse.wheel(0, 100000);
-    await page.waitForTimeout(300);
+    await expect
+      .poll(() => panel.evaluate((el) => el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1))
+      .toBe(true);
+    await expect(bodySentence).toBeInViewport();
     const anchorBefore = await page.evaluate(() => {
       const container = document.querySelector(".full-reader")!.parentElement!;
       const containerTop = container.getBoundingClientRect().top;
@@ -498,7 +501,8 @@ test("translation 语言切换渐进阅读：ready 译文、gap 原文回退、�
     bodyHold.resolve();
     await expect(bodySentence).toHaveAttribute("data-translation-status", "ready", { timeout: 30000 });
     await expect(bodySentence).toContainText("译文：Translations appear unit by unit");
-    await page.waitForTimeout(300);
+    await expect(reader.getByRole("button", { name: "停止翻译" })).toHaveCount(0);
+    await expect(reader.locator(".reader-translation-status")).toContainText("当前设置 · 受控翻译服务");
     const anchorAfter = await page.evaluate((anchorId) => {
       const container = document.querySelector(".full-reader")!.parentElement!;
       const element = document.querySelector(`[data-unit-id="${anchorId}"], [data-section-id="${anchorId}"]`)!;

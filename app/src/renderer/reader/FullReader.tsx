@@ -931,6 +931,7 @@ export function FullReader({
     const toolbar = container.querySelector(":scope > .toolbar");
     const top = () => toolbar?.getBoundingClientRect().bottom ?? container.getBoundingClientRect().top;
     const candidates = article.querySelectorAll<HTMLElement>("[data-block-id], [data-section-id]");
+    const feedback = article.querySelector<HTMLElement>(":scope > .reader-feedback")!;
     const overflowAnchor = container.style.overflowAnchor;
     container.style.overflowAnchor = "none";
 
@@ -1017,6 +1018,10 @@ export function FullReader({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
       if (location?.scrollTop !== container.scrollTop) align();
+      // 文末反馈收起时浏览器会先缩短滚动范围，锚点对齐已无法滚回原位。
+      const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
+      const height = feedback.offsetHeight;
+      feedback.style.minHeight = container.scrollTop > 0 && remaining < height ? `${height}px` : "";
       clearTimeout(timer);
       timer = setTimeout(save, 200);
     };
@@ -1031,6 +1036,7 @@ export function FullReader({
       container.removeEventListener("scroll", onScroll);
       if (!drafts.selectedTarget()) save();
       viewport.current = null;
+      feedback.style.minHeight = "";
       container.style.overflowAnchor = overflowAnchor;
     };
   }, [state, correctingUnit, drafts, translations]);
