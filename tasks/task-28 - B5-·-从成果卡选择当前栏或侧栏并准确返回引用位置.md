@@ -1,9 +1,15 @@
 ---
 id: TASK-28
 title: B5 · 从成果卡选择当前栏或侧栏并准确返回引用位置
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T04:22:14Z'
+updated_date: '2026-12-29T16:01:46Z'
+field_updated_at:
+  status: '2026-12-29T16:01:46.077Z'
+  assignee: '2026-12-29T16:01:46.077Z'
+  content: '2026-12-29T16:01:46.077Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -26,6 +32,9 @@ ordinal: 12000
 workflow_history:
   - at: '2026-12-27T04:22:17Z'
     status: To Do
+  - at: '2026-12-29T16:01:46Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -41,3 +50,9 @@ TASK-21、22 已交付单栏草稿一致性与精确往返。双栏中读者还�
 - [ ] #3 打开失败、文件移动、冲突草稿或正文已变时重新核对目标，无法确认明确提示。快速切栏或改换目标后，迟到的打开结果不能抢焦点或跳错页。
 - [ ] #4 在 Windows Electron 使用格式 2 工程从左右两侧验证偏好、显式选择、重复与失效引用、相交成果和往返，复核 TASK-21、22 已交付行为。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+沿用工作区按发起栏路由，区分本机默认偏好和单次明确选择。用格式 2 工程实测双向定位、重复和失效引用、草稿冲突与迟到读取，复核 TASK-21 与 22。
+<!-- SECTION:PLAN:END -->
