@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:14Z'
-updated_date: '2026-12-29T16:27:29Z'
+updated_date: '2026-12-29T16:33:56Z'
 field_updated_at:
   status: '2026-12-29T16:01:46.077Z'
   assignee: '2026-12-29T16:01:46.077Z'
-  content: '2026-12-29T16:27:29.674Z'
+  content: '2026-12-29T16:33:56.643Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -19,6 +19,7 @@ references:
   - app/src/renderer/App.tsx
   - app/src/renderer/MarkdownDocument.tsx
   - app/tests/reader-results-electron.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/236
 documentation:
   - doc-9
   - doc-8
@@ -61,4 +62,6 @@ TASK-21、22 已交付单栏草稿一致性与精确往返。双栏中读者还�
 
 <!-- SECTION:NOTES:BEGIN -->
 TASK-21/22 与 B5 的 Windows 生产构建测试 12/12，复现挂住第二次 readMarkdown、期间发布正文会沿用旧定位的问题，已让最终读取与正文、文件变更复核在同一次导航内完成；新增文件移走与迟到回链验证。check:fast、architecture、type-aware、依赖审计、最新 15 项成果/偏好/窗格契约通过。等待最终复核与 PR。
+
+PR #236 已在 feat/task-28-result-panes 推送 4f4338d5291f64f312962ab0f1011499884d7f6d。最终版补主进程在同一请求内核对成果磁盘版本和工程头，移走文件后无需等待 watcher 更新即可拒绝。生产构建、6 项 Windows 核心桌面重测、静态和依赖检查通过，等待独立验证和 Electron CI。
 <!-- SECTION:NOTES:END -->
