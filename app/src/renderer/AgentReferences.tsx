@@ -63,7 +63,7 @@ export function AgentReferences({
             </IconButton>
           </div>
           {"from" in preview ? (
-            <pre>{text.slice(preview.from, preview.to).trim()}</pre>
+            <pre>{preview.reference.excerpt}</pre>
           ) : (
             <>
               {preview.kind === "document" && <p>发送时只提供文档路径和版本，Agent 按需读取。</p>}

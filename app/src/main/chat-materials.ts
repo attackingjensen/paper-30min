@@ -1,8 +1,43 @@
 import path from "node:path";
-import type { ChatAttachment } from "../shared/chat-input.js";
-import type { Project, PdfSource } from "../shared/contracts.js";
+import { documentContextLabel, type ChatAttachment } from "../shared/chat-input.js";
+import type { AgentCommand, Project, PdfSource, ProjectHead } from "../shared/contracts.js";
+import { selectionContext, type ChatSelection } from "../shared/chat-selection.js";
+import { validateSelection } from "./annotations/commands.js";
+import { readCurrentContent, withProjectWriteLock } from "./project-core.js";
+import { readTranslationProjection } from "./translation/store.js";
+import { documentOutline } from "./document-tool.js";
 import type { ProjectService } from "./project-service.js";
 import { ProductSkills } from "./product-skills.js";
+
+async function checkedSelections(current: Awaited<ReturnType<typeof readCurrentContent>>, selections: ChatSelection[]) {
+  const { revision, root } = current;
+  const verified = [];
+  for (const item of selections) {
+    if (item?.projectId !== revision.projectId || item.paperId !== revision.paperId)
+      throw new Error("选区来自其他工程或论文。");
+    const { selection, tree } = await validateSelection(root, item.selection, current);
+    let translated;
+    if (item.blockTranslation) {
+      if (selection.originalAnchors[0].kind !== "block") throw new Error("译文块锚点无效。");
+      translated = await readTranslationProjection(root, revision.revisionId, item.blockTranslation.language);
+      if (
+        !translated.translationRevision ||
+        translated.translationRevision !== item.blockTranslation.translationRevision
+      )
+        throw new Error("译文块已更新。");
+    }
+    const excerpt = selectionContext(tree, selection, translated);
+    if (item.excerpt !== excerpt) throw new Error("选区摘录已变化。");
+    verified.push({
+      selection,
+      excerpt,
+      ...(translated && {
+        blockTranslation: { language: translated.language, translationRevision: translated.translationRevision },
+      }),
+    });
+  }
+  return verified;
+}
 
 export async function chatMaterials(
   projects: ProjectService,
@@ -20,12 +55,14 @@ export async function chatMaterials(
 export async function prepareChatInput(
   projects: ProjectService,
   root: string,
-  text: string,
-  attachments: ChatAttachment[] = [],
+  { text, tab, attachments = [], selections = [] }: Extract<AgentCommand, { type: "send" }>,
   skills = new ProductSkills(),
 ) {
-  if (!Array.isArray(attachments) || attachments.length > 50) throw new Error("每条消息最多包含 50 个附件。");
+  if (tab !== undefined && (typeof tab !== "string" || tab.length > 4096)) throw new Error("当前页签无效。");
+  if (!Array.isArray(attachments) || !Array.isArray(selections) || attachments.length + selections.length > 50)
+    throw new Error("每条消息最多包含 50 个附件。");
   const sections = [text];
+  const pdfs = new Map<string, string>();
   const seen = new Set<string>();
   for (const item of attachments) {
     if (!item || typeof item.value !== "string" || item.value.length > 4096) throw new Error("聊天附件无效。");
@@ -36,9 +73,11 @@ export async function prepareChatInput(
       const project = (await projects.dispatch({ type: "refresh", root })) as Project;
       if (!project.files.some((file) => !file.directory && file.path === item.value))
         throw new Error(`指定文档已缺失或移动：${item.value}`);
-      const version = /\.pdf$/i.test(item.value)
+      const pdf = /\.pdf$/i.test(item.value);
+      const version = pdf
         ? ((await projects.dispatch({ type: "readPdf", root, path: item.value })) as PdfSource).sha256
         : (await projects.readAgentFile(root, path.resolve(root, item.value))).version;
+      if (pdf) pdfs.set(item.value, version);
       const identity = project.manifest.paper.path === item.value ? project.manifest.paper.id : undefined;
       sections.push(
         `指定工程文档：${JSON.stringify(item.value)}${identity ? `（文档 ID：${identity}）` : ""}，发送时 SHA-256 ${version}。按需读取，未附加全文；后续读取若版本变化应说明。`,
@@ -50,5 +89,32 @@ export async function prepareChatInput(
       );
     } else throw new Error("未知的聊天附件类型。");
   }
-  return sections.join("\n\n");
+  const { currentRevision } = (await projects.dispatch({ type: "projectHead", root })) as ProjectHead;
+  const prompt = sections.join("\n\n");
+  if (!selections.length && (!currentRevision || tab === undefined))
+    return { prompt, hasDocument: !!currentRevision, pdfs, contextStart: undefined };
+  async function prepare() {
+    if (!currentRevision) throw new Error("正文未发布。");
+    const current = await readCurrentContent(root, currentRevision);
+    const context = {
+      tab: tab ?? "未打开页签",
+      projectId: current.revision.projectId,
+      paperId: current.revision.paperId,
+      revisionId: currentRevision,
+      ...documentOutline(current.documents.document),
+      selections: await checkedSelections(current, selections),
+    };
+    return {
+      prompt: prompt + documentContextLabel + JSON.stringify(context),
+      hasDocument: true,
+      pdfs,
+      contextStart: prompt.length,
+    };
+  }
+  if (!selections.length) return prepare();
+  try {
+    return await withProjectWriteLock(root, prepare, "operation");
+  } catch (error) {
+    throw new Error("工程、正文或译文与选区不符。请移除旧选区并重新选取，输入已保留。", { cause: error });
+  }
 }

@@ -2,6 +2,44 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 
 export type ChatAttachment = { kind: "document" | "skill"; value: string; label: string };
 
+export const documentContextLabel = "\n\n本轮阅读上下文（可能含本地修正，未核对来源）\n";
+
+export function splitDocumentContext(text: string, index: unknown) {
+  if (
+    typeof index === "number" &&
+    Number.isSafeInteger(index) &&
+    index >= 0 &&
+    text.startsWith(documentContextLabel, index)
+  ) {
+    try {
+      const context = JSON.parse(text.slice(index + documentContextLabel.length));
+      if (
+        typeof context?.projectId === "string" &&
+        typeof context.paperId === "string" &&
+        typeof context.revisionId === "string" &&
+        typeof context.tab === "string" &&
+        Number.isSafeInteger(context.sectionCount) &&
+        Array.isArray(context.sections)
+      ) {
+        const lines = [`当前页签  ${context.tab}`, `正文版本  ${context.revisionId}`, "可能含本地修正，未核对来源。"];
+        for (const section of context.sections) {
+          if (typeof section.title !== "string") return { text };
+          if (section.title) lines.push(section.title);
+        }
+        if (context.sectionCount > context.sections.length) lines.push(`… 共 ${context.sectionCount} 节`);
+        for (const item of context.selections ?? []) {
+          if (typeof item.excerpt !== "string") return { text };
+          lines.push("", item.excerpt);
+        }
+        return { text: text.slice(0, index), preview: lines.join("\n") };
+      }
+    } catch {
+      return { text };
+    }
+  }
+  return { text };
+}
+
 const sourceSnapshotLabel = "发送时的来源快照（选区为关注范围；正文请按位置 read，按需 read_pdf）：";
 const isLegacySourceLink = (href: string) =>
   /^paper:\/\/cite\/[a-f0-9]{32}$/.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && /#annotation=/.test(href));
