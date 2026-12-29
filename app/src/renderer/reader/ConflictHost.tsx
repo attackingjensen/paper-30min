@@ -7,7 +7,7 @@ import type { DocumentMergeResult, MergeConflict } from "../../shared/document/m
 import { createDocumentChangeset, documentNodeExcerpt } from "../../shared/document/changeset";
 import type { DocumentTree } from "../../shared/document/tree";
 import type { ImportDiagnostic } from "../../shared/arxiv";
-import type { ArxivUpdatePublishCommandResult } from "../../shared/contracts";
+import type { ArxivUpdatePublishCommandResult, ProjectRevisionRecord } from "../../shared/contracts";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
@@ -15,6 +15,13 @@ import { EmptyState, InlineMessage } from "../ui/Feedback";
 const desktop = window.desktop;
 
 type CandidateSummary = DocumentMergeResult & { root: string; sourceSnapshotId: string };
+
+export type SourcePreview = {
+  candidate: CandidateSummary;
+  warnings: ImportDiagnostic[];
+  baselineError?: string;
+  source: { kind: "arxiv"; canonicalId: string } | { kind: "pdf"; parseBatchId: string; label: string };
+};
 
 const conflictTypeLabels: Record<MergeConflict["type"], string> = {
   content: "内容冲突",
@@ -227,27 +234,24 @@ function Differences({ candidate, side }: { candidate: CandidateSummary; side: "
 export function ConflictHost({
   root,
   candidate,
-  sourceLabel,
+  source,
   warnings,
+  baselineError,
   currentTree,
-  onCandidateChange,
+  onChange,
   onClose,
   onPublished,
-}: {
+}: SourcePreview & {
   root: string;
-  candidate: CandidateSummary;
-  sourceLabel: string;
-  warnings: ImportDiagnostic[];
   currentTree: DocumentTree;
   /** 解决状态提升到 reader：revision 重读不重置已落盘的解决结果。 */
-  onCandidateChange: (next: CandidateSummary) => void;
+  onChange: (next: Partial<Pick<SourcePreview, "candidate" | "baselineError">>) => void;
   onClose: () => void;
   onPublished: (revisionId: string) => void;
 }) {
   const state = candidate;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [baselineBroken, setBaselineBroken] = useState(false);
   const [previewOrder, setPreviewOrder] = useState(false);
 
   const ordered = useMemo(() => {
@@ -272,7 +276,7 @@ export function ConflictHost({
         conflictId,
         choice,
       });
-      onCandidateChange(next);
+      onChange({ candidate: next });
     } catch (e) {
       setError((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
     } finally {
@@ -284,6 +288,18 @@ export function ConflictHost({
     setBusy(true);
     setError("");
     try {
+      if (source.kind === "pdf") {
+        const revision = await desktop.invoke<ProjectRevisionRecord>({
+          type: "corePdfPublishCandidate",
+          root,
+          revisionId: state.revisionId,
+          parseBatchId: source.parseBatchId,
+          baseRevision: state.baseRevision,
+          resolutions: Object.entries(state.resolutions).map(([conflictId, choice]) => ({ conflictId, choice })),
+        });
+        onPublished(revision.revisionId);
+        return;
+      }
       const result = await desktop.invoke<ArxivUpdatePublishCommandResult>({
         type: "coreArxivPublishCandidate",
         root,
@@ -292,16 +308,16 @@ export function ConflictHost({
         baseRevision: state.baseRevision,
       });
       if (!result.ok) {
-        setError(result.diagnostic.messageKey);
         if (/baseMismatch|baseRevision/.test(result.diagnostic.messageKey + result.diagnostic.code))
-          setBaselineBroken(true);
+          onChange({ baselineError: result.diagnostic.messageKey });
+        else setError(result.diagnostic.messageKey);
         return;
       }
       onPublished(result.revision.revisionId);
     } catch (e) {
       const message = (e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
-      setError(message);
-      if (/baseRevision/.test(message)) setBaselineBroken(true);
+      if (/baseRevision/.test(message)) onChange({ baselineError: message });
+      else setError(message);
     } finally {
       setBusy(false);
     }
@@ -311,7 +327,7 @@ export function ConflictHost({
     <Dialog open title="预览来源更新" className="source-candidate-dialog" allowDismiss={!busy} onClose={onClose}>
       <section className="conflict-host" aria-label="来源候选冲突">
         <header className="conflict-header">
-          <strong>{sourceLabel}</strong>
+          <strong>{source.kind === "pdf" ? source.label : "arXiv " + source.canonicalId}</strong>
           <p className="conflict-baseline">
             本地版本 <code>{state.baseRevision.slice(0, 8)}</code> · 来源快照{" "}
             <code>{state.sourceSnapshotId.slice(0, 8)}</code> · 候选 <code>{state.revisionId.slice(0, 8)}</code>
@@ -333,9 +349,9 @@ export function ConflictHost({
           冲突 {ordered.length} 项，未解决 <strong>{unresolved.length}</strong> 项。
           {unresolved.length > 0 ? "全部逐项解决后才能发布。" : "全部已解决，可以预览并发布。"}
         </InlineMessage>
-        {baselineBroken && (
+        {baselineError && (
           <InlineMessage variant="error" className="conflict-error">
-            current 已被另一操作推进：已选解决结果保留，但不能套用到新基线。请基于新 current 重新构建候选。
+            当前正文已被另一操作推进。已选解决结果保留，但不能套用到新基线。请基于最新正文重新构建候选。{baselineError}
           </InlineMessage>
         )}
         {error && (
@@ -387,7 +403,7 @@ export function ConflictHost({
                 <div className="conflict-actions" role="group" aria-label={`解决冲突 ${conflict.id}`}>
                   <Button
                     type="button"
-                    disabled={busy || choice === "current"}
+                    disabled={busy || !!baselineError || choice === "current"}
                     aria-pressed={choice === "current"}
                     onClick={() => void resolve(conflict.id, "current")}
                   >
@@ -395,7 +411,7 @@ export function ConflictHost({
                   </Button>
                   <Button
                     type="button"
-                    disabled={busy || choice === "candidate"}
+                    disabled={busy || !!baselineError || choice === "candidate"}
                     aria-pressed={choice === "candidate"}
                     onClick={() => void resolve(conflict.id, "candidate")}
                   >
@@ -411,7 +427,7 @@ export function ConflictHost({
           <Button
             type="button"
             variant="primary"
-            disabled={busy || unresolved.length > 0 || baselineBroken}
+            disabled={busy || unresolved.length > 0 || !!baselineError}
             onClick={() => void publish()}
           >
             发布候选为新 current

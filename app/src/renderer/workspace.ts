@@ -6,6 +6,11 @@ export type DocumentAddress = { kind: "file"; path: string } | { kind: "paper" |
 export type WorkspaceTab = DocumentTab & DocumentAddress;
 export type Destination = { result: ResultTarget } | { location: ResultLocation } | { page: number };
 export type PaneId = "a" | "b";
+export type Side = "left" | "right";
+export type TabPlacement =
+  | { kind: "reorder"; index: number }
+  | { kind: "across"; index?: number }
+  | { kind: "split"; side: Side };
 
 export interface Pane {
   id: PaneId;
@@ -26,15 +31,21 @@ type Action =
   | { type: "focus"; id: PaneId }
   | { type: "activate"; id: PaneId; tab: WorkspaceTab; target?: Destination }
   | { type: "close"; key: string }
+  | { type: "move"; key: string; to: TabPlacement }
   | { type: "resize"; ratio: number }
   | { type: "rename"; from: string; to: string }
   | { type: "position"; key: string; position: NonNullable<DocumentTab["markdown"]> }
   | { type: "translation"; revisionId: string; language: string };
 
-export function newTab(address: DocumentAddress): WorkspaceTab {
+export function newTab(address: DocumentAddress, duplicate = false): WorkspaceTab {
   const title =
     address.kind === "file" ? address.path.split("/").at(-1)! : address.kind === "paper" ? "原始论文" : "笔记";
-  const key = address.kind === "file" ? crypto.randomUUID() : address.kind;
+  const key =
+    address.kind === "file"
+      ? crypto.randomUUID()
+      : address.kind === "paper" && duplicate
+        ? `paper:${crypto.randomUUID()}`
+        : address.kind;
   return { ...address, key, title };
 }
 
@@ -49,16 +60,8 @@ export function singlePane(tabs: WorkspaceTab[] = [], selected?: string): Worksp
 }
 
 export function workspaceSnapshot(workspace: Workspace): Pick<ReadingState, "tabs" | "active"> {
-  const selected = focusedPane(workspace).active;
-  let active = "";
-  const tabs = workspace.panes.flatMap((pane) =>
-    pane.tabs.map(({ kind, ...tab }) => {
-      const key = kind === "file" ? tab.key : kind;
-      if (selected === tab.key) active = key;
-      return { ...tab, key };
-    }),
-  );
-  return { tabs, active };
+  const tabs = workspace.panes.flatMap((pane) => pane.tabs.map(({ kind: _kind, ...tab }) => tab));
+  return { tabs, active: focusedPane(workspace).active };
 }
 
 export function focusedPane(workspace: Workspace) {
@@ -69,10 +72,10 @@ export function activeTab(pane: Pane) {
   return pane.tabs.find((tab) => tab.key === pane.active);
 }
 
-export function openDestination(workspace: Workspace, source: PaneId, address: DocumentAddress, side: boolean) {
+export function openDestination(workspace: Workspace, source: PaneId, address: DocumentAddress, side: boolean | "new") {
   const origin = workspace.panes.find((pane) => pane.id === source)!;
   const other = workspace.panes.find((pane) => pane.id !== source);
-  for (const pane of side ? [other, origin] : [origin, other]) {
+  for (const pane of side === "new" ? [] : side ? [other, origin] : [origin, other]) {
     if (!pane) continue;
     const matches = pane.tabs.filter((tab) => tab.kind === address.kind && tab.path === address.path);
     if (matches.length) {
@@ -97,6 +100,48 @@ function focus(workspace: Workspace, id: PaneId): Workspace {
   return { ...workspace, focused: id, recent };
 }
 
+function withoutTab(pane: Pane, key: string): Pane {
+  const tabs = pane.tabs.filter((tab) => tab.key !== key);
+  if (tabs.length === pane.tabs.length) return pane;
+  if (pane.active !== key) return { ...pane, tabs };
+  return { ...pane, tabs, active: tabs.at(-1)?.key ?? "", target: undefined };
+}
+
+function moveTab(workspace: Workspace, key: string, to: TabPlacement): Workspace {
+  const source = workspace.panes.find((pane) => pane.tabs.some((tab) => tab.key === key));
+  if (!source) return workspace;
+  const tab = source.tabs.find((tab) => tab.key === key)!;
+  const active = source.active === key;
+  if (to.kind === "reorder") {
+    if (to.index < 0 || to.index >= source.tabs.length || source.tabs[to.index] === tab) return workspace;
+    const tabs = source.tabs.filter((item) => item !== tab);
+    tabs.splice(to.index, 0, tab);
+    const panes = mapPanes(workspace, (pane) => (pane === source ? { ...pane, tabs } : pane));
+    return active ? focus({ ...workspace, panes }, source.id) : { ...workspace, panes };
+  }
+  const other = workspace.panes.find((pane) => pane !== source);
+  if (to.kind === "split" && (other || source.tabs.length === 1)) return workspace;
+  if (to.kind === "across" && !other) return workspace;
+
+  const tabs = other ? [...other.tabs] : [];
+  tabs.splice(to.kind === "across" ? (to.index ?? tabs.length) : 0, 0, tab);
+  const otherId = source.id === "a" ? "b" : "a";
+  const destination: Pane = {
+    id: active ? source.id : otherId,
+    tabs,
+    active: key,
+    target: active ? source.target : undefined,
+  };
+  const remaining: Pane = { ...withoutTab(source, key), id: active ? otherId : source.id };
+  const left = to.kind === "split" ? to.side === "left" : other === workspace.panes[0];
+  const panes: Workspace["panes"] = !remaining.tabs.length
+    ? [destination]
+    : left
+      ? [destination, remaining]
+      : [remaining, destination];
+  return focus({ ...workspace, panes }, destination.id);
+}
+
 export function workspaceReducer(workspace: Workspace, action: Action): Workspace {
   switch (action.type) {
     case "reset":
@@ -116,13 +161,10 @@ export function workspaceReducer(workspace: Workspace, action: Action): Workspac
         : [workspace.panes[0], { id, tabs: [tab], active: tab.key, target }];
       return focus({ ...workspace, panes }, id);
     }
+    case "move":
+      return moveTab(workspace, action.key, action.to);
     case "close": {
-      const remaining = mapPanes(workspace, (pane) => {
-        const tabs = pane.tabs.filter((tab) => tab.key !== action.key);
-        if (tabs.length === pane.tabs.length) return pane;
-        if (pane.active !== action.key) return { ...pane, tabs };
-        return { ...pane, tabs, active: tabs.at(-1)?.key ?? "", target: undefined };
-      });
+      const remaining = mapPanes(workspace, (pane) => withoutTab(pane, action.key));
       const [first, second] = remaining;
       const panes: Workspace["panes"] =
         second && !first.tabs.length ? [second] : !second?.tabs.length ? [first] : remaining;

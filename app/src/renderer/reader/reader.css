@@ -329,6 +329,16 @@ span.reader-warning {
 .reader-update-status span {
   @apply tw:flex-[1_1_200px] tw:wrap-anywhere;
 }
+.pdf-parse-records {
+  @apply tw:grid tw:gap-3 tw:p-4 tw:text-control tw:wrap-anywhere;
+}
+.pdf-parse-records section {
+  @apply tw:grid tw:min-w-0 tw:justify-items-start tw:gap-2 tw:rounded-control tw:p-3;
+  border: 1px solid var(--border);
+}
+.pdf-parse-records p {
+  @apply tw:m-0 tw:text-text-secondary;
+}
 .reader-translation-note {
   @apply tw:ml-1 tw:rounded-control tw:bg-info-soft tw:px-1 tw:text-[12px] tw:font-normal tw:text-text-secondary;
 }

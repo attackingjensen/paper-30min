@@ -7,8 +7,18 @@ import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
 import { releaseProjectWriter } from "../src/main/project-writer";
 import type { AgentSettings, ProjectQuery } from "../src/shared/contracts";
-import { choose, desktop, expectPdfRendered, fixture, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
+import {
+  choose,
+  desktop,
+  expectPdfRendered,
+  fixture,
+  page,
+  pdfPage,
+  registerDesktopFixture,
+  sandbox,
+} from "./desktop-fixture";
 import { selectionIds, testSelectionTree } from "./fixtures/document-selection";
+import { readerAction } from "./reader-actions";
 
 registerDesktopFixture();
 
@@ -63,8 +73,274 @@ async function openWorkspace() {
   await button("打开工程文件夹").click();
   await expect(pane("左").getByText("论文", { exact: true }).first()).toBeVisible();
   await button("工程文件").click();
-  return { left: pane("左"), right: pane("右") };
+  return { left: pane("左"), right: pane("右"), root };
 }
+
+async function dragTab(tab: Locator, target: Locator, fraction: number) {
+  await tab.hover();
+  const end = (await target.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(end.x + fraction * end.width, end.y + end.height / 2, { steps: 6 });
+}
+
+async function waitForPanelTransitions() {
+  await page.evaluate(async () => {
+    const transitions = [...document.querySelectorAll(".sidebar-slot, .right-slot, .frame")]
+      .flatMap((panel) => panel.getAnimations())
+      .filter((animation) => animation instanceof CSSTransition);
+    await Promise.all(transitions.map((animation) => animation.finished));
+  });
+}
+
+async function openNotes() {
+  for (const name of ["精解.md", "观察.md"]) {
+    await button(name).click();
+    await expect(selected(pane("左"))).toHaveText(name);
+  }
+  await expect(page.getByRole("tab")).toHaveText(["原始论文", "精解.md", "观察.md"]);
+}
+
+test("拖动页签重排、取消和跨栏保留阅读位置，窄窗移走末页收起空栏", async () => {
+  const { left, right } = await openWorkspace();
+  const tabs = page.getByRole("tab");
+  await dragTab(selected(left), main(left), 0.9);
+  await page.mouse.up();
+  await expect(right).toHaveCount(0);
+  await openNotes();
+  const preview = page.getByRole("article", { name: "Markdown 阅读" }).filter({ hasText: "实验观察" });
+  await preview.evaluate((element) => (element.scrollTop = 340));
+  const observation = page.getByRole("tab", { name: "观察.md" });
+  await dragTab(observation, tabs.first(), 0.2);
+  await page.mouse.up();
+  await expect(tabs).toHaveText(["观察.md", "原始论文", "精解.md"]);
+  await expect(observation).toBeFocused();
+  await dragTab(tabs.last(), tabs.nth(1), 0.2);
+  await page.mouse.up();
+  await expect(tabs).toHaveText(["观察.md", "精解.md", "原始论文"]);
+  await expect(selected(left)).toHaveText("观察.md");
+  await dragTab(tabs.last(), tabs.nth(1), 0.2);
+  await page.mouse.up();
+  await expect(tabs).toHaveText(["观察.md", "原始论文", "精解.md"]);
+  await dragTab(observation, main(left), 0.5);
+  await page.mouse.up();
+  await expect(right).toHaveCount(0);
+  await dragTab(observation, main(left), 0.1);
+  await expect(page.getByText("向左分栏")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("split-drop.png") });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(right).toHaveCount(0);
+  await expect(tabs).toHaveText(["观察.md", "原始论文", "精解.md"]);
+  await expect(preview).toHaveJSProperty("scrollTop", 340);
+  await dragTab(observation, main(left), 0.9);
+  await page.mouse.up();
+  await expect(left.getByRole("tab")).toHaveText(["原始论文", "精解.md"]);
+  await expect(selected(right)).toHaveText("观察.md");
+  await expect(observation).toBeFocused();
+  await expect(preview).toHaveJSProperty("scrollTop", 340);
+  await dragTab(tabs.first(), observation, 0.1);
+  await page.mouse.up();
+  await expect(right.getByRole("tab")).toHaveText(["原始论文", "观察.md"]);
+  await expect(selected(right)).toBeFocused();
+  await expect(selected(left)).toHaveText("精解.md");
+  await observation.click();
+  await expect(preview).toHaveJSProperty("scrollTop", 340);
+  await page.setViewportSize({ width: 560, height: 720 });
+  await expect(button("展开 Agent")).toBeVisible();
+  await waitForPanelTransitions();
+  await expect(observation).toBeInViewport({ ratio: 1 });
+  await dragTab(observation, right.getByRole("tablist"), 0.04);
+  await expect(right.getByRole("tab", { name: "原始论文" })).toBeInViewport({ ratio: 1 });
+  await page.mouse.up();
+  await expect(right.getByRole("tab")).toHaveText(["观察.md", "原始论文"]);
+  await selected(right).press("Shift+ArrowRight");
+  await expect(right.getByRole("tab")).toHaveText(["原始论文", "观察.md"]);
+  await dragTab(selected(left), main(right), 0.5);
+  await page.mouse.up();
+  await expect(right).toHaveCount(0);
+  await expect(tabs).toHaveText(["原始论文", "观察.md", "精解.md"]);
+  await expect(selected(left)).toBeFocused();
+  await selected(left).press("ArrowLeft");
+  await expect(preview).toHaveJSProperty("scrollTop", 340);
+});
+
+test("拖动中关闭来源页签后立刻撤销分栏预览，同栏其余页签仍能继续拖动", async () => {
+  const { left, right } = await openWorkspace();
+  await openNotes();
+  await selected(left).focus();
+  await dragTab(selected(left), main(left), 0.1);
+  await expect(page.getByText("向左分栏")).toBeVisible();
+  await page.keyboard.press("Delete");
+  await expect(left.getByRole("tab")).toHaveText(["原始论文", "精解.md"]);
+  await expect(page.getByText("向左分栏")).toHaveCount(0);
+  await expect(page.getByText("向右分栏")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(right).toHaveCount(0);
+  await expect(selected(left)).toBeFocused();
+  await dragTab(selected(left), main(left), 0.9);
+  await page.mouse.up();
+  await expect(selected(right)).toHaveText("精解.md");
+  await expect(selected(left)).toHaveText("原始论文");
+});
+
+test("拖动期间关闭来源窗格后恢复目标页签的滚动", async () => {
+  const { left, right } = await openWorkspace();
+  await openNotes();
+  await selected(left).press("Control+Shift+ArrowRight");
+  await page.setViewportSize({ width: 420, height: 720 });
+  await expect(button("展开左侧栏")).toBeVisible();
+  await waitForPanelTransitions();
+  const strip = left.getByRole("tablist");
+  const target = selected(left);
+  await expect(target).toHaveText("精解.md");
+  await expect(target).toBeInViewport({ ratio: 1 });
+  const scroll = await strip.evaluate((element) => element.scrollLeft);
+  expect(scroll).toBeGreaterThan(0);
+  const source = selected(right);
+  await source.focus();
+  await dragTab(source, strip, 0.04);
+  await expect.poll(() => strip.evaluate((element) => element.scrollLeft)).toBeLessThan(scroll);
+  await page.keyboard.press("Delete");
+  await expect(right).toHaveCount(0);
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 6; frame++) await new Promise<void>((done) => requestAnimationFrame(() => done()));
+  });
+  await page.mouse.up();
+  await expect(target).toBeInViewport({ ratio: 1 });
+  await expect(left.getByRole("tab")).toHaveText(["原始论文", "精解.md"]);
+});
+
+test("键盘及页签菜单分栏与跨栏保留冲突草稿，关闭后台页不打断编辑", async () => {
+  const { left, right, root } = await openWorkspace();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await selected(left).press("Control+Shift+ArrowLeft");
+  await expect(right).toHaveCount(0);
+  await openNotes();
+  await button("编辑").click();
+  const editor = page.getByRole("textbox", { name: "Markdown 源码" });
+  await editor.press("Control+Home");
+  await page.keyboard.insertText("本地草稿");
+  await fs.writeFile(path.join(root, "notes/观察.md"), "# 磁盘上的版本");
+  await expect(page.getByText("已暂停自动保存")).toBeVisible();
+  await selected(left).press("Shift+ArrowLeft");
+  await expect(page.getByRole("tab")).toContainText(["原始论文", "观察.md", "精解.md"]);
+  await expect(selected(left)).toBeFocused();
+  await button("所有页签").press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "向左移动一位" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(page.getByRole("tab")).toContainText(["观察.md", "原始论文", "精解.md"]);
+  await expect(selected(left)).toBeFocused();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(page.getByRole("tab")).toContainText(["原始论文", "观察.md", "精解.md"]);
+  await button("所有页签").press("Enter");
+  await page.getByRole("menuitem", { name: "向左分栏" }).click();
+  await expect(selected(left)).toBeFocused();
+  await expect(right.getByRole("tab")).toHaveText(["原始论文", "精解.md"]);
+  await expect(editor).toContainText("本地草稿");
+  await page.setViewportSize({ width: 560, height: 720 });
+  await left.getByRole("button", { name: "所有页签" }).press("ArrowDown");
+  const move = page.getByRole("menuitem", { name: "移到右侧窗格" });
+  await expect(move).toBeFocused();
+  await expect(page.getByRole("menu")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath("move-menu-560.png") });
+  await page.keyboard.press("Escape");
+  await expect(left.getByRole("button", { name: "所有页签" })).toBeFocused();
+  await expect(left.getByRole("tab")).toHaveCount(1);
+  await selected(left).press("Control+Shift+ArrowRight");
+  await expect(right).toHaveCount(0);
+  await expect(selected(left)).toBeFocused();
+  await expect(selected(left)).toBeInViewport({ ratio: 1 });
+  await expect(editor).toContainText("本地草稿");
+  await selected(left).press("Control+Shift+ArrowRight");
+  await expect(selected(right)).toBeFocused();
+  await expect(right.getByRole("tab")).toHaveCount(1);
+  await expect(editor).toContainText("本地草稿");
+  await expect(page.getByRole("tab")).toHaveCount(3);
+  await selected(right).press("Delete");
+  await button("继续编辑").click();
+  await expect(selected(right)).toBeFocused();
+  await expect(editor).toContainText("本地草稿");
+  await selected(left).press("Control+Shift+ArrowRight");
+  await expect(right.getByRole("tab")).toContainText(["观察.md", "精解.md"]);
+  await selected(right).press("Home");
+  await expect(editor).toContainText("本地草稿");
+  await editor.focus();
+  await button("关闭 精解.md").click();
+  await expect(editor).toBeFocused();
+  await button("关闭 原始论文").click();
+  await expect(right).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await expect(editor).toContainText("本地草稿");
+  await page.keyboard.insertText("继续");
+  await expect(editor).toContainText("本地草稿继续");
+  await selected(left).press("Delete");
+  await button("放弃并离开").click();
+  await expect(page.getByRole("tab")).toHaveCount(0);
+  await expect(main(left)).toContainText("尚未打开文档");
+  await expect(main(left)).toBeFocused();
+});
+
+test("移动原文修正页签后保留草稿和焦点，取消关闭后仍可继续修正", { tag: "@good" }, async () => {
+  const { left, right } = await openWorkspace();
+  await button("观察.md").click();
+  await expect(selected(left)).toHaveText("观察.md");
+  await selected(left).press("Home");
+  await readerAction(page, "修正原文");
+  await expect(page.getByRole("navigation", { name: "选择修正段落" }).getByRole("button").first()).toBeFocused();
+  const correction = page.getByRole("textbox", { name: /段落文字/ });
+  await correction.fill("调整中的原文");
+  await selected(left).press("ArrowRight");
+  await expect(selected(left)).toHaveText("观察.md");
+  await button("阅读导航").click();
+  await button("原始论文").click();
+  await expect(correction).toHaveValue("调整中的原文");
+  await expect(main(left)).toBeFocused();
+  await dragTab(selected(left), main(left), 0.08);
+  await page.mouse.up();
+  await expect(right.getByRole("tab")).toHaveText("观察.md");
+  await expect(selected(left)).toBeFocused();
+  await expect(correction).toHaveValue("调整中的原文");
+  await selected(right).focus();
+  await correction.click();
+  await expect(correction).toBeFocused();
+  await left.getByRole("button", { name: "所有页签" }).click();
+  await page.getByRole("menuitem", { name: "移到右侧窗格" }).click();
+  await expect(right).toHaveCount(0);
+  await expect(selected(left)).toBeFocused();
+  await expect(correction).toHaveValue("调整中的原文");
+  await selected(left).press("Delete");
+  await expect(page.getByRole("dialog", { name: "放弃未发布的修正" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(correction).toHaveValue("调整中的原文");
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await selected(left).press("Home");
+  await expect(selected(left)).toHaveText("观察.md");
+  await selected(left).press("Control+Shift+ArrowLeft");
+  await expect(right.getByRole("textbox", { name: /段落文字/ })).toHaveValue("调整中的原文");
+  await expect(selected(left)).toBeFocused();
+});
+
+test("PDF 翻页后立即移动页签保留当前页，往返后两栏阅读位置独立", async () => {
+  const { left, right } = await openWorkspace();
+  await button("阅读导航").click();
+  await button("在右侧打开 原始 PDF").click();
+  await expectPdfRendered();
+  await main(left).evaluate((element) => (element.scrollTop = 420));
+  const pages = page.getByRole("group", { name: "PDF 阅读工具" });
+  await main(right).press("ArrowRight");
+  await expect(pages).toContainText("2 / 2");
+  await selected(right).press("Control+Shift+ArrowLeft");
+  await expect(right).toHaveCount(0);
+  await expect(selected(left)).toBeFocused();
+  await expect(pdfPage()).toHaveValue("2");
+  await dragTab(selected(left), main(left), 0.9);
+  await page.mouse.up();
+  await expect(selected(right)).toBeFocused();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(main(left)).toHaveJSProperty("scrollTop", 420);
+  await expect(pages).toContainText("2 / 2");
+});
 
 test("双栏从左右两侧打开不同文档，复用页签并保留正文、笔记和 PDF 的位置", { tag: "@good" }, async () => {
   const { left, right } = await openWorkspace();

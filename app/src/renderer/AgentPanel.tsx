@@ -30,17 +30,19 @@ import { Button, IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
 import type { ChatAttachment } from "../shared/chat-input";
 import "./agent.css";
-import type { AgentCommand, ChatSession, ChatUpdate, ThinkingLevel, ChatTool } from "../shared/contracts";
+import type { AgentCommand, ChatSession, ChatUpdate, DocumentTab, ThinkingLevel, ChatTool } from "../shared/contracts";
 import { mergeChatUpdate } from "../shared/chat-updates";
 
 export function AgentPanel({
   root,
+  tab,
   onSettings,
   drafts,
   inputRef,
   onOpenFile,
 }: {
   root: string;
+  tab?: DocumentTab;
   onSettings: () => void;
   drafts: SessionDrafts;
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -230,6 +232,8 @@ export function AgentPanel({
         root,
         id: submitted.active,
         text,
+        tab: tab?.path || tab?.title || "未打开页签",
+        selections: submitted.selections.map(({ reference }) => reference),
         attachments,
       })
     ) {
@@ -327,7 +331,7 @@ export function AgentPanel({
                 <div className="thinking-content">{m.thinking}</div>
               </details>
             )}
-            <AgentMessage text={m.text} role={m.role} onError={setError} />
+            <AgentMessage text={m.text} preview={m.preview} role={m.role} onError={setError} />
             {m.tools?.map((tool) => (
               <ToolProcess key={tool.id} tool={tool} onOpenFile={onOpenFile} />
             ))}
@@ -353,7 +357,11 @@ export function AgentPanel({
             <span>
               <Clock3 /> 待补充
             </span>
-            <AgentMessage text={message} role="user" onError={setError} />
+            <AgentMessage
+              {...(typeof message === "string" ? { text: message } : message)}
+              role="user"
+              onError={setError}
+            />
           </div>
         ))}
         {(error || current?.error) && (
@@ -589,6 +597,7 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
           <span className="process-name">
             {{
               read: "读取文件",
+              read_document: "读取当前正文",
               read_pdf: "读取 PDF 原文",
               write: "写入文件",
               edit: "编辑文件",

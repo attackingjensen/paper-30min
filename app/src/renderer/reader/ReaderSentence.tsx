@@ -152,10 +152,6 @@ const AtomView = memo(function AtomView({
   end: number;
   onNavigate: (unitId: string) => void;
 }) {
-  const jump = (targetUnitId: string) => {
-    if (!document.querySelector(`[data-unit-id="${targetUnitId}"]`)) return;
-    onNavigate(targetUnitId);
-  };
   if (atom.kind === "math" || atom.kind === "inline-object") {
     if (atom.source.format === "latex") {
       return <InlineLatex id={atom.id} source={atom.source.value} start={start} end={end} />;
@@ -214,7 +210,7 @@ const AtomView = memo(function AtomView({
         data-start={start}
         data-end={end}
         aria-label={`脚注 ${atom.text}`}
-        onClick={() => jump(atom.targetUnitId)}
+        onClick={() => onNavigate(atom.targetUnitId)}
       >
         <sup>{atom.text}</sup>
       </button>
@@ -229,7 +225,7 @@ const AtomView = memo(function AtomView({
         data-atom-id={atom.id}
         data-start={start}
         data-end={end}
-        onClick={() => jump(atom.targetUnitId!)}
+        onClick={() => onNavigate(atom.targetUnitId!)}
       >
         {atom.text}
       </button>

@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useId, useState, useMemo } from "react";
 import type { ReaderProjection } from "../../shared/reader/projection";
 import type { ReadingPositionAnchor } from "../../shared/reader/position";
 import { resultIssues, type ResultCard, type ResultLocation, type ResultScan } from "../../shared/results";
@@ -47,6 +47,7 @@ export function useReaderResults(
   drafts: ResultDrafts,
   epoch: number,
 ) {
+  const viewId = useId();
   const [snapshot, setSnapshot] = useState<{ reader: typeof reader; scan?: ResultScan; error?: string } | null>(null);
   const scan = snapshot?.reader === reader ? snapshot.scan : undefined;
   const error = snapshot?.reader === reader ? (snapshot.error ?? "") : "";
@@ -54,7 +55,7 @@ export function useReaderResults(
     if (!reader) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      void window.desktop.query({ type: "coreResultCards", root, revisionId: reader.revisionId, drafts }).then(
+      void window.desktop.query({ type: "coreResultCards", root, revisionId: reader.revisionId, viewId, drafts }).then(
         (result) => {
           if (!active) return;
           setSnapshot({ reader, scan: result });
@@ -69,7 +70,7 @@ export function useReaderResults(
       window.clearTimeout(timer);
       active = false;
     };
-  }, [root, reader, drafts, epoch]);
+  }, [root, reader, viewId, drafts, epoch]);
   const groups = useMemo(
     () => (reader && scan ? groupCards(reader.projection, scan.cards) : new Map<string, ResultCard[]>()),
     [reader, scan],

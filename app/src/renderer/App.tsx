@@ -31,6 +31,7 @@ import type {
   OpenedProject,
   PdfSource,
   PdfPosition,
+  ReadingState,
 } from "../shared/contracts";
 import { FullReader, readPaper } from "./reader/FullReader";
 import { DocumentPane, FilePreview, OpenDocument, PaneDivider } from "./DocumentPane";
@@ -46,6 +47,7 @@ import {
   type DocumentAddress,
   type Pane,
   type PaneId,
+  type TabPlacement,
   type WorkspaceTab,
 } from "./workspace";
 import { usePanelLayout } from "./usePanelLayout";
@@ -160,8 +162,10 @@ export function App() {
     return ++navigationRequest.current;
   }
   const opening = useRef<Opening | null>(null);
+  const tabFocus = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     opening.current = null;
+    tabFocus.current = undefined;
   }, [panes]);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
   const confirmationReply = useRef<((confirmed: boolean) => void) | null>(null);
@@ -262,7 +266,7 @@ export function App() {
       }),
     setError,
   );
-  const positions = useRef<Record<string, Record<string, PdfPosition>>>({});
+  const positions = useRef(new Map<string, Required<Pick<ReadingState, "pdf" | "pdfViews" | "reader">>>());
   const agentViews = useRef(new Map<string, SessionDrafts>());
   function sessionDrafts(directory: string) {
     let drafts = agentViews.current.get(directory);
@@ -272,7 +276,6 @@ export function App() {
     }
     return drafts;
   }
-  const readerPositions = useRef<Record<string, ReadingPosition>>({});
   const saveWorkspace = useEffectEvent((root: string) => {
     void desktop
       .invoke({ type: "saveWorkspace", root, ...workspaceSnapshot(workspace) })
@@ -281,26 +284,26 @@ export function App() {
   useEffect(() => {
     if (root) saveWorkspace(root);
   }, [root, panes, focused]);
-  function savePosition(projectRoot: string, file: string, position: PdfPosition) {
-    (positions.current[projectRoot] ??= {})[file] = position;
+  function savePosition(projectRoot: string, tab: OpeningPdf["tab"], position: PdfPosition) {
+    const saved = positions.current.get(projectRoot)!;
+    saved.pdfViews[tab.key] = position;
+    saved.pdf[tab.path] = position;
     void desktop
       .invoke({
         type: "savePdfPosition",
         root: projectRoot,
-        path: file,
+        path: tab.path,
+        tab: tab.key,
         position,
       })
       .catch((e) => setError((e as Error).message));
   }
-  const saveReaderPosition = useCallback(
-    (projectRoot: string, position: ReadingPosition) => {
-      readerPositions.current[projectRoot] = position;
-      void desktop
-        .invoke({ type: "saveReaderPosition", root: projectRoot, tab: "paper", position })
-        .catch((e) => setError((e as Error).message));
-    },
-    [setError],
-  );
+  function saveReaderPosition(projectRoot: string, tab: string, position: ReadingPosition) {
+    positions.current.get(projectRoot)!.reader[tab] = position;
+    void desktop
+      .invoke({ type: "saveReaderPosition", root: projectRoot, tab, position })
+      .catch((e) => setError((e as Error).message));
+  }
 
   const run = useCallback(
     async <T,>(operation: () => Promise<T>): Promise<T | undefined> => {
@@ -413,11 +416,15 @@ export function App() {
     if (layout.overlay) setRight(false);
     dispatch({ type: "activate", id, tab });
   }
+  function moveTab(key: string, to: TabPlacement) {
+    if (to.kind !== "reorder" || panes.some((pane) => pane.active === key)) tabFocus.current = nextRequest();
+    dispatch({ type: "move", key, to });
+  }
 
   async function openDocument(
     address: DocumentAddress,
     source: PaneId,
-    side = false,
+    side: boolean | "new" = false,
     destination?: Destination | { url: string },
   ) {
     if (!root || root !== activeRoot.current) return;
@@ -425,7 +432,9 @@ export function App() {
     const valid = () => request === navigationRequest.current && root === activeRoot.current;
     const { id, tab: existing } = openDestination(workspace, source, address, side);
     setLoading({ id });
-    const tab = existing ?? newTab(address);
+    const tab = existing ?? newTab(address, side === "new");
+    const saved = positions.current.get(root)!;
+    const origin = panes.find((pane) => pane.id === source)!.active;
     const ready: Opening = { key: tab.key, request };
     try {
       const target =
@@ -451,6 +460,7 @@ export function App() {
         if (!valid()) return;
         if (!currentRevision) throw new Error("尚未发布正文。");
         ready.paper = await readPaper(root, currentRevision);
+        if (valid() && side === "new" && saved.reader[origin]) saved.reader[tab.key] = saved.reader[origin];
       } else if (!visible && tab.kind === "file") {
         const path = tab.path;
         if (isMarkdown(path)) {
@@ -461,7 +471,10 @@ export function App() {
           }
         } else if (/\.pdf$/i.test(path)) {
           const source = await desktop.query({ type: "readPdf", root, path });
-          if (valid()) setLoading({ id, pdf: { tab, target, source, finish } });
+          if (!valid()) return;
+          const position = side === "new" ? saved.pdfViews[origin] : saved.pdf[path];
+          if (!existing && position) saved.pdfViews[tab.key] = position;
+          setLoading({ id, pdf: { tab, target, source, finish } });
           return;
         } else ready.text = await desktop.query({ type: "read", root, path });
       }
@@ -493,19 +506,21 @@ export function App() {
     nextRequest();
     setFileRefresh({});
     const tab = newTab(original(pending ? `sources/${pending.sourceSnapshotId}/paper.pdf` : p.manifest.paper.path));
-    positions.current[p.root] = p.reading.pdf;
-    const savedReader = p.reading.reader?.paper;
-    if (savedReader) readerPositions.current[p.root] = savedReader;
+    const { pdf, pdfViews = {}, reader = {} } = p.reading;
+    positions.current.set(p.root, { pdf, pdfViews, reader });
     const restored: WorkspaceTab[] = [];
     for (const saved of p.reading.tabs) {
       if (saved.path) {
         if (p.files.some((file) => file.path === saved.path && !file.directory))
           restored.push({ ...saved, kind: "file", path: saved.path });
-      } else if (saved.key === "notes" || (saved.key === "paper" && !pending)) {
-        restored.push({ ...saved, kind: saved.key, path: undefined });
+      } else if (saved.key === "notes" || (!pending && (saved.key === "paper" || saved.key.startsWith("paper:")))) {
+        restored.push({ ...saved, kind: saved.key === "notes" ? "notes" : "paper", path: undefined });
       }
     }
     const initial = singlePane(restored.length ? restored : [tab], p.reading.active);
+    for (const { key, path } of initial.panes[0].tabs) {
+      if (path && pdf[path]) pdfViews[key] ??= pdf[path];
+    }
     dispatch({ type: "reset", workspace: initial });
     setSettingsState(null);
     return initial.focused;
@@ -534,8 +549,10 @@ export function App() {
     if (activeRoot.current !== root) return;
     const source = focusedPane(workspace);
     const other = panes.find((pane) => pane.id !== source.id);
-    if (request === navigationRequest.current && other && source.active === key && source.tabs.length === 1)
-      opening.current = { key: other.active, request };
+    if (request === navigationRequest.current && source.active === key) {
+      if (source.tabs.length === 1) opening.current = { key: other?.active ?? "", request };
+      else tabFocus.current = request;
+    }
     dispatch({ type: "close", key });
   }
   async function openProject(folder?: string) {
@@ -686,7 +703,7 @@ export function App() {
   }
   function retargetTabs(from: string, to: string) {
     documents.retarget(from, to);
-    const saved = positions.current[root!];
+    const saved = positions.current.get(root!)!.pdf;
     if (saved?.[from]) {
       saved[to] = saved[from];
       delete saved[from];
@@ -710,10 +727,11 @@ export function App() {
     panes[1] ?? (loading?.pdf && loading.id !== panes[0].id ? { id: loading.id, tabs: [], active: "" } : undefined);
   function renderPane(pane: Pane, index: number) {
     const { root, files } = project!;
+    const saved = positions.current.get(root)!;
     const current = activeTab(pane);
     const isFocused = focused === pane.id;
     const destination = isFocused ? pane.target : undefined;
-    const ready = opening.current?.key === current?.key ? opening.current : null;
+    const ready = opening.current?.key === pane.active ? opening.current : null;
     const missingCurrent = !!current?.path && !files.some((file) => file.path === current.path && !file.directory);
     const fileBusy = busy || loading?.id === pane.id;
     const external =
@@ -737,9 +755,9 @@ export function App() {
           target={target && "page" in target ? target : undefined}
           onReturn={managedOriginal && !pdfRecovery ? () => void openDocument({ kind: "paper" }, pane.id) : undefined}
           revision={`${readerRefresh}/${fileRefresh[path] ?? 0}`}
-          position={positions.current[root]?.[path]}
+          position={saved.pdfViews[tab.key]}
           onPosition={(position) => {
-            if (!preparing) savePosition(root, path, position);
+            if (!preparing) savePosition(root, tab, position);
           }}
         />
       );
@@ -761,6 +779,7 @@ export function App() {
             drafts={drafts}
             toolbarHost={readerToolbar}
             onClose={() => void closeTab(current.key)}
+            onNewView={() => void openDocument(current, pane.id, "new")}
             root={root}
             epoch={readerRefresh}
             initialLanguage={initialLanguage}
@@ -776,14 +795,14 @@ export function App() {
             }
             unsavedDrafts={documents.unsavedDrafts}
             onOpenResult={(path, location) => void openDocument({ kind: "file", path }, pane.id, false, { location })}
-            resultTarget={destination && "result" in destination ? destination.result : undefined}
+            resultTarget={pane.target && "result" in pane.target ? pane.target.result : undefined}
             onLocateResult={(card) =>
               void openDocument({ kind: "paper" }, pane.id, false, { url: card.occurrences[0].url }).catch(
                 (error: Error) => setError(error.message),
               )
             }
-            savedPosition={readerPositions.current[root] ?? null}
-            onPosition={(position) => saveReaderPosition(root, position)}
+            savedPosition={saved.reader[current.key] ?? null}
+            onPosition={(position) => saveReaderPosition(root, current.key, position)}
             onAsk={(action) => {
               sessionDrafts(root).ask(action);
               setRight(true);
@@ -872,11 +891,14 @@ export function App() {
         key={pane.id}
         pane={pane}
         label={index ? "右侧窗格" : "左侧窗格"}
+        otherSide={panes[1] ? (index ? "left" : "right") : undefined}
         focused={isFocused}
         focusRequest={ready?.request}
+        tabFocus={isFocused ? tabFocus.current : undefined}
         drafts={documents.drafts}
         onFocus={() => focusPane(pane.id)}
         onSelect={(tab) => selectTab(pane.id, tab)}
+        onMove={moveTab}
         onClose={closeTab}
         pending={pending ? { tab: pending.tab, content: pdfView(pending.tab, pending) } : undefined}
         actions={
@@ -904,7 +926,15 @@ export function App() {
               </IconButton>
             )}
             {current && current.kind !== "paper" && (
-              <DocumentActions onExternal={external} onClose={() => void closeTab(current.key)} />
+              <DocumentActions
+                onExternal={external}
+                onNewView={
+                  current.path && /\.pdf$/i.test(current.path) && !missingCurrent && !fileBusy
+                    ? () => void openDocument(current, pane.id, "new")
+                    : undefined
+                }
+                onClose={() => void closeTab(current.key)}
+              />
             )}
           </div>
         }
@@ -1183,6 +1213,7 @@ export function App() {
             {right && <div className="panel-resizer right-resizer" {...layout.separator("right")} />}
             <div className="right-slot" inert={!right} aria-hidden={!right} onFocusCapture={nextRequest}>
               <AgentPanel
+                tab={current}
                 onOpenFile={openPath}
                 key={root}
                 root={root!}

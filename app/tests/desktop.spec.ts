@@ -2291,7 +2291,10 @@ test("UI 页签切换、窄窗菜单和文件弹窗保留焦点、附件及草�
   const selected = page.getByRole("tab", { selected: true });
   await button("刷新工程").click();
   await button("工程文件").click();
-  for (const name of names) await button(name).click();
+  for (const name of names) {
+    await button(name).click();
+    await expect(selected).toHaveText(name);
+  }
   const input = page.getByLabel("Agent 消息");
   await input.fill("解释这里 @摘录");
   await expect(page.getByRole("listbox", { name: "选择文档或 Skill" }).getByRole("option")).toHaveCount(1);

@@ -31,6 +31,7 @@ import "./reader.css";
 import type { DocumentTree } from "../../shared/document/tree";
 import { createRangeAnchor, type DocumentAnchor } from "../../shared/document/anchor";
 import type { ReaderSelection } from "../../shared/reader/reader-selection";
+import { selectionContext, type SelectionQuestion } from "../../shared/chat-selection";
 import type { AnnotationSidecar, TextAnnotation } from "../../shared/annotations/records";
 import type { AnnotationMutation } from "../../shared/annotations/commands";
 import { buildReaderProjection, type ReaderItem, type ReaderProjection } from "../../shared/reader/projection";
@@ -46,7 +47,7 @@ import { summarizeVerification, type VerificationRecord } from "../../shared/ver
 import { SourcePanel, sourcePanelFacts, type SourcePanelFacts } from "./SourcePanel";
 import { ReaderVerification } from "./ReaderVerification";
 import { CorrectionPage } from "./CorrectionPage";
-import { ConflictHost } from "./ConflictHost";
+import { ConflictHost, type SourcePreview } from "./ConflictHost";
 import { ReadingLanguage, TranslationControls, TranslationFeedback } from "./TranslationControls";
 import type { TranslationTarget } from "../TranslationTarget";
 import { TranslationSession, type TranslationRequest } from "./translation-session";
@@ -56,12 +57,25 @@ import { Dialog } from "../ui/Dialog";
 import { ReaderAnnotations, selectionExcerpt } from "./ReaderAnnotations";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
-import { useArxivUpdate, type ArxivPreview } from "./ArxivUpdates";
+import { useArxivUpdate } from "./ArxivUpdates";
+import { usePdfUpdate } from "./PdfUpdates";
 import type { TranslationProjection, TranslationRawProjection } from "../../shared/translation/contracts";
 import type { TranslationUnitView } from "../../shared/reader/translation-view";
 import type { TranslationStartCommandResult } from "../../shared/contracts";
 
 const desktop = window.desktop;
+const translationStarts = new Map<string, Promise<TranslationStartCommandResult>>();
+
+function runTranslation(request: Exclude<TranslationRequest, { type: "coreTranslationRead" | "coreTranslationStop" }>) {
+  if (request.type !== "coreTranslationStart") return desktop.invoke<TranslationStartCommandResult>(request);
+  const key = JSON.stringify([request.root, request.expectedBaseRevision, request.language]);
+  const pending = translationStarts.get(key);
+  if (pending) return pending;
+  const started = desktop.invoke<TranslationStartCommandResult>(request).finally(() => translationStarts.delete(key));
+  translationStarts.set(key, started);
+  return started;
+}
+
 /** raw block 白名单（与 document-core rawHtmlTags 一致）：渲染层独立消毒，
  * 不信任磁盘字节一定经过提交校验；只保留无属性结构标签，
  * 脚本、事件处理器、远端资源与样式一律不进入 DOM。 */
@@ -482,11 +496,22 @@ const ReaderBlocks = memo(function ReaderBlocks({
 
 interface SelectionToolbarState {
   range: Range;
-  quote: string;
-  context: string;
-  degraded: boolean;
-  view: "source" | "translation";
   selection: ReaderSelection | null;
+}
+
+async function readSourceFacts(root: string, snapshot: ReaderState["snapshot"], context: ProjectRevisionContext) {
+  let pdf = snapshot.kind === "pdf" ? snapshot : null;
+  if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
+    const parent = await desktop
+      .query({
+        type: "coreReadSource",
+        root,
+        sourceSnapshotId: snapshot.parentSourceSnapshotId,
+      })
+      .catch(() => null);
+    if (parent?.kind === "pdf") pdf = parent;
+  }
+  return sourcePanelFacts(snapshot, context.revision, pdf);
 }
 
 export async function readPaper(root: string, revision: ProjectRevisionContext["revision"]): Promise<ReaderState> {
@@ -508,17 +533,6 @@ export async function readPaper(root: string, revision: ProjectRevisionContext["
       revisionId: revision.revisionId,
     }),
   ]);
-  let pdf = snapshot.kind === "pdf" ? snapshot : null;
-  if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
-    const parent = await desktop
-      .query({
-        type: "coreReadSource",
-        root,
-        sourceSnapshotId: snapshot.parentSourceSnapshotId,
-      })
-      .catch(() => null);
-    if (parent?.kind === "pdf") pdf = parent;
-  }
   const projection = buildReaderProjection(tree);
   return {
     root,
@@ -527,7 +541,7 @@ export async function readPaper(root: string, revision: ProjectRevisionContext["
     projection,
     blocks: prepareBlocks(projection),
     index: buildSelectionIndex(projection),
-    facts: sourcePanelFacts(snapshot, context.revision, pdf),
+    facts: await readSourceFacts(root, snapshot, context),
     context,
     snapshot,
   };
@@ -539,6 +553,7 @@ export function FullReader({
   drafts,
   toolbarHost,
   onClose,
+  onNewView,
   root,
   epoch = 0,
   initialLanguage,
@@ -559,6 +574,7 @@ export function FullReader({
   drafts: CorrectionDrafts;
   toolbarHost: HTMLDivElement | null;
   onClose: () => void;
+  onNewView: () => void;
   epoch?: number;
   initialLanguage: TranslationTarget;
   onInitialLanguageRead: () => void;
@@ -569,7 +585,7 @@ export function FullReader({
   onLocateResult: (card: ResultCard) => void;
   originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
-  onAsk?: (action: { text: string }) => void;
+  onAsk?: (action: SelectionQuestion) => void;
   /** workspace 持久化的本窗格位置（挂载时快照）；恢复以锚点为权威。 */
   savedPosition?: ReadingPosition | null;
   /** 位置捕获回调：workspace 决定持久化时机；reader 不直接写文件。 */
@@ -604,9 +620,11 @@ export function FullReader({
   const [pagePrompt, setPagePrompt] = useState<string | number[] | null>(null);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
   const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedTarget);
+  const correctionFocus = useRef(false);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
-  const [preview, setPreview] = useState<ArxivPreview | null>(null);
+  const [preview, setPreview] = useState<SourcePreview | null>(null);
   const update = useArxivUpdate(state, setPreview);
+  const pdfUpdate = usePdfUpdate(state, setPreview);
   const [localEpoch, setLocalEpoch] = useState(0);
   const [translations] = useState(() => {
     const session = new TranslationSession();
@@ -661,7 +679,7 @@ export function FullReader({
           await desktop.invoke(request);
           next = translations.stopped(request);
         } else {
-          next = translations.completed(request, await desktop.invoke<TranslationStartCommandResult>(request));
+          next = translations.completed(request, await runTranslation(request));
         }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
@@ -761,8 +779,17 @@ export function FullReader({
       prepared.current = undefined;
       const revision = first?.context.revision ?? (await desktop.query({ type: "coreOpen", root })).currentRevision;
       if (disposed) return;
-      if (revision && stateRef.current?.root === root && stateRef.current.revisionId === revision.revisionId) {
+      const current = stateRef.current;
+      if (revision && current?.root === root && current.revisionId === revision.revisionId) {
         refreshSidecars();
+        if (current.snapshot.kind === "pdf-parse") {
+          const facts = await readSourceFacts(root, current.snapshot, current.context);
+          if (
+            !disposed &&
+            (facts.pdfMissing !== current.facts.pdfMissing || facts.pdfSha256 !== current.facts.pdfSha256)
+          )
+            setState({ ...current, facts });
+        }
         return;
       }
       setState(null);
@@ -846,16 +873,11 @@ export function FullReader({
       setToolbar(null);
       return;
     }
-    let quote = "";
-    let context = "";
-    let degraded = mapping.degraded.length > 0;
     let annotationSelection: ReaderSelection | null = null;
     if (mapping.ranges.length > 0) {
       try {
         const source = inTranslation ? null : createRangeAnchor(current.tree, mapping.ranges);
         const snapshot = source?.quote ?? translationQuote(translationIndex!, mapping.ranges);
-        quote = snapshot.text;
-        context = [snapshot.before, snapshot.text, snapshot.after].filter(Boolean).join("");
         if (mapping.degraded.length === 0) {
           if (inTranslation && translation?.translationRevision && language) {
             annotationSelection = {
@@ -882,19 +904,12 @@ export function FullReader({
           }
         }
       } catch {
-        // 映射与树/译文投影不一致（受损字节或投影已推进）：不伪造 quote，按降级处理。
-        degraded = true;
+        setToolbar(null);
+        return;
       }
     }
     setCopyError("");
-    setToolbar({
-      range,
-      quote,
-      context,
-      degraded: degraded || quote === "",
-      view: inTranslation ? "translation" : "source",
-      selection: annotationSelection,
-    });
+    setToolbar({ range, selection: annotationSelection });
   }, [active, state, language, translation, translationIndex]);
 
   useEffect(() => {
@@ -1028,15 +1043,66 @@ export function FullReader({
     viewport.current?.save();
   }, [language, translationState.sourceLanguage]);
 
+  function clearSelection() {
+    const selection = window.getSelection();
+    if (selection?.rangeCount && articleRef.current?.contains(selection.getRangeAt(0).commonAncestorContainer))
+      selection.removeAllRanges();
+  }
+
   function ask(mode: "解释" | "提问") {
-    if (!toolbar || !onAsk) return;
-    const target = toolbar.view === "translation" ? "译文" : "原文";
+    if (!toolbar || !onAsk || !state) return;
+    const { tree, revisionId } = state;
+    let selection = toolbar.selection;
+    let translatedBlock;
+    if (!selection) {
+      const blocks = Array.from(articleRef.current!.querySelectorAll<HTMLElement>("[data-block-id]")).filter(
+        (element) => toolbar.range.intersectsNode(element),
+      );
+      if (!blocks.length) return;
+      selection = {
+        baseRevision: revisionId,
+        originalAnchors: blocks.map((element) => ({ kind: "block", blockId: element.dataset.blockId! })),
+        view: { kind: "source" },
+      };
+      if (
+        translation?.translationRevision &&
+        blocks.some((block) =>
+          Array.from(
+            block.querySelectorAll(
+              '[data-translation-status]:not([data-translation-status="gap"]), [data-raw-translation-status]',
+            ),
+          ).some((node) => toolbar.range.intersectsNode(node)),
+        )
+      )
+        translatedBlock = translation;
+    }
+    const target = selection.view.kind === "translation" || translatedBlock ? "译文" : "原文";
     const header = mode === "解释" ? `请解释以下${target}选区：` : `关于以下${target}选区，我想提问：`;
-    const body = toolbar.quote
-      ? `> ${toolbar.quote.split("\n").join("\n> ")}\n\n（上下文：${toolbar.context}）`
-      : "（该选区包含无法精确映射的内容，已按块级锚点降级。）";
-    onAsk({ text: `${header}\n${body}\n\n` });
-    window.getSelection()?.removeAllRanges();
+    const quote = selectionExcerpt(selection);
+    const body = quote ? `> ${quote.split("\n").join("\n> ")}` : "（无法精确定位，已附整块内容。）";
+    try {
+      const excerpt = selectionContext(tree, selection, translatedBlock);
+      if (excerpt.length > 100000) throw new Error("选区过长，请缩小范围后重新选择。");
+      onAsk({
+        text: `${header}\n${body}\n\n`,
+        reference: {
+          projectId: state.context.revision.projectId,
+          paperId: tree.paperId,
+          selection,
+          excerpt,
+          ...(translatedBlock && {
+            blockTranslation: {
+              language: translatedBlock.language,
+              translationRevision: translatedBlock.translationRevision!,
+            },
+          }),
+        },
+      });
+    } catch (error) {
+      setCopyError((error as Error).message);
+      return;
+    }
+    clearSelection();
     setToolbar(null);
   }
 
@@ -1057,7 +1123,7 @@ export function FullReader({
       setAnnotationDraft(null);
       setAnnotationComment("");
       setToolbar(null);
-      window.getSelection()?.removeAllRanges();
+      clearSelection();
     } catch (error) {
       if (stateRef.current !== state) return;
       setAnnotationMessage((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
@@ -1067,7 +1133,7 @@ export function FullReader({
   }
 
   function draftAnnotation(selection: ReaderSelection, record?: TextAnnotation) {
-    window.getSelection()?.removeAllRanges();
+    clearSelection();
     setAnnotationDraft({ selection, ...(record ? { record } : {}) });
     setAnnotationComment(record?.comment ?? "");
     setAnnotationMessage("");
@@ -1081,7 +1147,7 @@ export function FullReader({
         : null,
     [state, verification],
   );
-  const jumpTo = useCallback((selector: string, range?: Range) => {
+  const jumpTo = useCallback((selector: string, range?: Range, focus = true) => {
     const article = articleRef.current;
     const container = article?.parentElement;
     const target = article?.querySelector<HTMLElement>(selector);
@@ -1094,8 +1160,10 @@ export function FullReader({
       : container.scrollTop + (range ?? target).getBoundingClientRect().top - top - 12;
     viewport.current?.save();
     if (!range) target.dataset.readerJumpTarget = "true";
-    target.setAttribute("tabindex", "-1");
-    target.focus({ preventScroll: true });
+    if (focus) {
+      target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+    }
     window.setTimeout(() => target.removeAttribute("data-reader-jump-target"), 2000);
     return target;
   }, []);
@@ -1122,7 +1190,7 @@ export function FullReader({
         setNotice({ text: "无法定位此处引用，请重新打开链接。", excerpt: target.view?.quote.text ?? null });
         return;
       }
-      jumpTo(positionAnchorSelector(resultAnchor(target)), first);
+      jumpTo(positionAnchorSelector(resultAnchor(target)), first, active);
     },
   });
 
@@ -1192,6 +1260,7 @@ export function FullReader({
     if (!unit) return;
     setToolbar(null);
     setConfirmRetranslateFull(false);
+    correctionFocus.current = true;
     drafts.select(unit);
   }
 
@@ -1230,7 +1299,13 @@ export function FullReader({
         <MessageSquareText aria-hidden />
         <span>批注{annotations.length ? ` · ${annotations.length}` : ""}</span>
       </Button>
-      <DocumentActions onClose={onClose}>
+      <DocumentActions
+        onClose={onClose}
+        onNewView={() => {
+          viewport.current?.save();
+          onNewView();
+        }}
+      >
         <Menu.Item
           className="choice-row"
           disabled={
@@ -1247,12 +1322,14 @@ export function FullReader({
           <FileSearch /> 来源与诊断
         </Menu.Item>
         {update.menu}
+        {pdfUpdate.menu}
       </DocumentActions>
     </>
   );
 
   const content = correctingUnit ? (
     <CorrectionPage
+      focusRequest={correctionFocus}
       root={root}
       drafts={drafts}
       tree={state.tree}
@@ -1408,14 +1485,17 @@ export function FullReader({
         </Dialog>
       )}
       {update.picker}
+      {pdfUpdate.dialog}
       {preview && (
         <ConflictHost
           root={root}
-          candidate={preview.candidate}
-          sourceLabel={"arXiv " + preview.canonicalId}
-          warnings={preview.warnings}
+          {...preview}
           currentTree={state.tree}
-          onCandidateChange={(candidate) => setPreview({ ...preview, candidate })}
+          onChange={(change) =>
+            setPreview((active) =>
+              active?.candidate.revisionId === preview.candidate.revisionId ? { ...active, ...change } : active,
+            )
+          }
           onClose={() => setPreview(null)}
           onPublished={() => {
             setPreview(null);
@@ -1443,6 +1523,7 @@ export function FullReader({
       />
       <footer className="reader-feedback">
         {update.feedback}
+        {pdfUpdate.feedback}
         <TranslationFeedback
           state={translationState}
           onSettings={onModelSettings}
@@ -1454,7 +1535,7 @@ export function FullReader({
       </footer>
       {active && toolbar && (
         <SelectionToolbar range={toolbar.range} onDismiss={dismissSelection}>
-          {toolbar.degraded && (
+          {!toolbar.selection && (
             <span className="reader-selection-degraded" role="note">
               含不可精确映射内容
             </span>
@@ -1490,19 +1571,19 @@ export function FullReader({
                       anchor: selectedSource,
                       fileName: facts.pdfFileName,
                     });
-                    window.getSelection()?.removeAllRanges();
+                    clearSelection();
                     setToolbar(null);
                   }}
                 >
                   登记核验
                 </Button>
               )}
-              {copyError && (
-                <InlineMessage variant="error" role="alert">
-                  {copyError}
-                </InlineMessage>
-              )}
             </>
+          )}
+          {copyError && (
+            <InlineMessage variant="error" role="alert">
+              {copyError}
+            </InlineMessage>
           )}
         </SelectionToolbar>
       )}

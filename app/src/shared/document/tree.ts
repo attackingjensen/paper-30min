@@ -268,6 +268,19 @@ function expectedSectionOrder(roots: string[], sections: DocumentTree["sections"
   return order;
 }
 
+export function* sectionsInReadingOrder(tree: DocumentTree) {
+  const seen = new Set<string>();
+  for (const block of tree.blocks) {
+    const section = tree.sections[block.sectionId] ?? invalid(`阅读块章节不存在：${block.sectionId}。`);
+    if (seen.has(section.id)) continue;
+    for (const id of sectionChain(section, tree.sections)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      yield tree.sections[id];
+    }
+  }
+}
+
 function validateSections(tree: DocumentTree) {
   const roots: string[] = [];
   const childOwners = new Map<string, string>();
@@ -287,17 +300,7 @@ function validateSections(tree: DocumentTree) {
   }
   if (!roots.length) invalid("至少需要一个根章节。");
 
-  const observed: string[] = [];
-  const seen = new Set<string>();
-  for (const block of tree.blocks) {
-    const section = tree.sections[block.sectionId] ?? invalid(`阅读块章节不存在：${block.sectionId}。`);
-    for (const id of sectionChain(section, tree.sections)) {
-      if (!seen.has(id)) {
-        seen.add(id);
-        observed.push(id);
-      }
-    }
-  }
+  const observed = Array.from(sectionsInReadingOrder(tree), (section) => section.id);
   const observedPosition = new Map(observed.map((id, index) => [id, index]));
   roots.sort((a, b) => observedPosition.get(a)! - observedPosition.get(b)!);
   if (!sameOrder(observed, expectedSectionOrder(roots, tree.sections)))
