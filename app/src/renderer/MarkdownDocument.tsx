@@ -2,8 +2,8 @@ import type { ResultLocation } from "../shared/results";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invertedEffects } from "@codemirror/commands";
-import { EditorState, StateField, StateEffect } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { ChangeSet, EditorState, StateField, StateEffect, Transaction } from "@codemirror/state";
+import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { markdownRenderer as renderer, matchingPaperLink, parseMarkdownPreview } from "../shared/markdown-references";
@@ -14,24 +14,85 @@ import { Button } from "./ui/Button";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
 
 const normalize = (text: string) => text.replace(/\r\n?|\n/g, "\n");
-// Keep original line endings in CM state, including the native undo/redo history.
-const restoreEndings = StateEffect.define<readonly string[]>();
+const originalEndings = (text: string) => text.match(/\r\n|\r|\n/g) ?? [];
+const receivedEndings = StateEffect.define<readonly string[]>();
+const deletedEndings = StateEffect.define<readonly string[]>();
 const lineEndings = StateField.define<readonly string[]>({
   create: () => [],
   update(value, transaction) {
-    const restored = transaction.effects.filter((effect) => effect.is(restoreEndings)).at(-1);
-    if (restored) return restored.value;
+    const received = transaction.effects.find((effect) => effect.is(receivedEndings));
+    if (received) return received.value;
     if (!transaction.docChanged) return value;
+    const restored = transaction.effects.flatMap((effect) => (effect.is(deletedEndings) ? effect.value : []));
     let next: string[] = [];
     let end = 0;
+    let index = 0;
     transaction.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
       const startLine = transaction.startState.doc.lineAt(from).number - 1;
-      next = next.concat(value.slice(end, startLine), Array<string>(inserted.lines - 1).fill(value[0] ?? "\n"));
+      next = next.concat(
+        value.slice(end, startLine),
+        Array.from({ length: inserted.lines - 1 }, () => restored[index++] ?? value[0] ?? "\n"),
+      );
       end = transaction.startState.doc.lineAt(to).number - 1;
     });
     return next.concat(value.slice(end));
   },
 });
+const rememberEndings = invertedEffects.of(({ startState, changes }) => {
+  const endings = startState.field(lineEndings);
+  const removed: string[] = [];
+  changes.iterChanges((from, to) => {
+    const start = startState.doc.lineAt(from).number - 1;
+    const end = startState.doc.lineAt(to).number - 1;
+    for (let line = start; line < end; line++) removed.push(endings[line]);
+  });
+  return removed.length ? [deletedEndings.of(removed)] : [];
+});
+
+function receive(pane: MarkdownView, changes: ChangeSet, text: string, endings: readonly string[]) {
+  if (pane.composition) {
+    pane.composition = pane.composition.compose(changes);
+    return;
+  }
+  const transaction = {
+    changes,
+    effects: receivedEndings.of(endings),
+    annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+  };
+  pane.text = text;
+  if (pane.live) pane.live.dispatch(transaction);
+  else if (pane.editor) {
+    pane.editor = pane.editor.update(transaction).state;
+    pane.cursor = pane.editor.selection.main.head;
+    pane.snapshot = pane.snapshot?.map(changes);
+  }
+}
+
+function publish(draft: MarkdownDraft, pane: MarkdownView, update: ViewUpdate) {
+  let { changes, state } = update;
+  const pending = pane.composition;
+  if (pending && !pending.empty) {
+    pane.composition = pending.map(changes, true);
+    changes = changes.map(pending);
+    const shared = update.startState.update({
+      changes: pending,
+      effects: receivedEndings.of(originalEndings(draft.text)),
+    }).state;
+    state = shared.update({
+      changes,
+      effects: update.transactions.flatMap((tr) => tr.effects.filter((effect) => effect.is(deletedEndings))),
+    }).state;
+  }
+  const previous = draft.text;
+  const endings = state.field(lineEndings);
+  let index = 0;
+  draft.text = state.doc.toString().replace(/\n/g, () => endings[index++]);
+  pane.text = draft.text;
+  for (const other of draft.views.values()) {
+    if (other !== pane && (other.composition || other.text === previous)) receive(other, changes, draft.text, endings);
+  }
+}
+
 function localPath(documentPath: string, href: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//") || href.includes("\\")) return null;
   const base = new URL("https://project/" + documentPath.split("/").map(encodeURIComponent).join("/"));
@@ -46,6 +107,10 @@ export function MarkdownDocument({
   pane,
   onChange,
   onSave,
+  onResolve,
+  onRetry,
+  onOtherFile,
+  onClose,
   onOpen,
   onPaperLink,
   target,
@@ -56,15 +121,17 @@ export function MarkdownDocument({
   pane: MarkdownView;
   onChange: () => void;
   onSave: () => void;
+  onResolve: (action: "save" | "discard") => void;
+  onRetry: () => void;
+  onOtherFile: () => void;
+  onClose: () => void;
   onOpen: (path: string) => void;
   onPaperLink: (url: string) => Promise<void>;
   target?: ResultLocation;
   onPosition: (position: { mode: MarkdownView["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const editor = useRef<EditorView | null>(null);
   const preview = useRef<HTMLElement>(null);
-  const [showConflict, setShowConflict] = useState(false);
   const [linkError, setLinkError] = useState("");
   const callbacks = useRef({ onChange, onSave, onPosition });
   callbacks.current = { onChange, onSave, onPosition };
@@ -80,25 +147,28 @@ export function MarkdownDocument({
   }, [flushPosition]);
   const readOnly = /^sources\//i.test(draft.path);
   const editing = !readOnly && pane.mode !== "read";
+  const ready = !draft.loading && !!draft.file;
   useLayoutEffect(() => {
-    if (!host.current || !editing || !draft.file) return;
+    if (!host.current || !editing || !ready) return;
+    function finishComposition() {
+      const pending = pane.composition;
+      if (!pending) return;
+      pane.composition = undefined;
+      if (!pending.empty) receive(pane, pending, draft.text, originalEndings(draft.text));
+      callbacks.current.onChange();
+    }
     const extensions = [
       basicSetup,
-      lineEndings.init(() => draft.text.match(/\r\n|\r|\n/g) ?? []),
-      invertedEffects.of((transaction) =>
-        transaction.docChanged ? [restoreEndings.of(transaction.startState.field(lineEndings))] : [],
-      ),
+      lineEndings.init(() => originalEndings(draft.text)),
+      rememberEndings,
       markdown(),
       EditorView.lineWrapping,
       EditorView.domEventHandlers({
-        compositionstart() {
-          draft.composing = true;
+        compositionstart(_, view) {
+          pane.composition = ChangeSet.empty(view.state.doc.length);
           callbacks.current.onChange();
         },
-        compositionend() {
-          draft.composing = false;
-          callbacks.current.onChange();
-        },
+        compositionend: finishComposition,
       }),
       EditorView.contentAttributes.of({
         "aria-label": "Markdown 源码",
@@ -125,11 +195,8 @@ export function MarkdownDocument({
         },
       }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          const endings = update.state.field(lineEndings);
-          let index = 0;
-          draft.text = update.state.doc.toString().replace(/\n/g, () => endings[index++]);
-          pane.text = draft.text;
+        if (update.docChanged && !update.transactions.some((tr) => tr.annotation(Transaction.remote))) {
+          publish(draft, pane, update);
           callbacks.current.onChange();
         }
         pane.editor = update.state;
@@ -153,7 +220,7 @@ export function MarkdownDocument({
     pane.text = draft.text;
     pane.editor = state;
     const view = new EditorView({ state, parent: host.current, scrollTo: snapshot });
-    editor.current = view;
+    pane.live = view;
     if (!snapshot) view.scrollDOM.scrollTop = pane.scroll;
     const scrolled = () => {
       pane.scroll = view.scrollDOM.scrollTop;
@@ -165,16 +232,13 @@ export function MarkdownDocument({
       pane.scroll = view.scrollDOM.scrollTop;
       view.scrollDOM.removeEventListener("scroll", scrolled);
       view.destroy();
-      editor.current = null;
-      if (draft.composing) {
-        draft.composing = false;
-        callbacks.current.onChange();
-      }
+      pane.live = undefined;
+      finishComposition();
     };
-  }, [pane, draft, editing, draft.loading, draft.revision, recordPosition]);
+  }, [pane, draft, editing, ready, draft.revision, recordPosition]);
   useLayoutEffect(() => {
     if (preview.current) preview.current.scrollTop = pane.readScroll;
-  }, [pane, pane.mode, draft.loading]);
+  }, [pane, pane.mode, ready]);
   useEffect(() => {
     window.addEventListener("beforeunload", flushPosition);
     return () => {
@@ -209,8 +273,8 @@ export function MarkdownDocument({
 
   const located = useRef<ResultLocation | null>(null);
   const previewVisible = readOnly || pane.mode !== "edit";
-  const previewReady = previewVisible && !draft.loading && !!draft.file;
-  const unreadable = !!draft.error && !isDirty(draft);
+  const previewReady = previewVisible && ready;
+  const unreadable = (!!draft.error || draft.external === null) && !isDirty(draft);
   useEffect(() => {
     if (!target || !previewReady || located.current === target) return;
     if (unreadable) {
@@ -232,7 +296,7 @@ export function MarkdownDocument({
         );
         if (index < 0) throw new Error("无法确认该处引用。");
         located.current = target;
-        if (editor.current?.hasFocus) return;
+        if (pane.live?.hasFocus) return;
         const link = links[index];
         link.focus({ preventScroll: true });
         link.scrollIntoView({ block: "center" });
@@ -243,26 +307,38 @@ export function MarkdownDocument({
     return () => {
       active = false;
     };
-  }, [root, draft, draft.text, target, previewReady, unreadable]);
+  }, [root, draft, draft.text, pane, target, previewReady, unreadable]);
 
   function switchMode(value: MarkdownView["mode"]) {
     flushSync(() => {
-      setShowConflict(false);
       pane.mode = value;
       flushPosition();
     });
     if (value === "read") preview.current?.focus({ preventScroll: true });
-    else editor.current?.focus();
+    else pane.live?.focus();
   }
   if (draft.loading) return <EmptyState role="status">正在读取文档…</EmptyState>;
+  const missing = draft.external === null && (
+    <InlineMessage variant="warning" className="markdown-notice" role="alert">
+      <span>
+        文件已被删除或移动。请将文件放回 <strong>{draft.path}</strong> 后重试。
+      </span>
+      <Button onClick={onRetry}>放回后重试</Button>
+      <Button onClick={onOtherFile}>另开文件</Button>
+      <Button onClick={onClose}>关闭此视图</Button>
+    </InlineMessage>
+  );
   if (!draft.file)
     return (
-      <InlineMessage variant="error" className="markdown-notice">
-        无法读取 {draft.path}。{draft.error} 请检查文件后刷新工程。
-      </InlineMessage>
+      missing || (
+        <InlineMessage variant="error" className="markdown-notice">
+          无法读取 {draft.path}。{draft.error} 请检查文件后刷新工程。
+        </InlineMessage>
+      )
     );
   const conflict = draft.external !== undefined;
   const dirty = isDirty(draft);
+  const saving = !!draft.pendingSave;
   return (
     <section className="markdown-document">
       <div className="markdown-actions">
@@ -285,59 +361,37 @@ export function MarkdownDocument({
         )}
         {!readOnly && (
           <span className="tw:text-muted" role="status">
-            {draft.saving ? "正在保存…" : conflict ? "已暂停自动保存" : dirty ? "未保存" : "已保存"}
+            {saving ? "正在保存…" : conflict ? "已暂停自动保存" : dirty ? "未保存" : "已保存"}
           </span>
         )}
       </div>
       {(draft.error || conflict || linkError) && (
         <div className="markdown-feedback">
-          {conflict ? (
-            <InlineMessage variant="warning" className="markdown-notice" role="alert">
-              <span>
-                {draft.external === null
-                  ? "文件已被删除或移动，你的内容仍保留在此标签中。请将文件放回原路径后刷新工程。"
-                  : "文档已在外部修改。你的编辑已保留，尚未覆盖磁盘文件。"}
-              </span>
-              <Button aria-expanded={showConflict} onClick={() => setShowConflict(!showConflict)}>
-                {showConflict ? "收起对照" : "查看双方内容"}
-              </Button>
-              {showConflict && !readOnly && (
-                <Button onClick={() => switchMode(editing ? pane.mode : "edit")}>返回编辑器</Button>
+          {missing}
+          {draft.external && (
+            <MarkdownConflict
+              key={pane.mode}
+              text={draft.text}
+              disk={draft.external.text}
+              saving={saving}
+              onEdit={() => switchMode(editing ? pane.mode : "edit")}
+              onResolve={onResolve}
+            />
+          )}
+          {draft.error && (
+            <InlineMessage variant="error" className="markdown-notice">
+              <span>{draft.error}</span>
+              {dirty && !conflict && (
+                <Button onClick={onSave} disabled={saving}>
+                  重试自动保存
+                </Button>
               )}
             </InlineMessage>
-          ) : (
-            draft.error && (
-              <InlineMessage variant="error" className="markdown-notice">
-                <span>{draft.error}</span>
-                {dirty && (
-                  <Button onClick={onSave} disabled={draft.saving}>
-                    重试自动保存
-                  </Button>
-                )}
-              </InlineMessage>
-            )
           )}
           {linkError && (
             <InlineMessage variant="error" className="markdown-notice">
               {linkError}
             </InlineMessage>
-          )}
-          {showConflict && conflict && (
-            <div className="markdown-conflict-inputs">
-              <label>
-                我的未保存内容
-                <textarea className="ui-input" aria-label="我的未保存内容" readOnly value={draft.text} />
-              </label>
-              <label>
-                当前磁盘内容
-                <textarea
-                  className="ui-input"
-                  aria-label="当前磁盘内容"
-                  readOnly
-                  value={draft.external?.text ?? "文件已不存在"}
-                />
-              </label>
-            </div>
           )}
         </div>
       )}
@@ -381,5 +435,61 @@ export function MarkdownDocument({
         )}
       </div>
     </section>
+  );
+}
+
+function MarkdownConflict({
+  text,
+  disk,
+  saving,
+  onEdit,
+  onResolve,
+}: {
+  text: string;
+  disk: string;
+  saving: boolean;
+  onEdit: () => void;
+  onResolve: (action: "save" | "discard") => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <InlineMessage variant="warning" className="markdown-notice" role="alert">
+        <span>文档已在外部修改。你的编辑已保留，尚未覆盖磁盘文件。</span>
+        <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "收起对照" : "查看双方内容"}
+        </Button>
+        {expanded && (
+          <>
+            <Button
+              onClick={() => {
+                setExpanded(false);
+                onEdit();
+              }}
+            >
+              返回编辑器
+            </Button>
+            <Button disabled={saving} onClick={() => onResolve("save")}>
+              保存我的版本
+            </Button>
+            <Button disabled={saving} onClick={() => onResolve("discard")}>
+              丢弃我的编辑
+            </Button>
+          </>
+        )}
+      </InlineMessage>
+      {expanded && (
+        <div className="markdown-conflict-inputs">
+          <label>
+            我的未保存内容
+            <textarea className="ui-input" aria-label="我的未保存内容" readOnly value={text} />
+          </label>
+          <label>
+            当前磁盘内容
+            <textarea className="ui-input" aria-label="当前磁盘内容" readOnly value={disk} />
+          </label>
+        </div>
+      )}
+    </>
   );
 }

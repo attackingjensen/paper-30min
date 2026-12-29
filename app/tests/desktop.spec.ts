@@ -2344,6 +2344,8 @@ test("UI 页签切换、窄窗菜单和文件弹窗保留焦点、附件及草�
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
   await more.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "在新视图中打开" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "在外部应用中打开" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "关闭当前页签" })).toBeFocused();
@@ -2762,7 +2764,9 @@ test("Markdown 保存中切换页签，往返设置并改名后仍在原位置�
     await editor.press("y");
     await editor.press("Control+s");
     await expect.poll(() => gate.evaluate((g) => g.held)).toBe(true);
-    const top = await scroll.evaluate((el) => {
+    await expect(editor).toContainText("AxyB");
+    const top = await scroll.evaluate(async (el) => {
+      await new Promise<number>(requestAnimationFrame);
       el.scrollTop = 1000;
       return el.scrollTop;
     });
