@@ -31,8 +31,6 @@ import type {
   OpenedProject,
   MarkdownFile,
   PdfSource,
-  PdfPosition,
-  ReadingState,
 } from "../shared/contracts";
 import { FullReader, readPaper } from "./reader/FullReader";
 import { DocumentPane, FilePreview, OpenDocument, PaneDivider } from "./DocumentPane";
@@ -43,7 +41,6 @@ import {
   openDestination,
   singlePane,
   workspaceReducer,
-  workspaceSnapshot,
   type Destination,
   type DocumentAddress,
   type Pane,
@@ -58,7 +55,9 @@ import { MarkdownDocument } from "./MarkdownDocument";
 import { AgentPanel } from "./AgentPanel";
 import { SessionDrafts } from "./session-drafts";
 import type { ParsingSettings, PdfParseTaskRecord } from "../shared/parsing";
-import type { ReadingPosition } from "../shared/reader/position";
+import { WorkspaceSession, type WorkspaceWarning } from "./workspace-session";
+import { WorkspaceRecoveryDialog } from "./WorkspaceRecoveryDialog";
+import type { WorkspaceRecovery } from "../shared/workspace";
 import { AgentSettingsForm } from "./AgentSettingsForm";
 import { ProductSkillsForm } from "./ProductSkillsForm";
 import { ParsingSettingsForm } from "./ParsingSettingsForm";
@@ -273,7 +272,9 @@ export function App() {
       }),
     setError,
   );
-  const positions = useRef(new Map<string, Required<Pick<ReadingState, "pdf" | "pdfViews" | "reader">>>());
+  const workspaceSession = useRef<WorkspaceSession | null>(null);
+  const [workspaceWarning, setWorkspaceWarning] = useState<WorkspaceWarning>();
+  const [workspaceChoice, setWorkspaceChoice] = useState<OpenedProject>();
   const agentViews = useRef(new Map<string, SessionDrafts>());
   function sessionDrafts(directory: string) {
     let drafts = agentViews.current.get(directory);
@@ -283,34 +284,9 @@ export function App() {
     }
     return drafts;
   }
-  const saveWorkspace = useEffectEvent((root: string) => {
-    void desktop
-      .invoke({ type: "saveWorkspace", root, ...workspaceSnapshot(workspace) })
-      .catch((error) => setError(error.message));
-  });
-  useEffect(() => {
-    if (root) saveWorkspace(root);
-  }, [root, panes, focused]);
-  function savePosition(projectRoot: string, tab: OpeningPdf["tab"], position: PdfPosition) {
-    const saved = positions.current.get(projectRoot)!;
-    saved.pdfViews[tab.key] = position;
-    saved.pdf[tab.path] = position;
-    void desktop
-      .invoke({
-        type: "savePdfPosition",
-        root: projectRoot,
-        path: tab.path,
-        tab: tab.key,
-        position,
-      })
-      .catch((e) => setError((e as Error).message));
-  }
-  function saveReaderPosition(projectRoot: string, tab: string, position: ReadingPosition) {
-    positions.current.get(projectRoot)!.reader[tab] = position;
-    void desktop
-      .invoke({ type: "saveReaderPosition", root: projectRoot, tab, position })
-      .catch((e) => setError((e as Error).message));
-  }
+  useLayoutEffect(() => {
+    if (root) workspaceSession.current!.update(workspace, documents.drafts);
+  }, [root, workspace, documents.drafts]);
 
   const run = useCallback(
     async <T,>(operation: () => Promise<T>): Promise<T | undefined> => {
@@ -444,7 +420,7 @@ export function App() {
     const { id, tab: existing } = openDestination(workspace, source, address, side);
     setLoading({ id });
     const tab = existing ?? newTab(address, side === "new");
-    const saved = positions.current.get(root)!;
+    const saved = workspaceSession.current!.positions;
     const origin = panes.find((pane) => pane.id === source)!.active;
     const ready: Opening = { key: tab.key, request };
     try {
@@ -455,7 +431,11 @@ export function App() {
       const sourcePath = sourceDraft?.path;
       const checkSource = async () => {
         if (!sourceDraft) return;
-        if (!(await documents.sync(sourceDraft)) || sourceDraft.path !== sourcePath || sourceDraft.text !== sourceText)
+        if (
+          !(await documents.verify(sourceDraft)) ||
+          sourceDraft.path !== sourcePath ||
+          sourceDraft.text !== sourceText
+        )
           throw new Error("成果内容已变化，无法确认该处引用。");
         return sourceDraft.external ?? sourceDraft.file;
       };
@@ -484,17 +464,19 @@ export function App() {
         };
         const file = await read();
         if (!valid()) return file;
-        if (result.view) {
-          const current = await desktop.query({ type: "coreResolveAnchorLink", root, url });
-          if (current.revisionId !== result.revisionId) throw new Error("正文已更新，请重新定位。");
-        }
-        const { currentRevision } = await desktop.query({
-          type: "projectHead",
-          root,
-          expectedMarkdown: path && file ? { path, version: file.version } : undefined,
-        });
-        if (revisionChanged || currentRevision !== result.revisionId) throw new Error("正文已更新，请重新定位。");
-        if (documentChanged) throw new Error("成果内容已变化，无法确认该处引用。");
+        do {
+          documentChanged = false;
+          if (result.view) {
+            const current = await desktop.query({ type: "coreResolveAnchorLink", root, url });
+            if (current.revisionId !== result.revisionId) throw new Error("正文已更新，请重新定位。");
+          }
+          const { currentRevision } = await desktop.query({
+            type: "projectHead",
+            root,
+            expectedMarkdown: path && file ? { path, version: file.version } : undefined,
+          });
+          if (revisionChanged || currentRevision !== result.revisionId) throw new Error("正文已更新，请重新定位。");
+        } while (documentChanged && valid());
         return file;
       };
       const finish = (error?: string) => {
@@ -516,7 +498,7 @@ export function App() {
         const read = async (): Promise<MarkdownFile> => {
           if (!draft) return desktop.query({ type: "readMarkdown", root, path });
           if (
-            !(await documents.sync(draft)) ||
+            !(await documents.verify(draft)) ||
             documents.drafts.get(path) !== draft ||
             !draft.file ||
             [...draft.views.values()].some((view) => view.composition)
@@ -611,21 +593,18 @@ export function App() {
     setPdf(pending ?? (p.pdfSourceSnapshotId ? { sourceSnapshotId: p.pdfSourceSnapshotId } : null));
     nextRequest();
     setFileRefresh({});
-    const tab = newTab(original(pending ? `sources/${pending.sourceSnapshotId}/paper.pdf` : p.manifest.paper.path));
-    const { pdf, pdfViews = {}, reader = {} } = p.reading;
-    positions.current.set(p.root, { pdf, pdfViews, reader });
-    const restored: WorkspaceTab[] = [];
-    for (const saved of p.reading.tabs) {
-      if (saved.path) {
-        if (isMarkdown(saved.path) || p.files.some((file) => file.path === saved.path && !file.directory))
-          restored.push({ ...saved, kind: "file", path: saved.path });
-      } else if (saved.key === "notes" || (!pending && (saved.key === "paper" || saved.key.startsWith("paper:")))) {
-        restored.push({ ...saved, kind: saved.key === "notes" ? "notes" : "paper", path: undefined });
-      }
-    }
-    const initial = singlePane(restored.length ? restored : [tab], p.reading.active);
-    for (const { key, path } of initial.panes[0].tabs) {
-      if (path && pdf[path]) pdfViews[key] ??= pdf[path];
+    const session = new WorkspaceSession(
+      p,
+      pending ? `sources/${pending.sourceSnapshotId}/paper.pdf` : undefined,
+      (warning) => {
+        if (workspaceSession.current === session) setWorkspaceWarning(warning);
+      },
+    );
+    workspaceSession.current = session;
+    setWorkspaceWarning(undefined);
+    const initial = session.initial;
+    if (p.workspace?.status === "ready") {
+      opening.current = { key: focusedPane(initial).active, request: navigationRequest.current };
     }
     dispatch({ type: "reset", workspace: initial });
     setSettingsState(null);
@@ -665,39 +644,43 @@ export function App() {
     dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const selected = folder ?? (await chooseProjectPath("folder", setError));
     if (!selected) return;
-    await run(async () => {
-      const p = await desktop.invoke<OpenedProject>({
-        type: "open",
-        root: selected,
+    await run(async () => resumeProject(await desktop.invoke<OpenedProject>({ type: "open", root: selected })));
+  }
+
+  async function resumeProject(p: OpenedProject) {
+    if (p.workspace?.status === "choose") {
+      setWorkspaceChoice(p);
+      return;
+    }
+    setWorkspaceChoice(undefined);
+    const { core, recentWarning, pdfSourceSnapshotId } = p;
+    const recovery = core?.importRecord?.arxiv;
+    if (core && core.manifest.paper.currentRevision === null && recovery) {
+      const pdfTasks = await desktop.query({ type: "corePdfTasks", root: core.root }).catch((error) => {
+        closeProject(core.root);
+        throw error;
       });
-      const { core, recentWarning, pdfSourceSnapshotId } = p;
-      const recovery = core?.importRecord?.arxiv;
-      if (core && core.manifest.paper.currentRevision === null && recovery) {
-        const pdfTasks = await desktop.query({ type: "corePdfTasks", root: core.root }).catch((error) => {
-          closeProject(core.root);
-          throw error;
-        });
-        setDialog({
-          type: "arxiv",
-          recovery: {
-            root: core.root,
-            input: recovery.reference.canonicalId,
-            name: p.manifest.name,
-            parent: core.root.replace(/[\\/][^\\/]+$/, ""),
-            reference: recovery.reference,
-            stage: recovery.stage,
-            diagnostic: recovery.diagnostic ?? null,
-            pdfTask: pdfTasks.find((task) => task.phase !== "candidate-complete") ?? null,
-          },
-        });
-      } else if (pdfSourceSnapshotId && p.session.state === "recovery") {
-        enter(p, await pendingPdf(p.root, pdfSourceSnapshotId));
-      } else {
-        enter(p);
-      }
-      if (recentWarning) setError(recentWarning);
-      else await reloadPreferences();
-    });
+      setDialog({
+        type: "arxiv",
+        recovery: {
+          root: core.root,
+          input: recovery.reference.canonicalId,
+          name: p.manifest.name,
+          parent: core.root.replace(/[\\/][^\\/]+$/, ""),
+          reference: recovery.reference,
+          stage: recovery.stage,
+          diagnostic: recovery.diagnostic ?? null,
+          pdfTask: pdfTasks.find((task) => task.phase !== "candidate-complete") ?? null,
+        },
+      });
+    } else if (pdfSourceSnapshotId && p.session.state === "recovery") {
+      enter(p, await pendingPdf(p.root, pdfSourceSnapshotId));
+    } else {
+      enter(p);
+    }
+    const warning = [recentWarning, p.workspace?.status === "ready" && p.workspace.warning].filter(Boolean).join("；");
+    if (warning) setError(warning);
+    if (!recentWarning) await reloadPreferences();
   }
   async function newProject() {
     dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -816,7 +799,7 @@ export function App() {
   function retargetTabs(from: string, to: string) {
     nextRequest();
     documents.retarget(from, to);
-    const saved = positions.current.get(root!)!.pdf;
+    const saved = workspaceSession.current!.positions.pdf;
     if (saved?.[from]) {
       saved[to] = saved[from];
       delete saved[from];
@@ -840,7 +823,8 @@ export function App() {
     panes[1] ?? (loading?.pdf && loading.id !== panes[0].id ? { id: loading.id, tabs: [], active: "" } : undefined);
   function renderPane(pane: Pane, index: number) {
     const { root, files } = project!;
-    const saved = positions.current.get(root)!;
+    const session = workspaceSession.current!;
+    const saved = session.positions;
     const current = activeTab(pane);
     const isFocused = focused === pane.id;
     const destination = isFocused ? pane.target : undefined;
@@ -870,7 +854,7 @@ export function App() {
           revision={`${readerRefresh}/${fileRefresh[path] ?? 0}`}
           position={saved.pdfViews[tab.key]}
           onPosition={(position) => {
-            if (!preparing) savePosition(root, tab, position);
+            if (!preparing) session.savePdf(tab, position);
           }}
         />
       );
@@ -921,7 +905,7 @@ export function App() {
               )
             }
             savedPosition={saved.reader[current.key] ?? null}
-            onPosition={(position) => saveReaderPosition(root, current.key, position)}
+            onPosition={(position) => session.saveReader(current.key, position)}
             onAsk={(action) => {
               sessionDrafts(root).ask(action);
               setRight(true);
@@ -977,22 +961,8 @@ export function App() {
               openDocument({ kind: "paper" }, pane.id, false, { url, source: { draft, text } })
             }
             target={destination && "location" in destination ? destination : undefined}
-            onPosition={(position) => {
-              if (activeRoot.current !== root) {
-                const snapshot = workspaceSnapshot(workspace);
-                for (const tab of snapshot.tabs) {
-                  const view = tab.path && documents.drafts.get(tab.path)?.views.get(tab.key);
-                  if (!view) continue;
-                  const { mode, scroll, readScroll, cursor } = view;
-                  tab.markdown = { mode, scroll, readScroll, cursor };
-                }
-                void desktop
-                  .invoke({ type: "saveWorkspace", root, ...snapshot })
-                  .catch((error) => setError(error.message));
-                return;
-              }
-              dispatch({ type: "position", key: current.key, position });
-            }}
+            onMode={(mode) => documents.changeMode(view, mode)}
+            onPosition={() => session.save()}
           />
         ) : (
           <EmptyState>正在读取文档…</EmptyState>
@@ -1141,7 +1111,13 @@ export function App() {
           </>
         )}
       </header>
-      {error && (!dialog || dialog.type === "arxiv") && (
+      {project && workspaceWarning && (
+        <InlineMessage variant="error" className="notice">
+          <span className="tw:min-w-0 tw:flex-1 tw:py-1">{workspaceWarning.message}</span>
+          {workspaceWarning.retry && <Button onClick={() => workspaceSession.current?.save()}>重试保存</Button>}
+        </InlineMessage>
+      )}
+      {error && !workspaceChoice && (!dialog || dialog.type === "arxiv") && (
         <InlineMessage variant="error" className="notice">
           <span className="tw:min-w-0 tw:flex-1 tw:py-1">{error}</span>
           <IconButton label="关闭错误提示" className="tw:sticky tw:top-0" onClick={() => setError("")}>
@@ -1322,6 +1298,7 @@ export function App() {
                 disabled={busy}
                 onClick={async () => {
                   if (!(await documents.mayLeave())) return;
+                  workspaceSession.current = null;
                   setProject(null);
                   nextRequest();
                   dispatch({ type: "reset", workspace: singlePane() });
@@ -1415,6 +1392,29 @@ export function App() {
           cancelLabel={confirmation.cancelLabel ?? "继续编辑"}
           onConfirm={() => replyConfirmation(true)}
           onClose={() => replyConfirmation(false)}
+        />
+      )}
+      {workspaceChoice?.workspace?.status === "choose" && (
+        <WorkspaceRecoveryDialog
+          recovery={workspaceChoice.workspace}
+          busy={busy}
+          error={error}
+          onClose={() => {
+            closeProject(workspaceChoice.root);
+            setWorkspaceChoice(undefined);
+            setError("");
+          }}
+          onChoose={(id) =>
+            void run(async () => {
+              const workspace = await desktop.invoke<WorkspaceRecovery>({
+                type: "chooseWorkspace",
+                root: workspaceChoice.root,
+                sessionId: workspaceChoice.session.id,
+                id,
+              });
+              await resumeProject({ ...workspaceChoice, workspace });
+            })
+          }
         />
       )}
       {dialog?.type === "arxiv" && (

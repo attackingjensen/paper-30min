@@ -7,7 +7,11 @@ import path from "node:path";
 import { releaseProjectWriter, retainProjectWriter, withProjectWriteLock } from "./project-writer.js";
 import { renameManaged } from "./managed-rename.js";
 import { listProjectFiles, manifestName } from "./project-files.js";
+import { relativePath, validateReading, validName } from "./reading-state.js";
+import { chooseWorkspace, openWorkspace, saveWorkspace } from "./workspace-store.js";
+import { readingProjection, type WorkspaceRecovery } from "../shared/workspace.js";
 import {
+  atomicJson as writeMetadata,
   canonicalRoot,
   createProject,
   originalPdfId,
@@ -36,110 +40,10 @@ import type {
 } from "../shared/contracts.js";
 
 const directories = ["text", "notes", "memories", "tmp"];
-const invalidName = /[<>:"/\\|?*]/;
 const readingName = ".paper30min-reading.json";
 export interface AgentFile {
   bytes: Buffer;
   version: string;
-}
-
-function validateReading(value: ReadingState): ReadingState {
-  if (
-    !value ||
-    !Array.isArray(value.tabs) ||
-    value.tabs.length > 100 ||
-    typeof value.active !== "string" ||
-    !value.pdf ||
-    typeof value.pdf !== "object" ||
-    Array.isArray(value.pdf) ||
-    (value.pdfViews !== undefined &&
-      (!value.pdfViews || typeof value.pdfViews !== "object" || Array.isArray(value.pdfViews)))
-  )
-    throw new Error("阅读位置文件已损坏。");
-  for (const tab of value.tabs) {
-    if (!tab || typeof tab.key !== "string" || typeof tab.title !== "string") throw new Error("文档标签无效。");
-    if (tab.path) relativePath(tab.path);
-    if (
-      tab.markdown &&
-      (!["read", "edit", "split"].includes(tab.markdown.mode) ||
-        !Number.isFinite(tab.markdown.scroll) ||
-        tab.markdown.scroll < 0 ||
-        (tab.markdown.readScroll !== undefined &&
-          (!Number.isFinite(tab.markdown.readScroll) || tab.markdown.readScroll < 0)) ||
-        !Number.isInteger(tab.markdown.cursor) ||
-        tab.markdown.cursor < 0)
-    )
-      throw new Error("Markdown 阅读位置无效。");
-  }
-  for (const file of Object.keys(value.pdf)) relativePath(file);
-  for (const p of [...Object.values(value.pdf), ...Object.values(value.pdfViews ?? {})]) {
-    if (
-      !p ||
-      !Number.isInteger(p.page) ||
-      p.page < 1 ||
-      !Number.isFinite(p.x) ||
-      p.x < 0 ||
-      !Number.isFinite(p.y) ||
-      p.y < 0 ||
-      !Number.isFinite(p.zoom) ||
-      p.zoom < 0.2 ||
-      p.zoom > 60 ||
-      (p.scrollStrategy !== undefined && !["vertical", "horizontal"].includes(p.scrollStrategy)) ||
-      (p.spreadMode !== undefined && !["none", "odd", "even"].includes(p.spreadMode)) ||
-      (p.rotation !== undefined && (!Number.isInteger(p.rotation) || p.rotation < 0 || p.rotation > 3))
-    )
-      throw new Error("PDF 阅读位置无效。");
-  }
-  if (value.reader !== undefined) {
-    if (!value.reader || typeof value.reader !== "object" || Array.isArray(value.reader))
-      throw new Error("Full 阅读位置无效。");
-    for (const [tab, p] of Object.entries(value.reader)) {
-      if (
-        !tab ||
-        !p ||
-        typeof p.revisionId !== "string" ||
-        !["source", "translation"].includes(p.view) ||
-        (p.language !== undefined && (p.view !== "translation" || !["en", "zh"].includes(p.language))) ||
-        (p.sourceLanguage !== undefined && !["en", "zh", "other"].includes(p.sourceLanguage)) ||
-        !p.anchor ||
-        typeof p.anchor.kind !== "string" ||
-        (p.parentSectionId !== null && typeof p.parentSectionId !== "string") ||
-        typeof p.excerpt !== "string" ||
-        p.excerpt.length > 4096 ||
-        !Number.isFinite(p.offsetWithinAnchor) ||
-        !Number.isFinite(p.scrollTop) ||
-        p.scrollTop < 0 ||
-        typeof p.capturedAt !== "string"
-      )
-        throw new Error("Full 阅读位置无效。");
-    }
-  }
-  return value;
-}
-
-function validName(name: string) {
-  if (
-    !name ||
-    name !== name.trim() ||
-    invalidName.test(name) ||
-    Array.from(name).some((character) => character.charCodeAt(0) < 32) ||
-    /[. ]$/.test(name) ||
-    /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) ||
-    name === "." ||
-    name === ".."
-  ) {
-    throw new Error("名称不可为空，也不能包含路径分隔符或 Windows 保留字符。");
-  }
-}
-
-function relativePath(value: string) {
-  if (typeof value !== "string" || !value || value.includes("\\") || path.posix.isAbsolute(value))
-    throw new Error("需要工程内相对路径。");
-  const parts = value.split("/");
-  parts.forEach(validName);
-  if (parts[0].toLowerCase() === manifestName || parts[0].startsWith(".paper30min-"))
-    throw new Error("不能操作工程清单或内部临时文件。");
-  return value;
 }
 
 async function atomicJson(file: string, value: unknown, signal?: AbortSignal) {
@@ -202,9 +106,12 @@ function ensureAvailablePath(manifest: Manifest, relative: string, ownId?: strin
 
 type WorkspaceCommand = Exclude<
   Extract<Exclude<Command, CoreCommand>, { root: string }>,
-  { type: "open" | "closeProject" | "projectHead" }
+  { type: "open" | "closeProject" | "projectHead" | "checkpointWorkspace" | "chooseWorkspace" }
 >;
-type Session = OpenedProject["session"] & { projectId: string };
+type Session = OpenedProject["session"] & {
+  projectId: string;
+  workspace?: Awaited<ReturnType<typeof openWorkspace>>;
+};
 class EditConflict extends Error {
   constructor(readonly file: MarkdownFile | null) {
     super("文件已被修改。");
@@ -219,6 +126,10 @@ export interface AgentProject {
 export class ProjectService {
   private creation = new Map<string, AbortController>();
   private queue: Promise<unknown> = Promise.resolve();
+  private pendingWorkspace?: {
+    command: Extract<Command, { type: "checkpointWorkspace" }>;
+    result: Promise<unknown>;
+  };
   private sessions = new Map<string, Session | "opening" | "closing" | "closed">();
   private closed = false;
   private coreWork = new Map<Promise<void>, string | undefined>();
@@ -314,14 +225,22 @@ export class ProjectService {
           throw new Error("旧书库不支持直接打开或批量导入。可用“从 PDF 新建工程”单独选择原始 PDF。");
         throw new Error("未找到工程清单，请选择包含 paper30min.json 的工程文件夹。");
       });
-      const project = await this.snapshot(root, manifest);
+      const existing = typeof previous === "object" && previous.projectId === manifest.id ? previous : undefined;
+      const cached = existing?.workspace;
+      const workspace =
+        manifest.paper.path !== ""
+          ? undefined
+          : cached && cached.recovery.status !== "choose"
+            ? cached
+            : await openWorkspace(root, manifest.id);
+      const project = await this.snapshot(root, manifest, workspace);
       const core = manifest.paper.path === "" ? await openProject(root).catch(() => null) : null;
       if (core && core.manifest.id !== manifest.id) throw new Error("工程身份已改变，请重新打开。");
       const session: OpenedProject["session"] = {
-        id: typeof previous === "object" && previous.projectId === manifest.id ? previous.id : randomUUID(),
+        id: existing?.id ?? randomUUID(),
         state: manifest.paper.path === "" && !core?.currentRevision ? "recovery" : "ready",
       };
-      opened = { ...project, session, core };
+      opened = { ...project, session, core, workspace: workspace?.recovery };
       if (
         core &&
         (core.importRecord?.pdfSourceSnapshotId || project.files.some((file) => file.path.endsWith("/paper.pdf")))
@@ -329,7 +248,7 @@ export class ProjectService {
         const pdfSourceSnapshotId = await originalPdfId(core).catch(() => undefined);
         if (pdfSourceSnapshotId) opened.pdfSourceSnapshotId = pdfSourceSnapshotId;
       }
-      this.sessions.set(root, { ...session, projectId: manifest.id });
+      this.sessions.set(root, { ...session, projectId: manifest.id, workspace });
     } catch (error) {
       await this.closeProject(root);
       throw error;
@@ -381,11 +300,28 @@ export class ProjectService {
         this.creation.delete(operationId),
       );
     }
+    if (command.type === "checkpointWorkspace" && !this.closed) {
+      const pending = this.pendingWorkspace;
+      if (pending && pending.command.root === command.root && pending.command.sessionId === command.sessionId) {
+        pending.command = command;
+        return pending.result;
+      }
+      const batch = {
+        command,
+        result: this.serialize((): Promise<unknown> => {
+          if (this.pendingWorkspace === batch) this.pendingWorkspace = undefined;
+          return this.execute(batch.command);
+        }),
+      };
+      this.pendingWorkspace = batch;
+      return batch.result;
+    }
     return this.serialize(() => this.execute(command, signal));
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error("工程服务已关闭。"));
+    this.pendingWorkspace = undefined;
     const result = this.queue.then(operation);
     this.queue = result.catch(() => undefined);
     return result;
@@ -575,7 +511,10 @@ export class ProjectService {
     return cursor;
   }
 
-  private async snapshot(root: string, manifest: Manifest): Promise<Project> {
+  private async snapshot(root: string, manifest: Manifest, opened?: Session["workspace"]): Promise<Project> {
+    const session = this.sessions.get(root);
+    const workspace = opened ?? (typeof session === "object" ? session.workspace : undefined);
+    const state = workspace?.recovery;
     const files = await listProjectFiles(root, "workspace");
     // v2 虚拟论文入口没有文件路径；正文可用性由 coreOpen/current 决定。
     const missing = [manifest.paper]
@@ -586,7 +525,12 @@ export class ProjectService {
       manifest,
       files,
       missing,
-      reading: await this.reading(root),
+      reading:
+        state?.status === "ready"
+          ? readingProjection(state.layout)
+          : workspace && workspace.base !== null
+            ? { tabs: [], active: "", pdf: {} }
+            : await this.reading(root),
     };
   }
 
@@ -736,6 +680,36 @@ export class ProjectService {
     if (command.type === "open") {
       if (this.draining.has(root)) throw new Error("工程正在关闭，请稍后重新打开。");
       return this.open(root);
+    }
+    if (command.type === "checkpointWorkspace" || command.type === "chooseWorkspace") {
+      return this.write(
+        root,
+        async ({ id }) => {
+          const session = this.sessions.get(root);
+          if (typeof session !== "object" || !session.workspace || session.id !== command.sessionId)
+            throw new Error("工作区会话已更换，请重新打开工程。");
+          const { base, recovery } = session.workspace;
+          if (command.type === "chooseWorkspace") {
+            if (recovery.status !== "choose") throw new Error("恢复选项已改变，请重新打开工程。");
+            session.workspace = await chooseWorkspace(root, id, base, command.id);
+          } else {
+            if (recovery.status === "choose") return recovery;
+            session.workspace = await saveWorkspace(root, id, base, command.layout);
+          }
+          const saved = session.workspace.recovery;
+          if (saved.status === "ready") {
+            try {
+              await writeMetadata(path.join(root, readingName), readingProjection(saved.layout));
+            } catch (error) {
+              const warning = "工作区已保存，旧版阅读位置未更新：" + (error as Error).message;
+              if (command.type === "chooseWorkspace") return { ...saved, warning } satisfies WorkspaceRecovery;
+              throw new Error(warning);
+            }
+          }
+          if (command.type === "chooseWorkspace" || saved.status === "choose") return saved;
+        },
+        command.sessionId,
+      );
     }
     if (isProjectQuery(command)) {
       const { manifest, value } = await this.activeManifest(root);

@@ -10,7 +10,7 @@ export interface MarkdownDraft {
   external?: MarkdownFile | null;
   error: string;
   loading: boolean;
-  readId: number;
+  reading?: Promise<boolean | undefined>;
   revision: number;
   views: Map<string, MarkdownView>;
   saveTimer?: ReturnType<typeof setTimeout>;
@@ -25,6 +25,7 @@ export interface MarkdownView {
   scroll: number;
   readScroll: number;
   cursor: number;
+  selectionAnchor?: number;
   text?: string;
 }
 
@@ -44,7 +45,6 @@ function createDraft(path: string, file?: MarkdownFile): MarkdownDraft {
     file,
     text: file?.text ?? "",
     revision: 0,
-    readId: 0,
     loading: !file,
     error: "",
     views: new Map(),
@@ -113,51 +113,53 @@ export function useMarkdownDocuments(
     [alive, drafts, notify, root],
   );
   const sync = useCallback(
-    async (draft: MarkdownDraft, discard?: MarkdownFile) => {
-      const path = draft.path;
-      const text = draft.text;
-      const readId = ++draft.readId;
-      const latest = () => alive() && drafts.get(path) === draft && draft.readId === readId;
-      if (draft.pendingSave) await draft.pendingSave;
-      if (!latest()) return;
-      const baseline = draft.file;
-      try {
-        const file = await window.desktop.query({
-          type: "readMarkdown",
-          root: root!,
-          path,
-        });
-        if (!latest() || draft.file !== baseline || draft.pendingSave) return;
-        const confirmed = discard?.version === file.version && draft.text === text;
-        if (!draft.file || ((!isDirty(draft) || confirmed) && !composing(draft)) || draft.text === file.text) {
-          if (draft.text !== file.text) {
-            draft.text = file.text;
-            draft.revision++;
+    (draft: MarkdownDraft, discard?: MarkdownFile) => {
+      const { path, text } = draft;
+      const latest = (): boolean => alive() && drafts.get(path) === draft && draft.reading === reading;
+      const reading: Promise<boolean | undefined> = Promise.resolve().then(async () => {
+        if (draft.pendingSave) await draft.pendingSave;
+        if (!latest()) return;
+        const baseline = draft.file;
+        try {
+          const file = await window.desktop.query({
+            type: "readMarkdown",
+            root: root!,
+            path,
+          });
+          if (!latest() || draft.file !== baseline || draft.pendingSave) return;
+          const confirmed = discard?.version === file.version && draft.text === text;
+          if (!draft.file || ((!isDirty(draft) || confirmed) && !composing(draft)) || draft.text === file.text) {
+            if (draft.text !== file.text) {
+              draft.text = file.text;
+              draft.revision++;
+            }
+            draft.error = "";
+            draft.file = file;
+            draft.external = undefined;
+          } else if (file.version !== draft.file.version) {
+            draft.external = file;
+          } else if (draft.external !== undefined) {
+            draft.external = undefined;
+            draft.error = "";
+            scheduleSave(draft, save);
           }
-          draft.error = "";
-          draft.file = file;
-          draft.external = undefined;
-        } else if (file.version !== draft.file.version) {
-          draft.external = file;
-        } else if (draft.external !== undefined) {
-          draft.external = undefined;
-          draft.error = "";
-          scheduleSave(draft, save);
+          return true;
+        } catch (error) {
+          if (!latest() || draft.file !== baseline || draft.pendingSave) return;
+          draft.error = (error as Error).message;
+          if (draft.error.includes("ENOENT")) {
+            draft.external = null;
+            draft.error = "";
+          }
+        } finally {
+          if (latest()) {
+            draft.loading = false;
+            notify();
+          }
         }
-        return true;
-      } catch (error) {
-        if (!latest() || draft.file !== baseline || draft.pendingSave) return;
-        draft.error = (error as Error).message;
-        if (draft.error.includes("ENOENT")) {
-          draft.external = null;
-          draft.error = "";
-        }
-      } finally {
-        if (latest()) {
-          draft.loading = false;
-          notify();
-        }
-      }
+      });
+      draft.reading = reading;
+      return reading;
     },
     [alive, drafts, notify, root, save],
   );
@@ -180,6 +182,7 @@ export function useMarkdownDocuments(
           scroll: tab.markdown?.scroll ?? 0,
           readScroll: tab.markdown?.readScroll ?? 0,
           cursor: tab.markdown?.cursor ?? 0,
+          selectionAnchor: tab.markdown?.selectionAnchor,
         });
         notify();
       }
@@ -231,6 +234,10 @@ export function useMarkdownDocuments(
   return {
     drafts,
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
+    changeMode(view: MarkdownView, mode: MarkdownView["mode"]) {
+      view.mode = mode;
+      render();
+    },
     open(path: string, file: MarkdownFile) {
       if (!drafts.has(path)) drafts.set(path, createDraft(path, file));
     },
@@ -242,6 +249,14 @@ export function useMarkdownDocuments(
     changed,
     save,
     sync,
+    async verify(draft: MarkdownDraft) {
+      let pending = sync(draft);
+      for (;;) {
+        const ok = await pending;
+        if (!draft.reading || draft.reading === pending) return ok;
+        pending = draft.reading;
+      }
+    },
     flush,
     mayLeave,
     async close(key: string, path: string) {

@@ -580,6 +580,7 @@ export interface Project {
   reading: ReadingState;
 }
 export interface OpenedProject extends Project {
+  workspace?: import("./workspace.js").WorkspaceRecovery;
   session: { id: string; state: "ready" | "recovery" };
   core: ProjectCoreSnapshot | null;
   pdfSourceSnapshotId?: string;
@@ -598,6 +599,7 @@ export interface DocumentTab {
     scroll: number;
     readScroll?: number;
     cursor: number;
+    selectionAnchor?: number;
   };
 }
 export interface MarkdownFile {
@@ -668,6 +670,8 @@ export type Command =
   | { type: "saveReaderPosition"; root: string; tab: string; position: ReadingPosition }
   | { type: "readPdf"; root: string; path: string }
   | { type: "saveWorkspace"; root: string; tabs: DocumentTab[]; active: string }
+  | { type: "checkpointWorkspace"; root: string; sessionId: string; layout: import("./workspace.js").WorkspaceLayout }
+  | { type: "chooseWorkspace"; root: string; sessionId: string; id: string | null }
   | {
       type: "savePdfPosition";
       root: string;
@@ -754,6 +758,8 @@ const projectOperations = {
   saveReaderPosition: "command",
   readPdf: "query",
   saveWorkspace: "command",
+  checkpointWorkspace: "command",
+  chooseWorkspace: "command",
   savePdfPosition: "command",
   resolveFile: "query",
   ...coreOperations,

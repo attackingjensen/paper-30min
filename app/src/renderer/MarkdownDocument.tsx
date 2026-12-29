@@ -64,6 +64,7 @@ function receive(pane: MarkdownView, changes: ChangeSet, text: string, endings: 
   else if (pane.editor) {
     pane.editor = pane.editor.update(transaction).state;
     pane.cursor = pane.editor.selection.main.head;
+    pane.selectionAnchor = pane.editor.selection.main.anchor;
     pane.snapshot = pane.snapshot?.map(changes);
   }
 }
@@ -114,6 +115,7 @@ export function MarkdownDocument({
   onOpen,
   onPaperLink,
   target,
+  onMode,
   onPosition,
 }: {
   root: string;
@@ -128,7 +130,8 @@ export function MarkdownDocument({
   onOpen: (path: string) => void;
   onPaperLink: (url: string, text: string) => Promise<void>;
   target?: ResultDestination;
-  onPosition: (position: { mode: MarkdownView["mode"]; scroll: number; readScroll: number; cursor: number }) => void;
+  onMode: (mode: MarkdownView["mode"]) => void;
+  onPosition: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLElement>(null);
@@ -138,9 +141,8 @@ export function MarkdownDocument({
   const positionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flushPosition = useCallback(() => {
     clearTimeout(positionTimer.current);
-    const { mode, scroll, readScroll, cursor } = pane;
-    callbacks.current.onPosition({ mode, scroll, readScroll, cursor });
-  }, [pane]);
+    callbacks.current.onPosition();
+  }, []);
   const recordPosition = useCallback(() => {
     clearTimeout(positionTimer.current);
     positionTimer.current = setTimeout(flushPosition, 180);
@@ -201,6 +203,7 @@ export function MarkdownDocument({
         }
         pane.editor = update.state;
         pane.cursor = update.state.selection.main.head;
+        pane.selectionAnchor = update.state.selection.main.anchor;
         if (update.selectionSet) recordPosition();
       }),
     ];
@@ -213,7 +216,8 @@ export function MarkdownDocument({
         : EditorState.create({
             doc: normalize(draft.text),
             selection: {
-              anchor: Math.min(pane.cursor, normalize(draft.text).length),
+              anchor: Math.min(pane.selectionAnchor ?? pane.cursor, normalize(draft.text).length),
+              head: Math.min(pane.cursor, normalize(draft.text).length),
             },
             extensions,
           });
@@ -299,7 +303,7 @@ export function MarkdownDocument({
 
   function switchMode(value: MarkdownView["mode"]) {
     flushSync(() => {
-      pane.mode = value;
+      onMode(value);
       flushPosition();
     });
     if (value === "read") preview.current?.focus({ preventScroll: true });

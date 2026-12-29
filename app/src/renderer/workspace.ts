@@ -1,30 +1,29 @@
-import type { DocumentTab, ReadingState } from "../shared/contracts";
+import type {
+  DocumentAddress,
+  PaneId,
+  SavedPane,
+  SavedTab as WorkspaceTab,
+  WorkspaceLayout,
+} from "../shared/workspace";
 import type { ResultOccurrence } from "../shared/results";
 import type { ResultTarget } from "./reader/ResultMarks";
 
-export type DocumentAddress = { kind: "file"; path: string } | { kind: "paper" | "notes"; path?: undefined };
-export type WorkspaceTab = DocumentTab & DocumentAddress;
+export { workspaceSnapshot } from "../shared/workspace";
+export type { DocumentAddress, PaneId, WorkspaceTab };
 export type ResultDestination = { location: ResultOccurrence; text: string };
 export type Destination = { result: ResultTarget } | ResultDestination | { page: number };
-export type PaneId = "a" | "b";
 export type Side = "left" | "right";
 export type TabPlacement =
   | { kind: "reorder"; index: number }
   | { kind: "across"; index?: number }
   | { kind: "split"; side: Side };
 
-export interface Pane {
-  id: PaneId;
-  tabs: WorkspaceTab[];
-  active: string;
+export interface Pane extends SavedPane {
   target?: Destination;
 }
 
-interface Workspace {
+export interface Workspace extends Pick<WorkspaceLayout, "focused" | "ratio" | "recent"> {
   panes: [Pane] | [Pane, Pane];
-  focused: PaneId;
-  ratio: number;
-  recent: string[];
 }
 
 type Action =
@@ -35,7 +34,6 @@ type Action =
   | { type: "move"; key: string; to: TabPlacement }
   | { type: "resize"; ratio: number }
   | { type: "rename"; from: string; to: string }
-  | { type: "position"; key: string; position: NonNullable<DocumentTab["markdown"]> }
   | { type: "translation"; revisionId: string; language: string };
 
 export function newTab(address: DocumentAddress, duplicate = false): WorkspaceTab {
@@ -58,11 +56,6 @@ export function singlePane(tabs: WorkspaceTab[] = [], selected?: string): Worksp
     ratio: 50,
     recent: active ? [active, ...tabs.filter((tab) => tab.key !== active).map((tab) => tab.key)] : [],
   };
-}
-
-export function workspaceSnapshot(workspace: Workspace): Pick<ReadingState, "tabs" | "active"> {
-  const tabs = workspace.panes.flatMap((pane) => pane.tabs.map(({ kind: _kind, ...tab }) => tab));
-  return { tabs, active: focusedPane(workspace).active };
 }
 
 export function focusedPane(workspace: Workspace) {
@@ -181,15 +174,6 @@ export function workspaceReducer(workspace: Workspace, action: Action): Workspac
             tab.path === action.from ? { ...tab, path: action.to, title: action.to.split("/").at(-1)! } : tab,
           ),
         })),
-      };
-    case "position":
-      return {
-        ...workspace,
-        panes: mapPanes(workspace, (pane) => {
-          if (!pane.tabs.some((tab) => tab.key === action.key)) return pane;
-          const tabs = pane.tabs.map((tab) => (tab.key === action.key ? { ...tab, markdown: action.position } : tab));
-          return { ...pane, tabs };
-        }),
       };
     case "translation":
       return {
