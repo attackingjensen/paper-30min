@@ -1207,7 +1207,7 @@ test("Pi 普通对话可写入文件和运行 Shell", async () => {
       .getByLabel("Agent 消息")
       .fill("请写入 notes/requested.md，并运行命令生成 notes/requested.txt，内容均为 hello。");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
-    const root = path.join(sandbox, "projects", "普通对话工程");
+    const root = await fs.realpath(path.join(sandbox, "projects", "普通对话工程"));
     await allowAction("write", "notes/requested.md", generateUnifiedPatch("notes/requested.md", "", "hello"));
     await allowAction("shell", root, "Set-Content notes/requested.txt hello");
     await expect(page.locator(".message-text").last()).toHaveText("文件已生成");
@@ -1883,7 +1883,7 @@ test.describe("真实模型验证", () => {
     await expect(page.locator(".chat-message.assistant .message-text")).not.toHaveText("", { timeout: 60000 });
     await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0, { timeout: 60000 });
     await expect(page.locator(".agent-error")).toHaveCount(0);
-    const root = path.join(sandbox, "projects", "真实模型工程");
+    const root = await fs.realpath(path.join(sandbox, "projects", "真实模型工程"));
     if (process.env.PAPER30MIN_REAL_WEB === "1") {
       await page
         .getByLabel("Agent 消息")
