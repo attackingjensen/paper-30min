@@ -74,7 +74,14 @@ function publish(draft: MarkdownDraft, pane: MarkdownView, update: ViewUpdate) {
   if (pending && !pending.empty) {
     pane.composition = pending.map(changes, true);
     changes = changes.map(pending);
-    state = state.update({ changes: pane.composition }).state;
+    const shared = update.startState.update({
+      changes: pending,
+      effects: receivedEndings.of(originalEndings(draft.text)),
+    }).state;
+    state = shared.update({
+      changes,
+      effects: update.transactions.flatMap((tr) => tr.effects.filter((effect) => effect.is(deletedEndings))),
+    }).state;
   }
   const previous = draft.text;
   const endings = state.field(lineEndings);

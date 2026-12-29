@@ -133,6 +133,35 @@ test("Markdown 保存中换栏继续输入，组合输入结束后只写入最�
   }
 });
 
+test("Markdown 组合输入期间另一栏撤销删除时保留原有混合换行", async () => {
+  const { left, right, file } = await openNote("A\r\nB\nC");
+  await duplicate(left);
+  await button("编辑", left).click();
+  await button("编辑", right).click();
+  const first = editor(left);
+  const second = editor(right);
+  await first.press("Control+End");
+  await first.press("Home");
+  await first.press("Backspace");
+  await expect(second.locator(".cm-line")).toHaveText(["A", "BC"]);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await second.press("Control+End");
+    await cdp.send("Input.imeSetComposition", { text: "pin", selectionStart: 3, selectionEnd: 3 });
+    await expect(first.locator(".cm-line")).toHaveText(["A", "BCpin"]);
+    await first.dispatchEvent("keydown", { key: "z", code: "KeyZ", keyCode: 90, ctrlKey: true });
+    await expect(first.locator(".cm-line")).toHaveText(["A", "B", "Cpin"]);
+    await expect(second.locator(".cm-line")).toHaveText(["A", "BCpin"]);
+    await cdp.send("Input.imeSetComposition", { text: "pinyin", selectionStart: 6, selectionEnd: 6 });
+    await expect(first.locator(".cm-line")).toHaveText(["A", "B", "Cpinyin"]);
+    await cdp.send("Input.insertText", { text: "拼" });
+    for (const pane of [left, right]) await expect(editor(pane).locator(".cm-line")).toHaveText(["A", "B", "C拼"]);
+    await expect.poll(() => fs.readFile(file, "utf8")).toBe("A\r\nB\nC拼");
+  } finally {
+    await cdp.detach();
+  }
+});
+
 test("Markdown 保存回执晚到时保留另一栏的新输入和后续磁盘版本", async () => {
   const { left, right, file } = await openNote("原文");
   await duplicate(left);
