@@ -246,10 +246,6 @@ test("Markdown 改名移动后保留两栏，移走放回可重试，缺失时�
   const elsewhere = file;
   await expect(page.getByRole("tab", { name: "整理.markdown" })).toHaveCount(2);
   expect(await fs.readFile(moved, "utf8")).toBe("原文x");
-  await fs.rename(moved, elsewhere);
-  for (const pane of [left, right]) await expect(pane.getByRole("alert")).toContainText("整理.markdown");
-  await first.press("y");
-  await expect(preview(right)).toHaveText("原文xy");
   const watcher = await desktop.evaluateHandle(({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     const send = contents.send.bind(contents);
@@ -261,6 +257,11 @@ test("Markdown 改名移动后保留两栏，移走放回可重试，缺失时�
     };
   });
   try {
+    await fs.rename(moved, elsewhere);
+    await button("刷新工程").click();
+    for (const pane of [left, right]) await expect(pane.getByRole("alert")).toContainText("整理.markdown");
+    await first.press("y");
+    await expect(preview(right)).toHaveText("原文xy");
     await fs.rename(elsewhere, moved);
     await button("放回后重试", right).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
@@ -270,6 +271,7 @@ test("Markdown 改名移动后保留两栏，移走放回可重试，缺失时�
   }
   await expect.poll(() => fs.readFile(moved, "utf8")).toBe("原文xy");
   await fs.rename(moved, elsewhere);
+  await expect(left.getByRole("alert")).toContainText("整理.markdown");
   await expect(right.getByRole("alert")).toContainText("整理.markdown");
   await first.press("z");
   await button("另开文件", right).click();
