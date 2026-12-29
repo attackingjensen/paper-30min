@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:51Z'
-updated_date: '2026-12-29T02:29:13Z'
+updated_date: '2026-12-29T02:34:03Z'
 field_updated_at:
   status: '2026-12-27T09:02:44.061Z'
   assignee: '2026-12-27T09:02:44.061Z'
-  content: '2026-12-29T02:29:13.036Z'
+  content: '2026-12-29T02:34:03.788Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -19,6 +19,7 @@ references:
   - app/src/renderer/MarkdownDocument.tsx
   - app/src/renderer/App.tsx
   - app/tests/desktop.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/235
 documentation:
   - doc-9
   - doc-2
@@ -65,4 +66,6 @@ workflow_history:
 相同工程 A\r\nB\nC 左侧删除末段前 LF，另一侧拼音组合期间左侧撤销，原版本落盘把该 LF 改成了 CRLF。70f2013 按共享草稿原始换行合入，实测磁盘为 A\r\nB\nC拼，组合输入两场景三轮全过。独立复核 16 项受控 Windows 桌面、30 项非桌面通过，含后台副本保留选区、独立撤销、组合期间切后台与关闭来源副本，以及改名、移走恢复和两侧处理外部冲突。仅模拟 Chromium 组合，不代表所有 Windows 原生输入法。
 
 在 c3a7b95 合流后的首次 22 非桌面通过，19 Windows 中 18 通过，原有保存中切换笔记用例定位到 2203 而非 1000。真实 CodeMirror 延迟键入测量回放发现切换前已由 1000 回到 2203，快照与恢复都是 2203；同帧先设置 1000 并切走对照 3/3 均恢复 1000。确认 AxyB 呈现并在浏览器渲染帧模拟手动滚动后，旧断言和实际落盘复验均通过，继续独立核对。
+
+Ready PR #235，83f2ce4（c3a7b95 之上）。最终测试在确认 AxyB 后的浏览器渲染帧设置滚动位置，确认 1000 后切换与往返设置仍为 1000，改名后实际落盘 AxyzwB。对照旧夹具先红，最终版重复 3/3，性能采样模式 1/1，7 项双开专项加 3 项独立场景均过。类型、lint、floor、Git 字节格式与独立增量审查通过。
 <!-- SECTION:NOTES:END -->
