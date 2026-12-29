@@ -2764,7 +2764,9 @@ test("Markdown 保存中切换页签，往返设置并改名后仍在原位置�
     await editor.press("y");
     await editor.press("Control+s");
     await expect.poll(() => gate.evaluate((g) => g.held)).toBe(true);
-    const top = await scroll.evaluate((el) => {
+    await expect(editor).toContainText("AxyB");
+    const top = await scroll.evaluate(async (el) => {
+      await new Promise<number>(requestAnimationFrame);
       el.scrollTop = 1000;
       return el.scrollTop;
     });
