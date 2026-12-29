@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:46Z'
-updated_date: '2026-12-29T01:50:07Z'
+updated_date: '2026-12-29T02:14:05Z'
 field_updated_at:
   status: '2026-12-27T08:29:02.712Z'
   assignee: '2026-12-27T08:29:02.712Z'
-  content: '2026-12-29T01:50:07.616Z'
+  content: '2026-12-29T02:14:05.635Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -21,6 +21,7 @@ references:
   - app/src/main/results/queries.ts
   - app/tests/desktop-pdf-electron.spec.ts
   - app/tests/reader-results-electron.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/233
 documentation:
   - doc-9
   - doc-6
@@ -68,4 +69,6 @@ workflow_history:
 42827d9 静态、33 非桌面和 16 Windows 桌面通过。双 PDF 各自第 1、2 页，100% 与 150%+90度，纵向 182、横向 45，切换笔记后保留，原件字节一致。双栏同正文滚动 314 和 652，同目标并发仅 1 次启动、2 次正文、1 次元数据。正补验失焦后异步返回的成果定位。
 
 合入已交付的页签移动及会话头 45c3792 后本地提交 ace3302。静态、架构、生产构建、25 项相关非桌面及 16 项 Windows Electron 通过，包含同工程双开原译文和原始 PDF、选区提问及脚注、快速切换、双开共用翻译请求。交独立验收。
+
+Ready PR #233，头 5cf785a。独立在 ace3302 确认挂起两份成果查询后关闭一栏，不取消另一栏有效响应；迟到的批注不会清除另一侧译文选区，提问保留原文与译文版本。两栏同时切中文 1 次启动，2 正文和 1 元数据。同 PDF 左页 1 110% 正向 y=127，右页 2 175% 转 90° x=63 y=1638，笔记往返与关闭一侧均保持，8424 字节原件完全相同。原窄窗拖动夹具在 3 轮中第 2 轮失败，CSS 缩窗动画中取点相对最终左缘 19.28px，超过 18px 触发区。原坐标回放 2/2 失败，等侧栏实际过渡结束后仍按原 4% 取点，距边 6.5px，滚动 166→0，2/2 通过。最终 420/560 原例各跑两轮共 4/4，焦点、可见性和顺序断言保留。
 <!-- SECTION:NOTES:END -->
