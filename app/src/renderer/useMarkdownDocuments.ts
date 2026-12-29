@@ -25,6 +25,7 @@ export interface MarkdownView {
   scroll: number;
   readScroll: number;
   cursor: number;
+  selectionAnchor?: number;
   text?: string;
 }
 
@@ -180,6 +181,7 @@ export function useMarkdownDocuments(
           scroll: tab.markdown?.scroll ?? 0,
           readScroll: tab.markdown?.readScroll ?? 0,
           cursor: tab.markdown?.cursor ?? 0,
+          selectionAnchor: tab.markdown?.selectionAnchor,
         });
         notify();
       }
@@ -231,6 +233,10 @@ export function useMarkdownDocuments(
   return {
     drafts,
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
+    changeMode(view: MarkdownView, mode: MarkdownView["mode"]) {
+      view.mode = mode;
+      render();
+    },
     open(path: string, file: MarkdownFile) {
       if (!drafts.has(path)) drafts.set(path, createDraft(path, file));
     },

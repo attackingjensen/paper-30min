@@ -315,6 +315,14 @@ test("Markdown 工程重开时保留缺失的两个页签，放回空笔记后�
   await recent.click();
   const tabs = page.getByRole("tab", { name: "并读.md" });
   await expect(tabs).toHaveCount(2);
+  for (const pane of [left, right]) {
+    await expect(pane.getByRole("tab", { selected: true })).toHaveText("并读.md");
+    await expect(pane.getByRole("alert")).toContainText("notes/并读.md");
+  }
+  await button("所有页签", right).click();
+  await page.getByRole("menuitem", { name: "移到左侧窗格" }).click();
+  await expect(right).toHaveCount(0);
+  await expect(left.getByRole("tab", { name: "并读.md" })).toHaveCount(2);
   await expect(page.getByRole("alert")).toContainText("notes/并读.md");
   await fs.rename(moved, file);
   const source = page.getByRole("textbox", { name: "Markdown 源码" });
