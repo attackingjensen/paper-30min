@@ -1,9 +1,15 @@
 ---
 id: TASK-29
 title: B6 · 重开、搬迁或中断后恢复双栏工作现场
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T04:22:19Z'
+updated_date: '2026-12-29T16:01:57Z'
+field_updated_at:
+  status: '2026-12-29T16:01:57.854Z'
+  assignee: '2026-12-29T16:01:57.855Z'
+  content: '2026-12-29T16:01:57.855Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -27,6 +33,9 @@ ordinal: 13000
 workflow_history:
   - at: '2026-12-27T04:22:21Z'
     status: To Do
+  - at: '2026-12-29T16:01:57Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -42,3 +51,9 @@ workflow_history:
 - [ ] #3 不同实例存在竞争时保留各自可用记录，由读者选择，不能突破工程单写入者约束。切换工程或搬迁后不发生跨工程覆盖，本机偏好不写入工程。
 - [ ] #4 在 Windows Electron 验证单栏接续、双栏重开和搬迁。以受控中断、损坏和多进程竞争核对恢复前后实际记录、选择结果和正文版本。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+为格式 2 工程建立独立恢复会话，完整写入布局与各视图位置后切换恢复指针。兼容旧阅读记录。实测双栏重开、搬迁、损坏诊断、中断及竞争选择，保持正文版本不变。
+<!-- SECTION:PLAN:END -->
