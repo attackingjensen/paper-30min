@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:51Z'
-updated_date: '2026-12-27T09:02:44Z'
+updated_date: '2026-12-29T01:50:11Z'
 field_updated_at:
   status: '2026-12-27T09:02:44.061Z'
   assignee: '2026-12-27T09:02:44.061Z'
-  content: '2026-12-27T09:02:44.061Z'
+  content: '2026-12-29T01:50:11.048Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -56,3 +56,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 以工程与文件路径共享唯一笔记草稿，以视图标识分别保存编辑状态。优先纳入 B3 的共用开视图接口，独立验证输入法组合、冲突、改名与关闭副本，记录实际磁盘内容和未覆盖的输入法。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+完成两栏共享草稿与独立视图实现。首轮 6 项 Windows 专项和 26 项非桌面通过，Chromium CDP 模拟 IME，未覆盖系统原生候选窗。旧开发基线 30 项扩展回归中窄窗拖动和 PDF 返页偶发失败，最新阅读树已复测通过。评审指出另一侧撤销可能改变组合期间的混合换行，继续复现和补验。
+<!-- SECTION:NOTES:END -->
