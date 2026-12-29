@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2026-12-29T17:43:41Z'
+updated_date: '2026-12-29T18:05:49Z'
 field_updated_at:
   status: '2026-12-29T17:35:11.929Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2026-12-29T17:43:41.425Z'
+  content: '2026-12-29T18:05:49.548Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -64,4 +64,8 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 B6 已合，按恢复会话实现独立输入、逐实例关闭和恢复。来源冲突不再随每次选择改写共享候选，发布前用本视图完整选择复算；arXiv、PDF 重解析、合并和冲突候选定向 73/73。工作区存储契约初验 24/24，继续桌面和故障复验。
+
+按用户要求在 TASK-38 完成时暂停。TASK-30 保留 In Progress，29 个文件只做了本地 WIP 2acda97f7edf（树 af81fab4，基于 38ef50a），工作树 D:/codex_project/p30-b7，分支 feat/task-30-draft-recovery，未推送、未建 PR。用户希望本任务单独 PR，可在完成后推送，CI 留后看，不合并。TASK-39/40 不启动。
+本次构建、快速检查、架构、类型感知 lint、依赖审计、暂存区敏感信息检查通过。运行中工作区竞争保存并重开的场景连续 2 轮通过，非桌面定向 110/110。94 个 Windows Electron 用例 91 过、2 个真实模型场景跳过、1 失败。测试日志、失败上下文与 trace 留在该树 tmp/validation/b7/evidence/paused-2acda97-*，阶段决策在 tmp/validation/v2-final/decisions.tsv。
+接续先复现 tests/desktop.spec.ts:71。当前格式 2 的默认保留关闭会让旧的“窗口关闭保护保留草稿”断言在 Electron 上下文销毁后失败。保留旧工程的取消与明确放弃保护，验证格式 2 只读文件在关闭、重开后保留输入且不改原文。审查未通过，待处理来源冲突的保留关闭和返回阅读需等持久化成功，显式 flush 在内容不变时仍应复核外部指针和损坏，保留失败后恢复 Markdown 自动保存，原图删除时让用户可取回换图草稿。复核完整选择的函数命名和重复注释、保存一直失败时的退出与重试。同步主干后需重新做本地验证与独立验收，暂不勾选 AC。
 <!-- SECTION:NOTES:END -->
