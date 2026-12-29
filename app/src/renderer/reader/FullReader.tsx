@@ -58,7 +58,7 @@ import { SelectionToolbar } from "./SelectionToolbar";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
 import { useArxivUpdate, type ArxivPreview } from "./ArxivUpdates";
 import type { TranslationProjection, TranslationRawProjection } from "../../shared/translation/contracts";
-import { readerProjectionUnits, type TranslationUnitView } from "../../shared/reader/translation-view";
+import type { TranslationUnitView } from "../../shared/reader/translation-view";
 import type { TranslationStartCommandResult } from "../../shared/contracts";
 
 const desktop = window.desktop;
@@ -593,8 +593,8 @@ export function FullReader({
   const [panelOpen, setPanelOpen] = useState(false);
   const [pagePrompt, setPagePrompt] = useState<string | number[] | null>(null);
   // 修正宿主（SPEC-reader §8）：显式进入单元修正；发布成功后按新 revision 重读。
-  const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedUnit);
-  const units = useMemo(() => (state ? readerProjectionUnits(state.projection) : []), [state]);
+  const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedTarget);
+  const correctionFocus = useRef(false);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
   const [preview, setPreview] = useState<ArxivPreview | null>(null);
   const update = useArxivUpdate(state, setPreview);
@@ -986,7 +986,7 @@ export function FullReader({
       clearTimeout(timer);
       observer.disconnect();
       container.removeEventListener("scroll", onScroll);
-      if (!drafts.selectedUnit()) save();
+      if (!drafts.selectedTarget()) save();
       viewport.current = null;
       container.style.overflowAnchor = overflowAnchor;
     };
@@ -1195,17 +1195,21 @@ export function FullReader({
     const article = articleRef.current;
     if (!article) return;
     const target = anchor && article.querySelector(positionAnchorSelector(anchor));
-    const current = target?.closest("[data-unit-id]") ?? target?.querySelector("[data-unit-id]");
+    const editable = "[data-unit-id], figure[data-block-id]";
+    const current = target?.closest(editable) ?? target?.querySelector(editable);
     const next =
       current ??
       (target &&
-        Array.from(article.querySelectorAll("[data-unit-id]")).find(
+        Array.from(article.querySelectorAll(editable)).find(
           (node) => target.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ));
-    const unit = next?.getAttribute("data-unit-id") ?? units[0]?.unitId ?? drafts.targets().next().value;
+        )) ??
+      article.querySelector(editable);
+    const unit =
+      next?.getAttribute("data-unit-id") ?? next?.getAttribute("data-block-id") ?? drafts.targets().next().value;
     if (!unit) return;
     setToolbar(null);
     setConfirmRetranslateFull(false);
+    correctionFocus.current = true;
     drafts.select(unit);
   }
 
@@ -1245,7 +1249,13 @@ export function FullReader({
         <span>批注{annotations.length ? ` · ${annotations.length}` : ""}</span>
       </Button>
       <DocumentActions onClose={onClose}>
-        <Menu.Item className="choice-row" disabled={!units.length && !drafts.size} onClick={openCorrection}>
+        <Menu.Item
+          className="choice-row"
+          disabled={
+            !drafts.size && !tree.blocks.some(({ kind }) => kind === "unit" || kind === "figure" || kind === "table")
+          }
+          onClick={openCorrection}
+        >
           <PencilLine /> 修正原文
         </Menu.Item>
         <Menu.Item className="choice-row" onClick={() => locateOriginal()}>
@@ -1261,12 +1271,12 @@ export function FullReader({
 
   const content = correctingUnit ? (
     <CorrectionPage
-      units={units}
+      focusRequest={correctionFocus}
       root={root}
       drafts={drafts}
       tree={state.tree}
       baseRevision={state.revisionId}
-      unitId={correctingUnit}
+      targetId={correctingUnit}
       onPublished={() => setLocalEpoch((value) => value + 1)}
     />
   ) : (

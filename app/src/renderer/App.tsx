@@ -46,6 +46,7 @@ import {
   type DocumentAddress,
   type Pane,
   type PaneId,
+  type TabPlacement,
   type WorkspaceTab,
 } from "./workspace";
 import { usePanelLayout } from "./usePanelLayout";
@@ -158,8 +159,10 @@ export function App() {
     return ++navigationRequest.current;
   }
   const opening = useRef<Opening | null>(null);
+  const tabFocus = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     opening.current = null;
+    tabFocus.current = undefined;
   }, [panes]);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
   const confirmationReply = useRef<((confirmed: boolean) => void) | null>(null);
@@ -410,6 +413,10 @@ export function App() {
     if (layout.overlay) setRight(false);
     dispatch({ type: "activate", id, tab });
   }
+  function moveTab(key: string, to: TabPlacement) {
+    if (to.kind !== "reorder" || panes.some((pane) => pane.active === key)) tabFocus.current = nextRequest();
+    dispatch({ type: "move", key, to });
+  }
 
   async function openDocument(
     address: DocumentAddress,
@@ -530,8 +537,10 @@ export function App() {
     if (activeRoot.current !== root) return;
     const source = focusedPane(workspace);
     const other = panes.find((pane) => pane.id !== source.id);
-    if (request === navigationRequest.current && other && source.active === key && source.tabs.length === 1)
-      opening.current = { key: other.active, request };
+    if (request === navigationRequest.current && source.active === key) {
+      if (source.tabs.length === 1) opening.current = { key: other?.active ?? "", request };
+      else tabFocus.current = request;
+    }
     dispatch({ type: "close", key });
   }
   async function openProject(folder?: string) {
@@ -707,7 +716,7 @@ export function App() {
     const current = activeTab(pane);
     const isFocused = focused === pane.id;
     const destination = isFocused ? pane.target : undefined;
-    const ready = opening.current?.key === current?.key ? opening.current : null;
+    const ready = opening.current?.key === pane.active ? opening.current : null;
     const missingCurrent = !!current?.path && !files.some((file) => file.path === current.path && !file.directory);
     const fileBusy = busy || loading?.id === pane.id;
     const external =
@@ -863,11 +872,14 @@ export function App() {
         key={pane.id}
         pane={pane}
         label={index ? "右侧窗格" : "左侧窗格"}
+        otherSide={panes[1] ? (index ? "left" : "right") : undefined}
         focused={isFocused}
         focusRequest={ready?.request}
+        tabFocus={isFocused ? tabFocus.current : undefined}
         drafts={documents.drafts}
         onFocus={() => focusPane(pane.id)}
         onSelect={(tab) => selectTab(pane.id, tab)}
+        onMove={moveTab}
         onClose={closeTab}
         pending={pending ? { tab: pending.tab, content: pdfView(pending.tab, pending) } : undefined}
         actions={

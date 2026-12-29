@@ -267,6 +267,7 @@ test("真实成果查询跨多次正文修订识别选区内每个已退役的�
     await expect(resolve(sentenceUrl)).resolves.toMatchObject({ anchor: sentenceSpan });
     await expect(resolve(paragraphUrl)).rejects.toThrow("原文已删除");
     const expected = unitEditText(tree, ids.unit);
+    expect(expected.slice(-secondLength)).toBe("Second 😀 é sentence.");
     const latest = await publishDocumentCorrections({
       root,
       baseRevision: next.revisionId,
@@ -276,7 +277,7 @@ test("真实成果查询跨多次正文修订识别选区内每个已退役的�
           type: "unit-text",
           unitId: ids.unit,
           expected,
-          text: expected.replace("Value", "Proof").replace(" Second 😀 é sentence.", ""),
+          text: expected.slice(0, -secondLength).replace("Value", "Proof"),
         },
       ],
     });

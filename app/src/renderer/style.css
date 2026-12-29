@@ -223,16 +223,53 @@
   box-shadow: var(--control-shadow);
 }
 .file-tab > button[role="tab"] {
-  @apply tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2 tw:overflow-hidden tw:bg-transparent tw:py-1 tw:pr-1 tw:pl-2 tw:text-control;
+  @apply tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:touch-none tw:items-center tw:gap-2 tw:overflow-hidden tw:bg-transparent tw:py-1 tw:pr-1 tw:pl-2 tw:text-control tw:select-none;
 }
-.file-tab button:focus-visible {
+.file-tab button:focus {
+  outline: var(--focus-width) solid var(--focus);
   outline-offset: -2px;
+}
+.file-tab[data-dragging] {
+  @apply tw:cursor-grabbing tw:opacity-60;
+}
+.tab-insertion,
+.tab-destination,
+.tab-split-zones {
+  @apply tw:pointer-events-none tw:fixed tw:z-10;
+}
+.tab-insertion {
+  @apply tw:rounded-full tw:bg-accent;
+}
+.tab-split-zones {
+  @apply tw:absolute tw:inset-x-0 tw:top-[38px] tw:bottom-0 tw:flex tw:justify-between;
+}
+.tab-split-zones > div,
+.tab-destination {
+  @apply tw:grid tw:w-1/4 tw:place-items-center tw:rounded-panel tw:bg-accent-soft/70;
+  border: 2px dashed var(--accent);
+}
+.tab-split-zones span {
+  @apply tw:rounded-control tw:bg-surface tw:px-3 tw:py-2 tw:text-center tw:font-semibold tw:text-accent-ink;
+  box-shadow: var(--control-shadow);
+}
+.tab-split-zones [data-active="true"],
+.tab-destination {
+  @apply tw:bg-accent/15;
+  border-style: solid;
+}
+.tab-split-zones [data-active="true"] span {
+  @apply tw:bg-accent tw:text-on-accent;
 }
 .file-tab > button[role="tab"] span {
   @apply tw:truncate;
 }
 .file-tab > button[role="tab"] svg {
   @apply tw:size-3.5 tw:text-muted;
+}
+@container (width < 180px) {
+  .file-tab > button[role="tab"] svg {
+    @apply tw:hidden;
+  }
 }
 .file-tab > button[aria-selected="true"] svg {
   @apply tw:text-accent-ink;
@@ -250,7 +287,7 @@
   @apply tw:grid tw:min-w-0 tw:flex-1 tw:grid-rows-[minmax(0,1fr)];
 }
 .document-pane {
-  @apply tw:flex tw:min-h-0 tw:min-w-0 tw:flex-col;
+  @apply tw:relative tw:flex tw:min-h-0 tw:min-w-0 tw:flex-col;
   container-type: inline-size;
 }
 .document-pane[hidden],
