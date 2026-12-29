@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:22Z'
-updated_date: '2026-12-29T01:50:04Z'
+updated_date: '2026-12-29T02:14:09Z'
 field_updated_at:
   status: '2026-12-27T08:13:51.455Z'
   assignee: '2026-12-27T08:13:51.455Z'
-  content: '2026-12-29T01:50:04.233Z'
+  content: '2026-12-29T02:14:09.136Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -66,4 +66,6 @@ workflow_history:
 原 6b2a1c5 独立 214 非桌面、49 Windows 桌面通过，额外移除 PDF 原件后阅读记录入口消失。27adef6 将历史改为只读，恢复后直接刷新反例仍失败；02563f7 修复后独立 39 契约、7 Windows 和 3 独立场景均通过。再次用同尺寸字节篡改发现刷新仍显示可用，正补双向复查和测试，上传前原有强校验始终有效。
 
 已创建 ready PR #232，5bf4b98。独立验收 8 加 3 项真实 Windows Electron 受控解析服务场景通过，覆盖拒绝零上传、原任务查询、离线重转、断点找回与同尺寸原件替换。CI 及与会话变更的集成回归进行中。
+
+#232 首次 CI Windows 唯一失败为已有窄窗测试，第三次点笔记后仅 0.5ms 即转到 Agent，尚未打开便取消读取。用 750ms 受控慢读复现相同缺失页签。28e26f4 补逐个确认实际激活页签，保留原全部断言。与 D1 的集成树 734 非桌面和 17 桌面通过，合流头 aef9644 独立验证静态、构建、架构、17 个变更文件的真实 Git LF 格式、Windows 15/15 均通过，含 8 读者重解析、3 独立恢复、原 CI 和慢读各 2 遍。Windows CRLF 全树格式检查与 LF 标准不同，按上传字节复核，不重写全树。
 <!-- SECTION:NOTES:END -->
