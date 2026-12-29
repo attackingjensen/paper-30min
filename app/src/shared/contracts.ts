@@ -14,7 +14,7 @@ import type { VerificationActorInput, VerificationPreview } from "./verification
 import type { DocumentChangeset, Tombstone } from "./document/changeset.js";
 import type { ResultCard, ResultLocation, ResultOccurrence, ResultScan } from "./results.js";
 import type { ReadingPosition } from "./reader/position.js";
-import type { TranslationProjection } from "./translation/contracts.js";
+import type { TranslationLanguage, TranslationProjection } from "./translation/contracts.js";
 
 export interface DocumentRecord {
   id: string;
@@ -382,6 +382,7 @@ export type CoreCommand =
     }
   | {
       type: "coreTranslationStart";
+      sourceLanguage?: TranslationLanguage;
       operationId?: string;
       root: string;
       language: "zh" | "en";
@@ -391,6 +392,7 @@ export type CoreCommand =
     }
   | {
       type: "coreTranslationFillGaps";
+      sourceLanguage?: TranslationLanguage;
       operationId?: string;
       root: string;
       language: "zh" | "en";
@@ -398,6 +400,7 @@ export type CoreCommand =
     }
   | {
       type: "coreTranslationUpdateStale";
+      sourceLanguage?: TranslationLanguage;
       operationId?: string;
       root: string;
       language: "zh" | "en";
@@ -405,6 +408,7 @@ export type CoreCommand =
     }
   | {
       type: "coreTranslationRetranslate";
+      sourceLanguage?: TranslationLanguage;
       operationId?: string;
       root: string;
       language: "zh" | "en";
@@ -837,6 +841,7 @@ interface AgentServiceSettings {
   name: string;
   api: AgentApi;
   baseUrl: string;
+  fingerprint?: string;
   hasKey: boolean;
   keyError?: boolean;
 }

@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { renameManaged } from "./managed-rename.js";
+import { serviceFingerprint } from "./model-config.js";
 import { defaultAgentSettings, thinkingLevels, type AgentSettings, type ThinkingLevel } from "../shared/contracts.js";
 
 export interface ModelConfig extends AgentSettings {
@@ -114,6 +115,7 @@ export class AgentSettingsStore {
       search: { hasKey: !!exaKey || !!exaKeyError, keyError: exaKeyError },
       services: settings.services.map((service) => ({
         ...service,
+        fingerprint: service.baseUrl ? serviceFingerprint(service) : undefined,
         hasKey: !!keys[service.id] || unreadableKeys.includes(service.id),
         keyError: unreadableKeys.includes(service.id),
       })),

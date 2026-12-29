@@ -69,6 +69,7 @@ import { Field } from "./ui/Field";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
 import { pdfRecoveryAction, PdfTaskStatus, runPdfImport } from "./PdfTaskStatus";
 import { ArxivProjectDialog, type ArxivRecovery } from "./ArxivProjectDialog";
+import { TranslationTargetField, type TranslationTarget } from "./TranslationTarget";
 import { chooseProjectPath, ProjectLocation } from "./ProjectLocation";
 import "./home.css";
 
@@ -122,6 +123,7 @@ type Dialog =
   | { type: "arxiv"; recovery?: ArxivRecovery; registeredRoot?: string }
   | {
       type: "create";
+      language: TranslationTarget;
       source: string;
       parent: string;
       name: string;
@@ -170,6 +172,7 @@ export function App() {
   const confirmationReply = useRef<((confirmed: boolean) => void) | null>(null);
   const directoryRequest = useRef(0);
   const [readerRefresh, setReaderRefresh] = useState(0);
+  const [initialLanguage, setInitialLanguage] = useState<TranslationTarget>(null);
   const [fileRefresh, setFileRefresh] = useState<Record<string, number>>({});
   const composer = useRef<HTMLTextAreaElement>(null);
   function confirmAction(request: ConfirmationRequest): Promise<boolean> {
@@ -496,8 +499,9 @@ export function App() {
     return openDocument({ kind: "file", path }, source, side);
   }
 
-  function enter(p: OpenedProject, pending: PdfRecovery | null = null) {
+  function enter(p: OpenedProject, pending: PdfRecovery | null = null, language: TranslationTarget = null) {
     directoryRequest.current++;
+    setInitialLanguage(language);
     setProject(p);
     setPdf(pending ?? (p.pdfSourceSnapshotId ? { sourceSnapshotId: p.pdfSourceSnapshotId } : null));
     nextRequest();
@@ -597,6 +601,7 @@ export function App() {
     if (!source) return;
     setDialog({
       type: "create",
+      language: null,
       source,
       name: source
         .split(/[\\/]/)
@@ -606,13 +611,16 @@ export function App() {
       makeDefault: !preferences.defaultFolder,
     });
   }
+  function updateNewProject(fields: Partial<Extract<Dialog, { type: "create" }>>) {
+    setDialog((current) => (current?.type === "create" ? { ...current, ...fields } : current));
+  }
   async function newArxivProject() {
     dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!(await documents.mayLeave())) return;
     setError("");
     setDialog({ type: "arxiv" });
   }
-  async function finishArxivProject(root: string, parent: string, makeDefault: boolean) {
+  async function finishArxivProject(root: string, parent: string, makeDefault: boolean, language: TranslationTarget) {
     const warnings: string[] = [];
     if (makeDefault) {
       try {
@@ -624,7 +632,7 @@ export function App() {
     const p = await desktop.invoke<OpenedProject>({ type: "open", root });
     if (p.recentWarning) warnings.push(p.recentWarning);
     else await reloadPreferences().catch((cause) => warnings.push("最近工程读取失败：" + (cause as Error).message));
-    enter(p);
+    enter(p, null, language);
     setDialog(null);
     if (warnings.length) setError(warnings.join("；"));
   }
@@ -669,10 +677,11 @@ export function App() {
     const operationId = crypto.randomUUID();
     setCreating(operationId);
     await run(async () => {
-      const input: CreateInput = { ...d, operationId };
+      const { language, ...projectInput } = d;
+      const input: CreateInput = { ...projectInput, operationId };
       const p = await desktop.invoke<CreatedPdfProject>({ type: "create", input });
       const pending = { root: p.root, sourceSnapshotId: p.pdfSourceSnapshotId };
-      const source = enter(p, pending);
+      const source = enter(p, pending, language);
       setDialog(null);
       setCreating(null);
       if (p.recentWarning) setError(p.recentWarning);
@@ -780,6 +789,9 @@ export function App() {
             onNewView={() => void openDocument(current, pane.id, "new")}
             root={root}
             epoch={readerRefresh}
+            initialLanguage={initialLanguage}
+            onInitialLanguageRead={() => setInitialLanguage(null)}
+            onModelSettings={() => void setSettings("agent")}
             originalPdf={
               pdf && pdfPath && !pdfRecovery
                 ? {
@@ -1361,7 +1373,7 @@ export function App() {
                   value={dialog.name}
                   disabled={busy}
                   onChange={(e) => {
-                    setDialog({ ...dialog, name: e.target.value });
+                    updateNewProject({ name: e.target.value });
                     setError("");
                   }}
                   required
@@ -1379,9 +1391,14 @@ export function App() {
                 makeDefault={dialog.makeDefault}
                 busy={busy}
                 previewId="project-preview"
-                onParentChange={(parent) => setDialog({ ...dialog, parent })}
-                onDefaultChange={(makeDefault) => setDialog({ ...dialog, makeDefault })}
+                onParentChange={(parent) => updateNewProject({ parent })}
+                onDefaultChange={(makeDefault) => updateNewProject({ makeDefault })}
                 onError={setError}
+              />
+              <TranslationTargetField
+                value={dialog.language}
+                disabled={busy}
+                onChange={(language) => updateNewProject({ language })}
               />
             </>
           ) : dialog.type === "note" ? (

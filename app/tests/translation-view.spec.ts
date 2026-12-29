@@ -76,7 +76,7 @@ test.describe("translation 语言视图投影", () => {
     );
 
     const sourceAtom = abstract.sentences[0].parts.find((part) => part.kind === "atom");
-    expect(views[0].sentences[0]).toMatchObject({ sentenceId, unitId: abstract.unitId, status: "ready" });
+    expect(views[0].sentences[0]).toMatchObject({ sentenceId, unitId: abstract.unitId, status: "ready", generator });
     expect(views[0].sentences[0].parts).toEqual([
       { kind: "text", text: "能量保持 ", start: 0, end: 5 },
       { kind: "atom", atom: sourceAtom?.kind === "atom" ? sourceAtom.atom : undefined, start: 5, end: 6 },

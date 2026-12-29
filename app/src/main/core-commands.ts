@@ -63,9 +63,8 @@ import {
 import { arxivFetch } from "./arxiv/transport.js";
 import { isArxivFixtureEnvironment } from "./arxiv/fixture-command.js";
 import type { ArxivFetchOptions, ArxivFetchResponse, ArxivTransport } from "./arxiv/fetch.js";
-import { readTranslationProjection } from "./translation/store.js";
 import {
-  hasActiveTranslationTask,
+  readCurrentTranslation,
   runProjectTranslation,
   stopTranslationTasks,
   type TranslationRunInput,
@@ -154,13 +153,8 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       return resolveAnchorLink(command);
     case "coreAnnotationRead":
       return readAnnotationStore(command.root, command.revisionId);
-    case "coreTranslationRead": {
-      const projection = await readTranslationProjection(command.root, command.revisionId, command.language);
-      return {
-        ...projection,
-        running: await hasActiveTranslationTask(command.root, command.revisionId, command.language),
-      };
-    }
+    case "coreTranslationRead":
+      return readCurrentTranslation(command.root, command.revisionId, command.language);
     case "coreOpen":
       return openProject(command.root);
     case "coreReadSource":
@@ -244,6 +238,7 @@ export async function dispatchCoreCommand(
         {
           root: command.root,
           language: command.language,
+          sourceLanguage: command.sourceLanguage,
           config: translation.config,
           mode:
             command.type === "coreTranslationFillGaps"

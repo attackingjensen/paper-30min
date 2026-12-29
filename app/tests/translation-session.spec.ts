@@ -60,6 +60,23 @@ function issued<T>(request: T | null): T {
   return request;
 }
 
+test("translation 更正原文语言后只在主动选择或补译时启动，新版本不沿用旧判断", () => {
+  const session = open();
+  const empty = { ...gap, language: "en" } satisfies TranslationProjection;
+  expect(session.read(issued(session.select("en")), empty)).toBeNull();
+  expect(session.maintain("fill-gaps")).toBeNull();
+  session.correctSource("other");
+  expect(session.read(issued(session.select("zh")), gap)).toBeNull();
+  expect(session.maintain({ kind: "full" })).toBeNull();
+  session.correctSource("zh");
+  const request = issued(session.read(issued(session.select("en")), empty));
+  expect(request).toMatchObject({ type: "coreTranslationStart", language: "en", sourceLanguage: "zh" });
+  session.failed(request, "缺少模型配置");
+  expect(session.maintain("fill-gaps")).toMatchObject({ type: "coreTranslationFillGaps", sourceLanguage: "zh" });
+  session.document({ ...paper, revisionId: "v2" });
+  expect(session.read(issued(session.select("en")), { ...empty, baseRevision: "v2" })).toBeNull();
+});
+
 test("translation 同版焦点刷新以最新读取决定启动，旧读取迟到不重复启动", () => {
   const session = open();
   const first = issued(session.select("zh"));
@@ -147,6 +164,17 @@ test("translation 运行时已忙的回执保留停止入口，终态刷新清�
   expect(session.snapshot().status).toContain("已有翻译任务在运行");
   expect(session.read(issued(session.refresh(paper)), gap)).toBeNull();
   expect(session.snapshot()).toMatchObject({ running: false, waiting: false, status: "" });
+});
+
+test("translation 刷新跨过最后一次提交，完成回执能清掉刷新读到的旧缺口", () => {
+  const session = open();
+  const start = issued(session.read(issued(session.select("zh")), gap));
+  session.read(issued(session.refresh(paper)), { ...gap, running: true });
+  session.read(issued(session.refresh(paper)), gap);
+  const late = issued(session.refresh(paper));
+  session.completed(start, { status: "finished", units: [], projection: cached });
+  session.read(late, { ...gap, running: true });
+  expect(session.snapshot()).toMatchObject({ waiting: false, running: false, status: "", view: { gaps: 0 } });
 });
 
 for (const next of [

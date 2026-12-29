@@ -48,7 +48,8 @@ import { SourcePanel, sourcePanelFacts, type SourcePanelFacts } from "./SourcePa
 import { ReaderVerification } from "./ReaderVerification";
 import { CorrectionPage } from "./CorrectionPage";
 import { ConflictHost, type SourcePreview } from "./ConflictHost";
-import { ReadingLanguage, TranslationControls } from "./TranslationControls";
+import { ReadingLanguage, TranslationControls, TranslationFeedback } from "./TranslationControls";
+import type { TranslationTarget } from "../TranslationTarget";
 import { TranslationSession, type TranslationRequest } from "./translation-session";
 import { StaleExpansionProvider, UnitBody, type StaleExpansionStore } from "./ReaderSentence";
 import { Button } from "../ui/Button";
@@ -555,6 +556,9 @@ export function FullReader({
   onNewView,
   root,
   epoch = 0,
+  initialLanguage,
+  onInitialLanguageRead,
+  onModelSettings,
   unsavedDrafts,
   onOpenResult,
   resultTarget,
@@ -572,6 +576,9 @@ export function FullReader({
   onClose: () => void;
   onNewView: () => void;
   epoch?: number;
+  initialLanguage: TranslationTarget;
+  onInitialLanguageRead: () => void;
+  onModelSettings: () => void;
   unsavedDrafts: ResultDrafts;
   onOpenResult: OpenResult;
   resultTarget?: ResultTarget;
@@ -656,8 +663,6 @@ export function FullReader({
   onPositionRef.current = onPosition;
   const stateRef = useRef<ReaderState | null>(null);
   stateRef.current = state;
-  const languageRef = useRef(language);
-  languageRef.current = language;
 
   const { translate, sendTranslation } = useMemo(() => {
     function translate(request: TranslationRequest | null) {
@@ -735,8 +740,14 @@ export function FullReader({
     if (read) void sendTranslation(read);
   });
 
+  const startInitialTranslation = useEffectEvent(() => {
+    if (!initialLanguage || !state) return;
+    onInitialLanguageRead();
+    translate(translations.select(initialLanguage));
+  });
   useEffect(() => {
     refreshSidecars();
+    startInitialTranslation();
   }, [state]);
 
   useEffect(() => {
@@ -796,7 +807,9 @@ export function FullReader({
       setStatus("loading");
       const next = first ?? (await readPaper(root, revision));
       if (disposed) return;
-      translations.document(next);
+      const saved = savedRef.current;
+      translations.document(next, saved?.revisionId === next.revisionId ? saved.sourceLanguage : undefined);
+      setTranslationState(translations.snapshot());
       setState(next);
       setStatus("ready");
     })().catch((error: Error) => {
@@ -918,6 +931,7 @@ export function FullReader({
     const toolbar = container.querySelector(":scope > .toolbar");
     const top = () => toolbar?.getBoundingClientRect().bottom ?? container.getBoundingClientRect().top;
     const candidates = article.querySelectorAll<HTMLElement>("[data-block-id], [data-section-id]");
+    const feedback = article.querySelector<HTMLElement>(":scope > .reader-feedback")!;
     const overflowAnchor = container.style.overflowAnchor;
     container.style.overflowAnchor = "none";
 
@@ -971,10 +985,11 @@ export function FullReader({
         : sectionId
           ? { kind: "section", sectionId }
           : { kind: "block", blockId: blockId! };
-      const selected = languageRef.current;
+      const { language: selected, sourceLanguage } = translations.snapshot();
       return {
         revisionId: state.revisionId,
         ...(selected ? { view: "translation", language: selected } : { view: "source" }),
+        ...(sourceLanguage ? { sourceLanguage } : {}),
         anchor,
         parentSectionId: parentSectionOf(state.tree, anchor),
         excerpt: (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
@@ -1003,6 +1018,10 @@ export function FullReader({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
       if (location?.scrollTop !== container.scrollTop) align();
+      // 文末反馈收起时浏览器会先缩短滚动范围，锚点对齐已无法滚回原位。
+      const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
+      const height = feedback.offsetHeight;
+      feedback.style.minHeight = container.scrollTop > 0 && remaining < height ? `${height}px` : "";
       clearTimeout(timer);
       timer = setTimeout(save, 200);
     };
@@ -1017,9 +1036,10 @@ export function FullReader({
       container.removeEventListener("scroll", onScroll);
       if (!drafts.selectedTarget()) save();
       viewport.current = null;
+      feedback.style.minHeight = "";
       container.style.overflowAnchor = overflowAnchor;
     };
-  }, [state, correctingUnit, drafts]);
+  }, [state, correctingUnit, drafts, translations]);
 
   useLayoutEffect(() => {
     viewport.current?.align();
@@ -1027,7 +1047,7 @@ export function FullReader({
 
   useLayoutEffect(() => {
     viewport.current?.save();
-  }, [language]);
+  }, [language, translationState.sourceLanguage]);
 
   function clearSelection() {
     const selection = window.getSelection();
@@ -1409,11 +1429,12 @@ export function FullReader({
         )}
       </header>
       <TranslationControls
-        language={language}
-        busy={translationBusy}
-        gaps={view?.gaps ?? 0}
-        stale={view?.stale ?? 0}
-        hasProjection={translation !== null}
+        state={translationState}
+        onSourceChange={(source) => {
+          setConfirmRetranslateFull(false);
+          translations.correctSource(source);
+          setTranslationState(translations.snapshot());
+        }}
         confirmingFullRetranslate={confirmRetranslateFull && translation !== null}
         onAction={(action) => translate(translations.maintain(action))}
         onRetranslateFull={() => setConfirmRetranslateFull(true)}
@@ -1502,29 +1523,21 @@ export function FullReader({
         onLocate={onLocateResult}
         onOpenResult={onOpenResult}
         state={state}
-        view={view}
+        view={translationState.canTranslate || translation?.translationRevision ? view : null}
         onNavigate={navigateUnit}
-        onRetranslate={language ? retranslateUnit : undefined}
+        onRetranslate={language && translationState.canTranslate ? retranslateUnit : undefined}
       />
       <footer className="reader-feedback">
         {update.feedback}
         {pdfUpdate.feedback}
-        {language && (translationState.status || translationBusy) && (
-          <InlineMessage className="reader-translation-status">
-            {translationState.status}
-            {translationBusy && (
-              <Button
-                className="tw:ml-2"
-                onClick={() => {
-                  setConfirmRetranslateFull(false);
-                  translate(translations.stop());
-                }}
-              >
-                停止翻译
-              </Button>
-            )}
-          </InlineMessage>
-        )}
+        <TranslationFeedback
+          state={translationState}
+          onSettings={onModelSettings}
+          onStop={() => {
+            setConfirmRetranslateFull(false);
+            translate(translations.stop());
+          }}
+        />
       </footer>
       {active && toolbar && (
         <SelectionToolbar range={toolbar.range} onDismiss={dismissSelection}>

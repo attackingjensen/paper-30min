@@ -20,6 +20,7 @@ import { withProjectWriteLock } from "../src/main/project-writer";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { absHtml } from "./fixtures/arxiv-abs";
 import { latexmlDocument, FIG2_SRC } from "./fixtures/arxiv-latexml";
+import { importTranslationService } from "./fixtures/translation-server";
 
 const ID = "2401.01234";
 const ABS_PATH = `/abs/${ID}v1`;
@@ -196,13 +197,53 @@ async function openArxivCreation(input: string, name: string) {
   return dialog;
 }
 
+test("arxiv-import 新建选择中文，固定版正文可读后才翻译，切回完整译文零新增请求", async () => {
+  const name = "创建时翻译";
+  const model = await importTranslationService(page, path.join(sandbox, name));
+  try {
+    const dialog = await openArxivCreation(ID, name);
+    const language = dialog.getByLabel("新建后阅读");
+    await expect(language).toHaveValue("source");
+    await language.selectOption("zh");
+    await expect(dialog).toContainText("可能产生费用");
+    await expect(dialog).toContainText("受控翻译服务");
+    await expect(dialog).toContainText("controlled-translate");
+    expect(model.revisions).toEqual([]);
+    await dialog.getByRole("button", { name: "创建工程", exact: true }).click();
+    const reader = page.locator(".full-reader");
+    await expect(reader).toHaveAttribute("data-language-view", "zh", { timeout: 30000 });
+    await expect.poll(() => model.metaCalls.length).toBe(1);
+    await expect(reader).toContainText("We study energy and mass.");
+    await expect(reader.getByRole("button", { name: "停止翻译" })).toBeVisible();
+    const revision = await reader.getAttribute("data-revision-id");
+    expect(revision).toBeTruthy();
+    model.release();
+    await expect(reader).toContainText("译文：We study energy and mass.", { timeout: 30000 });
+    await expect(reader.getByRole("button", { name: "停止翻译" })).toHaveCount(0, { timeout: 30000 });
+    await expect(reader.getByRole("button", { name: /补译缺口/ })).toHaveCount(0);
+    expect([...new Set(model.revisions)]).toEqual([revision]);
+    expect([...new Set(model.directions)]).toEqual(["en-zh"]);
+    expect(model.calls.length).toBeGreaterThan(1);
+    expect(new Set(model.calls).size).toBe(model.calls.length);
+    const requests = model.revisions.length;
+    await page.getByRole("button", { name: "原文", exact: true }).click();
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(reader).toContainText("译文：We study energy and mass.");
+    expect(model.revisions).toHaveLength(requests);
+  } finally {
+    await model.close();
+  }
+});
+
 test("arxiv-import renderer 通过 URL 创建无 PDF 工程并渲染正文", async () => {
   const name = "界面 URL 导入";
   const dialog = await openArxivCreation(`https://arxiv.org/abs/${ID}`, name);
+  await expect(dialog.getByLabel("新建后阅读")).toHaveValue("source");
   await dialog.getByRole("button", { name: "创建工程", exact: true }).click();
 
   await expect(page.getByRole("tab", { name: "原始论文", exact: true })).toBeVisible({ timeout: 30000 });
   await expect(page.getByText("Energy equals mass", { exact: false }).first()).toBeVisible({ timeout: 30000 });
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-language-view", "source");
   await page.screenshot({ animations: "disabled", path: "test-results/arxiv-creation/url-project.png" });
   const root = path.join(sandbox, name);
   const manifest = JSON.parse(await fs.readFile(path.join(root, "paper30min.json"), "utf8"));

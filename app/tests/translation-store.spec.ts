@@ -400,18 +400,30 @@ test.describe("translation 单元原子发布与离线读取", () => {
       { kind: "atom", atomId: testDocumentIds.atom },
       { kind: "text", text: " in 第二版 remains one sentence." },
     ];
-    const publish = commitRevision({
-      root: created.root,
-      baseRevision: revision.revisionId,
-      sourceSnapshotId: revision.sourceSnapshotId,
-      files: {
-        "document.json": Buffer.from(JSON.stringify(nextTree)),
-        "source-base.json": Buffer.from(JSON.stringify(nextTree)),
-        "tombstones.json": Buffer.from("[]"),
-        "changeset.json": Buffer.from(JSON.stringify({ baseRevision: revision.revisionId })),
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const publish = commitRevision(
+      {
+        root: created.root,
+        baseRevision: revision.revisionId,
+        sourceSnapshotId: revision.sourceSnapshotId,
+        files: {
+          "document.json": Buffer.from(JSON.stringify(nextTree)),
+          "source-base.json": Buffer.from(JSON.stringify(nextTree)),
+          "tombstones.json": Buffer.from("[]"),
+          "changeset.json": Buffer.from(JSON.stringify({ baseRevision: revision.revisionId })),
+        },
+        metadata: { normalizationVersion: 1 },
       },
-      metadata: { normalizationVersion: 1 },
-    });
+      {
+        onCommitPoint(point) {
+          if (point !== "before-current-replace") return;
+          locked.resolve();
+          return release.promise;
+        },
+      },
+    );
+    expect(await Promise.race([locked.promise, publish])).toBeUndefined();
     const late = translatedContent(unit, "迟到提交的新译文。");
     const lateCommit = commitTranslationUnit({
       root: created.root,
@@ -421,6 +433,7 @@ test.describe("translation 单元原子发布与离线读取", () => {
       unit: { unitId: unit.unitId, sentences: late },
       digests: translationSentenceDigests(tree, unit, late),
     });
+    release.resolve();
     await expect(lateCommit).rejects.toThrow(/不是当前 current/);
     const second = await publish;
     expect(second.revisionId).not.toBe(revision.revisionId);

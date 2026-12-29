@@ -55,6 +55,7 @@
     "@embedpdf/react-pdf-viewer": "2.15.1",
     "@vscode/markdown-it-katex": "1.1.2",
     "codemirror": "6.0.2",
+    "franc-min": "6.2.0",
     "katex": "0.16.47",
     "lucide-react": "1.55.0",
     "markdown-it": "15.0.3",

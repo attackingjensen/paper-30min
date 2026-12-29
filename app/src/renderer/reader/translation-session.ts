@@ -13,9 +13,11 @@ import {
 } from "../../shared/reader/translation-view";
 import {
   detectSourceLanguage,
+  isTranslationLanguage,
   type TranslationLanguage,
   type TranslationProjection,
   type TranslationSentenceStatus,
+  type TranslationSource,
 } from "../../shared/translation/contracts";
 
 type Read = Extract<ProjectQuery, { type: "coreTranslationRead" }>;
@@ -34,13 +36,16 @@ interface TranslationView {
   units: TranslationUnitView[];
   gaps: number;
   stale: number;
+  total: number;
 }
 
 function project(source: ReaderProjection, projection: TranslationProjection): TranslationView {
   const units = buildTranslationUnitViews(readerProjectionUnits(source), projection);
   let gaps = 0;
   let stale = 0;
+  let total = 0;
   const count = ({ status }: { status: TranslationSentenceStatus }) => {
+    total++;
     if (status === "gap") gaps++;
     else if (status === "stale") stale++;
   };
@@ -48,7 +53,7 @@ function project(source: ReaderProjection, projection: TranslationProjection): T
   if (projection.paperTitle) count(projection.paperTitle);
   projection.sections?.forEach(count);
   projection.rawBlocks?.forEach(count);
-  return { projection, units, gaps, stale };
+  return { projection, units, gaps, stale, total };
 }
 
 function progress(command: Run) {
@@ -85,10 +90,10 @@ function outcome(command: Run, result: TranslationStartCommandResult): string {
   }
   const failed = result.units.filter((unit) => unit.status === "gap" && unit.unitId !== "meta").length;
   const meta = result.units.some((unit) => unit.status === "gap" && unit.unitId === "meta");
-  const note = `${failed ? `${failed} 个单元` : ""}${failed && meta ? "与" : ""}${meta ? "标题/raw 元数据" : ""}`;
+  const note = `${failed ? `${failed} 个单元` : ""}${failed && meta ? "与" : ""}${meta ? "标题或原始文本" : ""}`;
   switch (command.type) {
     case "coreTranslationFillGaps":
-      return note ? `补译完成；仍有 ${failed} 个单元缺口，可检查模型后重试。` : "缺口补译完成。";
+      return note ? `补译完成，仍有 ${note}缺口，可检查模型后重试。` : "缺口补译完成。";
     case "coreTranslationUpdateStale":
       return note ? `过期译文更新完成；${note}更新失败，旧译文继续以过期显示。` : "过期译文已更新。";
     case "coreTranslationRetranslate":
@@ -100,6 +105,8 @@ function outcome(command: Run, result: TranslationStartCommandResult): string {
 /** 每次选择只授权一次按需生成。刷新替换读取凭据，不替换选择；命令和读取均以本次请求对象认领回执。 */
 export class TranslationSession {
   private source: Document | null = null;
+  private detectedLanguage: TranslationLanguage | null = null;
+  private sourceLanguage?: TranslationSource;
   private language: TranslationLanguage | null = null;
   private view: TranslationView | null = null;
   private latest: Read | null = null;
@@ -107,6 +114,14 @@ export class TranslationSession {
   private queue: Maintenance[] = [];
   private notice = "";
   private readonly preparing = new Set<Run>();
+
+  private get blocked() {
+    const source = this.sourceLanguage ?? this.detectedLanguage;
+    if (!source) return "无法确定原文语言，未启动翻译。请核对原文语言。";
+    if (source === "other") return "只支持中文和英文原文，未启动翻译。";
+    if (source === this.language) return "目标语言与原文相同，不创建翻译任务。";
+    return "";
+  }
 
   private get waiting() {
     const intent = this.intent;
@@ -119,13 +134,22 @@ export class TranslationSession {
     const running = this.view?.projection.running === true;
     const { intent, waiting } = this;
     let status = this.notice;
-    if (intent === "switch") status = "正在读取译文…";
+    if (intent === "switch") status = "正在读取译文，如需补译可能产生模型费用…";
     else if (intent && intent.type !== "coreTranslationStop" && (waiting || running)) status = progress(intent);
     else if (running && !status)
       status = this.queue.length
-        ? "该语言已有翻译任务在运行，动作已排队，译文将渐进出现。"
-        : "该语言已有翻译任务在运行，译文将渐进出现。";
-    return { language: this.language, view: this.view, status, waiting, running };
+        ? "该语言已有翻译任务在运行，动作已排队，可能产生模型费用。"
+        : "该语言已有翻译任务在运行，可能产生模型费用。";
+    return {
+      language: this.language,
+      detectedLanguage: this.detectedLanguage,
+      sourceLanguage: this.sourceLanguage,
+      view: this.view,
+      status: status || (this.language && this.view ? this.blocked : ""),
+      waiting,
+      running,
+      canTranslate: !this.blocked,
+    };
   }
 
   private reset() {
@@ -136,7 +160,7 @@ export class TranslationSession {
     this.notice = "";
   }
 
-  document(source: Document | null) {
+  document(source: Document | null, sourceLanguage?: TranslationSource) {
     if (source && this.source?.root === source.root && this.source.revisionId === source.revisionId) return;
     if (this.source) {
       const queued = this.queue.length > 0;
@@ -144,6 +168,14 @@ export class TranslationSession {
       if (queued) this.notice = "正文已更新：排队的译文动作已取消，请按新正文重新发起。";
     }
     this.source = source;
+    this.detectedLanguage = source ? detectSourceLanguage(source.tree) : null;
+    this.sourceLanguage = sourceLanguage;
+  }
+
+  correctSource(language?: TranslationSource) {
+    if (this.waiting || this.view?.projection.running) return;
+    this.sourceLanguage = language;
+    this.notice = "";
   }
 
   restore(language: TranslationLanguage | null) {
@@ -190,16 +222,13 @@ export class TranslationSession {
     if (this.intent === "switch") {
       this.intent = null;
       if (projection.running) return null;
-      const source = projection.sourceLanguage ?? detectSourceLanguage(this.source.tree);
-      if (!source) this.notice = "无法确定原文语言，未启动翻译；正文仍以原文显示。";
-      else if (source === request.language) this.notice = "目标语言与原文相同，不创建翻译任务。";
-      else if (this.view.gaps) return this.resumeOrStart(request);
+      if (!this.blocked && this.view.gaps) return this.resumeOrStart(request);
     }
     return this.next();
   }
 
   maintain(action: "fill-gaps" | "update-stale" | TranslationRetranslateScope) {
-    if (!this.source || !this.language) return null;
+    if (!this.source || !this.language || this.blocked) return null;
     const target = { root: this.source.root, expectedBaseRevision: this.source.revisionId, language: this.language };
     const command: Maintenance =
       typeof action === "string"
@@ -228,6 +257,7 @@ export class TranslationSession {
   }
 
   private run(command: Run) {
+    if (isTranslationLanguage(this.sourceLanguage)) command.sourceLanguage = this.sourceLanguage;
     this.intent = command;
     this.preparing.add(command);
     this.notice = "";
@@ -243,10 +273,10 @@ export class TranslationSession {
       this.notice = outcome(command, result);
       return null;
     }
-    const settled = !preparing && !this.view?.projection.running;
+    const settled = result.status === "skipped" && !preparing && !this.view?.projection.running;
     if (!settled) this.view = project(this.source.projection, projection);
     this.intent = null;
-    if (result.status === "skipped" && result.reason === "busy" && projection.running) {
+    if (result.status === "skipped" && result.reason === "busy") {
       if (command.type !== "coreTranslationStart") this.queue.unshift(command);
       return this.next();
     }

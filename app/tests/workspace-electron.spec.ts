@@ -441,11 +441,8 @@ test("双栏定位到已显示的原页只调整目标 PDF，返回正文复用�
   await expect(pages).toContainText("1 / 2");
 });
 
-test("双栏切换焦点后，先前侧开的迟到读取不会替换正文或抢走焦点", async () => {
-  const { left, right } = await openWorkspace();
-  await button("在右侧打开 观察.md").click();
-  await expect(main(right)).toBeFocused();
-  const gate = await desktop.evaluateHandle(({ ipcMain }) => {
+async function holdWorkspaceRead(type: "coreOpen" | "readMarkdown") {
+  return desktop.evaluateHandle(({ ipcMain }, type) => {
     type Handler = (event: Electron.IpcMainInvokeEvent, request: ProjectQuery) => Promise<unknown>;
     const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
     const original = handlers.get("project:query")!;
@@ -459,14 +456,50 @@ test("双栏切换焦点后，先前侧开的迟到读取不会替换正文或�
     };
     handlers.set("project:query", async (event, request) => {
       const result = await original(event, request);
-      if (request.type === "readMarkdown" && request.path === "explanations/精解.md") {
+      if (request.type === type && (request.type !== "readMarkdown" || request.path === "explanations/精解.md")) {
         state.held = true;
         await pending.promise;
       }
       return result;
     });
     return state;
+  }, type);
+}
+
+test("新视图读取时焦点先回到操作按钮，菜单退场后留在新窗格", { tag: "@good" }, async () => {
+  const { left, right } = await openWorkspace();
+  const more = left.getByRole("button", { name: "更多操作" });
+  await more.click();
+  const menu = page.getByRole("menu", { name: "更多操作" });
+  const animation = await menu.evaluateHandle((element) => {
+    const effect = element.animate({ opacity: 1 }, 100);
+    effect.pause();
+    return effect;
   });
+  const gate = await holdWorkspaceRead("coreOpen");
+  try {
+    await menu.getByRole("menuitem", { name: "在新视图中打开" }).press("Enter");
+    await expect.poll(() => gate.evaluate((state) => state.held)).toBe(true);
+    await expect(more).toBeFocused();
+  } finally {
+    await gate.evaluate((state) => state.release());
+    await gate.dispose();
+  }
+  await expect(main(right)).toBeFocused();
+  await animation.evaluate((effect) => effect.finish());
+  await animation.dispose();
+  await expect(menu).toHaveCount(0);
+  await expect(main(right)).toBeFocused();
+  await more.click();
+  await menu.press("Escape");
+  await expect(more).toBeFocused();
+});
+
+test("双栏切换焦点后，先前侧开的迟到读取不会替换正文或抢走焦点", async () => {
+  const { left, right } = await openWorkspace();
+  await button("在右侧打开 观察.md").click();
+  await expect(main(right)).toBeFocused();
+  const gate = await holdWorkspaceRead("readMarkdown");
   try {
     await button("在左侧打开 精解.md").click();
     await expect.poll(() => gate.evaluate((state) => state.held)).toBe(true);

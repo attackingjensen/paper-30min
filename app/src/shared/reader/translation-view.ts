@@ -12,6 +12,7 @@ import {
 } from "./projection.js";
 import type {
   TranslationAtomSnapshot,
+  TranslationGenerator,
   TranslationProjection,
   TranslationSentenceStatus,
   TranslationUnitProjection,
@@ -21,6 +22,7 @@ export interface TranslationSentenceView {
   sentenceId: string;
   unitId: string;
   status: TranslationSentenceStatus;
+  generator?: TranslationGenerator;
   /** ready/stale 为译文片段（含逻辑偏移）；gap 为当前原文片段（原文锚点）。 */
   parts: ReaderInlinePart[];
   staleReason?: "source-changed";
@@ -83,6 +85,7 @@ export function buildTranslationUnitViews(
           sentenceId: source.sentenceId,
           unitId: unit.unitId,
           status: sentence.status,
+          generator: sentence.generator ?? undefined,
           parts: translatedParts(sentence.content, source, sentence.status === "stale" ? sentence.atoms : undefined),
           ...(sentence.status === "stale" ? { staleReason: "source-changed" as const, sourceParts: source.parts } : {}),
         };
