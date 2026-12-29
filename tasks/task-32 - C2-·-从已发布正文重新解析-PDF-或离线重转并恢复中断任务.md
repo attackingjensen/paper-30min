@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:22Z'
-updated_date: '2026-12-27T09:28:14Z'
+updated_date: '2026-12-29T01:50:04Z'
 field_updated_at:
   status: '2026-12-27T08:13:51.455Z'
   assignee: '2026-12-27T08:13:51.455Z'
-  content: '2026-12-27T09:28:14.810Z'
+  content: '2026-12-29T01:50:04.233Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -17,6 +17,7 @@ references:
   - app/src/renderer/PdfTaskStatus.tsx
   - app/src/main/parsing/pdf-import.ts
   - app/tests/pdf-import-electron.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/232
 documentation:
   - doc-3
   - doc-5
@@ -63,4 +64,6 @@ workflow_history:
 修正预览与发布候选身份后，105 非桌面和 37 桌面通过。复现快照已落盘但任务关联中断、离线候选沿用旧基线。加入按批次摘要只读恢复与候选原子更新后 24 契约、2 桌面恢复通过。重放至 #230 后 6b2a1c5，独立复验中。
 
 原 6b2a1c5 独立 214 非桌面、49 Windows 桌面通过，额外移除 PDF 原件后阅读记录入口消失。27adef6 将历史改为只读，恢复后直接刷新反例仍失败；02563f7 修复后独立 39 契约、7 Windows 和 3 独立场景均通过。再次用同尺寸字节篡改发现刷新仍显示可用，正补双向复查和测试，上传前原有强校验始终有效。
+
+已创建 ready PR #232，5bf4b98。独立验收 8 加 3 项真实 Windows Electron 受控解析服务场景通过，覆盖拒绝零上传、原任务查询、离线重转、断点找回与同尺寸原件替换。CI 及与会话变更的集成回归进行中。
 <!-- SECTION:NOTES:END -->
