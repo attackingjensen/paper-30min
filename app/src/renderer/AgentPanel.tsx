@@ -33,6 +33,15 @@ import "./agent.css";
 import type { AgentCommand, ChatSession, ChatUpdate, DocumentTab, ThinkingLevel, ChatTool } from "../shared/contracts";
 import { mergeChatUpdate } from "../shared/chat-updates";
 
+const actionLabels = {
+  write: "写入工程文件",
+  edit: "修改工程文件",
+  shell: "运行 Windows PowerShell",
+  search: "向 Exa 发送搜索请求",
+  fetch: "通过 Exa 读取外部网页",
+  verify: "登记 Agent 的 PDF 核验",
+};
+
 export function AgentPanel({
   root,
   tab,
@@ -216,6 +225,10 @@ export function AgentPanel({
       setPending(false);
     }
   }
+  async function decide(allow: boolean) {
+    if (!current?.approval) return;
+    await command({ type: "decide", root, id: current.id, requestId: current.approval.id, allow });
+  }
   async function send() {
     if ((!text.trim() && !attachments.length) || pending || restoring || current?.stopping) return;
     let submitted = view;
@@ -370,6 +383,26 @@ export function AgentPanel({
           </InlineMessage>
         )}
       </div>
+      {current?.approval && (
+        <section className="agent-approval" aria-label="确认本次操作" data-operation={current.approval.kind}>
+          <strong>{actionLabels[current.approval.kind]}</strong>
+          <div className="approval-detail" key={current.approval.id}>
+            <div className="approval-target">{current.approval.target}</div>
+            {current.approval.kind === "shell" && (
+              <p>以本机权限执行，没有文件沙箱。仅支持本地计算、绘图和新建输出。下载、解析和翻译请用专门界面。</p>
+            )}
+            <pre dir="auto">{current.approval.preview}</pre>
+          </div>
+          <div className="approval-actions">
+            <Button variant="ghost" disabled={pending} onClick={() => void decide(false)}>
+              拒绝并停止
+            </Button>
+            <Button disabled={pending} onClick={() => void decide(true)}>
+              仅允许这一次
+            </Button>
+          </div>
+        </section>
+      )}
       <div className="composer-wrap">
         {awayFromBottom && (
           <Button className="latest-message" onClick={() => setAwayFromBottom(false)}>
@@ -380,7 +413,13 @@ export function AgentPanel({
           {current?.busy ? (
             <>
               <span />
-              {current.stopping ? "正在停止…" : current.compacting ? "正在压缩上下文…" : "正在回复…"}
+              {current.stopping
+                ? "正在停止…"
+                : current.approval
+                  ? "等待确认"
+                  : current.compacting
+                    ? "正在压缩上下文…"
+                    : "正在回复…"}
               {!!current.queued.length && !current.stopping && ` · ${current.queued.length} 条待补充`}
             </>
           ) : (
@@ -602,6 +641,7 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
               read_source_html: "查阅固定 HTML 来源",
               read_source_asset: "查阅来源原始图片",
               read_source_pdf: "查阅固定 PDF 原页",
+              verify_source_pdf: "登记 PDF 核验",
               read_pdf: "读取 PDF 原文",
               write: "写入文件",
               edit: "编辑文件",

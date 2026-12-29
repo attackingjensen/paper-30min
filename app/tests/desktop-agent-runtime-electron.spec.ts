@@ -20,6 +20,16 @@ import {
 
 registerDesktopFixture();
 
+async function approveOperation(target: string, ...changes: string[]) {
+  const approval = page.getByRole("region", { name: "确认本次操作" });
+  await expect(approval).toContainText(target, { timeout: 30000 });
+  for (const change of changes)
+    await expect(approval.locator("pre")).toContainText(change, {
+      timeout: 30000,
+    });
+  await approval.getByRole("button", { name: "仅允许这一次" }).click();
+}
+
 test("Pi 工具真实读取、修改、计算绘图与冲突重开", async () => {
   test.setTimeout(120000);
   const thinkingGate = Promise.withResolvers<void>();
@@ -156,6 +166,11 @@ test("Pi 工具真实读取、修改、计算绘图与冲突重开", async () =>
     await thinking.locator("summary").click();
     thinkingGate.resolve();
     await expect(thinking).toHaveAttribute("open", "");
+    await approveOperation("notes/input.md", "-score=2", "+score=3");
+    await approveOperation("notes/result.md", "+# 计算结果", "+总和：30。");
+    await approveOperation("tmp/plot.ps1", "+" + plot);
+    await approveOperation(root, "& ./tmp/plot.ps1", plot);
+    await approveOperation(root, actions[5].args.command!);
     // 最终回复依赖整轮真实工具调用；先核对模型收到的结果，再单独计时验证渲染。
     await expect.poll(() => results.length, { message: "模型应收到全部工具结果", timeout: 45000 }).toBe(actions.length);
     await expect(page.locator(".message-text").last()).toHaveText("任务完成");
@@ -296,6 +311,7 @@ test("Pi 长任务停止清理子进程并在重开后保留状态", async () =>
     );
     await page.getByLabel("Agent 消息").fill("运行可停止的长任务。");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await approveOperation(root, command);
     const shell = page
       .locator('[data-tool="bash"]')
       .filter({ has: page.locator(".tool-arguments", { hasText: "child=" }) });

@@ -5,8 +5,8 @@ import path from "node:path";
 import os from "node:os";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
-import type { AgentSettings, ChatSession } from "../src/shared/contracts";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { AgentAction, AgentSettings, ChatSession } from "../src/shared/contracts";
+import { generateUnifiedPatch, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   sandbox,
   desktop,
@@ -1135,6 +1135,14 @@ test("read_pdf 经真实 Electron 和 Pi 传送完整页图，保留视口且不
   }
 });
 
+async function allowAction(kind: AgentAction["kind"], target: string | RegExp, preview: string | RegExp) {
+  const request = page.getByRole("region", { name: "确认本次操作" });
+  await expect(request).toHaveAttribute("data-operation", kind, { timeout: 60000 });
+  await expect(request.locator(".approval-target")).toHaveText(target);
+  await expect(request.locator("pre")).toHaveText(preview);
+  await request.getByRole("button", { name: "仅允许这一次" }).click();
+}
+
 test("Pi 普通对话可写入文件和运行 Shell", async () => {
   let index = 0;
   const server = createServer(async (request, response) => {
@@ -1199,6 +1207,9 @@ test("Pi 普通对话可写入文件和运行 Shell", async () => {
       .getByLabel("Agent 消息")
       .fill("请写入 notes/requested.md，并运行命令生成 notes/requested.txt，内容均为 hello。");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    const root = path.join(sandbox, "projects", "普通对话工程");
+    await allowAction("write", "notes/requested.md", generateUnifiedPatch("notes/requested.md", "", "hello"));
+    await allowAction("shell", root, "Set-Content notes/requested.txt hello");
     await expect(page.locator(".message-text").last()).toHaveText("文件已生成");
     await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0);
     expect(await fs.readdir(path.join(sandbox, "projects/普通对话工程/notes"))).toEqual([
@@ -1325,6 +1336,7 @@ test("STE-99 可编辑记忆 Skill 调用与文件会话重开", async () => {
     await expect(page.getByRole("listbox", { name: "选择文档或 Skill" }).getByRole("option")).toHaveCount(1);
     await input.press("Enter");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await allowAction("write", "memories/注意力机制.md", /注意力机制[\s\S]*讨论理解/);
     await expect(page.locator(".chat-message.assistant").last()).toContainText("已整理");
     await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0);
     expect(JSON.stringify(requests.at(-1))).toContain("本轮编辑核验");
@@ -1390,6 +1402,7 @@ test("STE-99 真实模型按需整理指定原文与讨论为记忆卡片", asyn
   await expect(page.locator(".chat-attachments > span")).toHaveCount(2);
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(page.getByRole("button", { name: "停止回复" })).toBeVisible();
+  await allowAction("write", "memories/编码器与解码器.md", /松柏七号/);
   await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0, { timeout: 135000 });
   await expect(page.locator(".agent-error")).toHaveCount(0);
   const states = await page.evaluate((root) => window.desktop.agent<ChatSession[]>({ type: "list", root }), root);
@@ -1875,10 +1888,12 @@ test.describe("真实模型验证", () => {
       await page
         .getByLabel("Agent 消息")
         .fill(
-          "请调研 Attention Is All You Need 的主要结果。使用 web_search 找到论文原始来源，再用 fetch_content 读取该网页，并用 get_search_content 在实际获取正文中查找 BLEU。用中文简短综合模型特点和 WMT 2014 英德 BLEU 结果，只引用你实际使用的一两个网页，不列出全部搜索结果。不要读取或修改工程文件。",
+          "请调研 Attention Is All You Need 的主要结果。依次使用 web_search 搜索唯一关键词 Attention Is All You Need，再用 fetch_content 读取 https://arxiv.org/abs/1706.03762，并用 get_search_content 在实际获取正文中查找 BLEU。用中文简短综合模型特点和 WMT 2014 英德 BLEU 结果，只引用你实际使用的一两个网页，不列出全部搜索结果。不要读取或修改工程文件。",
         );
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page.getByRole("button", { name: "停止回复" })).toBeVisible();
+      await allowAction("search", /搜索关键词/, "Attention Is All You Need");
+      await allowAction("fetch", /发送以下网址/, "https://arxiv.org/abs/1706.03762");
       await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0, { timeout: 120000 });
       await expect(page.locator(".agent-error")).toHaveCount(0);
       const states = await page.evaluate((root) => window.desktop.agent<ChatSession[]>({ type: "list", root }), root);
@@ -1897,12 +1912,18 @@ test.describe("真实模型验证", () => {
       return;
     }
     await fs.writeFile(path.join(root, "notes/numbers.csv"), "value\n1\n2\n3\n4\n");
+    const script =
+      "$rows = Import-Csv -LiteralPath notes/numbers.csv; $sum = ($rows | ForEach-Object { [int]$_.value * [int]$_.value } | Measure-Object -Sum).Sum; Set-Content -LiteralPath notes/calculation.csv -Value @('metric,value', ('sum_squares,' + $sum)); Write-Output $sum";
+    const command = "& ./tmp/calculate.ps1";
     await page
       .getByLabel("Agent 消息")
       .fill(
-        "请执行一个小型计算任务：先用 read 读取 notes/numbers.csv，编写 tmp/calculate.ps1，用 bash（Windows PowerShell）运行脚本计算各数平方之和，将计算结果保存为 notes/calculation.csv（表头 metric,value，数据 sum_squares,真实结果）；用 write 保存 notes/calculation.md，正文包含计算结果。必须真实调用工具，不访问工程外文件，不读取 PDF。最后简短回复结果。",
+        `请先用 read 读取 notes/numbers.csv，再用 write 将以下单行完整保存为 tmp/calculate.ps1。用 bash 执行唯一命令 ${command}。最后用 write 保存 notes/calculation.md，正文包含脚本实际计算出的平方和。不要访问工程外文件或 PDF。脚本内容为\n${script}`,
       );
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await allowAction("write", "tmp/calculate.ps1", generateUnifiedPatch("tmp/calculate.ps1", "", script));
+    await allowAction("shell", root, command + "\n\ntmp/calculate.ps1\n" + script);
+    await allowAction("write", "notes/calculation.md", /30/);
     await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0, { timeout: 120000 });
     await expect(page.locator(".agent-error")).toHaveCount(0);
     expect(await fs.readFile(path.join(root, "notes/calculation.csv"), "utf8")).toContain("sum_squares,30");

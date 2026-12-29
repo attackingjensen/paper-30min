@@ -2,15 +2,13 @@ import { expect, test } from "@playwright/test";
 import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
-import { createServer } from "node:http";
+import { model, messageText, publish, type Request, type ToolCall } from "./agent-fixture";
 import path from "node:path";
 import { PNG } from "pngjs";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
-import { commitRevision, createProject, openProject, publishSourceSnapshot } from "../src/main/project-core";
-import { releaseProjectWriter } from "../src/main/project-writer";
+import { createProject, openProject, publishSourceSnapshot } from "../src/main/project-core";
 import type { AgentSettings, ChatSession } from "../src/shared/contracts";
 import type { SourceReadEvidence } from "../src/shared/source-evidence";
-import type { DocumentTree } from "../src/shared/document/tree";
 import { choose, create, desktop, fixture, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
 import { selectionIds, testSelectionTree } from "./fixtures/document-selection";
@@ -28,89 +26,6 @@ const discussionTools = [
   "read_source_pdf",
   "web_search",
 ];
-
-interface Request {
-  messages: { role: string; content: string | { text: string }[] }[];
-  tools: { function: { name: string } }[];
-}
-
-type ToolCall =
-  | { targetId?: string; revisionId: string; offset?: number }
-  | { path: string; page?: number }
-  | { tool: "read_source_html" | "read_source_asset" | "read_source_pdf"; args: Record<string, unknown> };
-
-function messageText({ content }: Request["messages"][number]) {
-  return typeof content === "string" ? content : content.map((part) => part.text).join("");
-}
-
-function translate(request: Request, prefix: string) {
-  const input = JSON.parse(messageText(request.messages.find((message) => message.role === "user")!));
-  if (input.unit)
-    return JSON.stringify({
-      unitId: input.unit.unitId,
-      sentences: input.unit.sentences.map((sentence: { sentenceId: string; content: string }) => ({
-        ...sentence,
-        content: prefix + sentence.content,
-      })),
-    });
-  return JSON.stringify({ paperTitle: input.paperTitle, sections: input.sections, rawBlocks: input.rawBlocks });
-}
-
-async function model(answers: (ToolCall | undefined)[] = [], hold?: Promise<void>) {
-  const requests: Request[] = [];
-  const translations: Request[] = [];
-  const server = createServer(async (request, response) => {
-    let raw = "";
-    for await (const part of request) raw += part;
-    const payload: Request & { model: string } = JSON.parse(raw);
-    const chat = !!payload.tools?.length;
-    (chat ? requests : translations).push(payload);
-    const call = chat ? answers.shift() : undefined;
-    const delta = call
-      ? {
-          tool_calls: [
-            {
-              index: 0,
-              id: "read-" + requests.length,
-              type: "function",
-              function: {
-                name:
-                  "tool" in call ? call.tool : "page" in call ? "read_pdf" : "path" in call ? "read" : "read_document",
-                arguments: JSON.stringify("tool" in call ? call.args : call),
-              },
-            },
-          ],
-        }
-      : { content: chat ? "已完成讨论" : translate(payload, payload.model === "controlled" ? "受控译文" : "修订译文") };
-    response.writeHead(200, { "Content-Type": "text/event-stream" });
-    const chunk = (delta: object, finish_reason: string | null) =>
-      "data: " +
-      JSON.stringify({ id: "reading", model: "controlled", choices: [{ index: 0, delta, finish_reason }] }) +
-      "\n\n";
-    response.write(chunk(delta, null));
-    if (chat && hold) await hold;
-    response.end(chunk({}, call ? "tool_calls" : "stop") + "data: [DONE]\n\n");
-  });
-  const ready = Promise.withResolvers<void>();
-  server.listen(0, "127.0.0.1", ready.resolve);
-  await ready.promise;
-  const port = (server.address() as { port: number }).port;
-  await page.evaluate(async (port) => {
-    const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
-    settings.services[0].baseUrl = `http://127.0.0.1:${port}/v1`;
-    settings.models[0].model = "controlled";
-    settings.models[0].vision = true;
-    await window.desktop.agent({ type: "saveSettings", settings, apiKey: "controlled-chat" });
-  }, port);
-  return {
-    requests,
-    translations,
-    close: () => {
-      server.closeAllConnections();
-      server.close();
-    },
-  };
-}
 
 async function paper(kind: "html" | "pdf" | "bilingual", withFormula = false) {
   const { root, manifest } = await createProject({ parent: sandbox, name: "讨论" + kind });
@@ -163,23 +78,6 @@ async function paper(kind: "html" | "pdf" | "bilingual", withFormula = false) {
   }
   const revisionId = await publish(root, sourceSnapshotId, tree);
   return { root, revisionId, ids, longId, tree, sourceSnapshotId };
-}
-
-async function publish(root: string, sourceSnapshotId: string, tree: DocumentTree) {
-  const document = Buffer.from(JSON.stringify(tree));
-  const { revisionId } = await commitRevision({
-    root,
-    sourceSnapshotId,
-    baseRevision: null,
-    files: {
-      "document.json": document,
-      "source-base.json": document,
-      "tombstones.json": Buffer.from("[]"),
-      "changeset.json": Buffer.from('{"baseRevision":null}'),
-    },
-  });
-  await releaseProjectWriter(root);
-  return revisionId;
 }
 
 async function open(root: string) {

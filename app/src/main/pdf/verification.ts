@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
+import type { SourceReadTask } from "../source-task.js";
+import { blockText } from "../../shared/document-text.js";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
@@ -138,15 +141,13 @@ function resolveVerificationCoverage(tree: DocumentTree, anchor: DocumentAnchor)
   });
 }
 
-function requiredPages(tree: DocumentTree, coverage: VerificationCoverageEntry[], pageCount: number): number[] {
+function requiredPages(tree: DocumentTree, entry: VerificationCoverageEntry, pageCount: number): number[] {
   const pages = new Set<number>();
-  for (const entry of coverage) {
-    for (const alias of nodeAliases(tree, entry.nodeType, entry.nodeId) ?? []) {
-      if (!alias.startsWith("page-")) continue;
-      const match = /^page-([1-9]\d*)(?:\/b\d+)?$/.exec(alias);
-      if (!match || Number(match[1]) > pageCount) throw new Error("核验范围包含无效页码，请核对 PDF 来源。");
-      pages.add(Number(match[1]));
-    }
+  for (const alias of nodeAliases(tree, entry.nodeType, entry.nodeId) ?? []) {
+    if (!alias.startsWith("page-")) continue;
+    const match = /^page-([1-9]\d*)(?:\/b\d+)?$/.exec(alias);
+    if (!match || Number(match[1]) > pageCount) throw new Error("核验范围包含无效页码，请核对 PDF 来源。");
+    pages.add(Number(match[1]));
   }
   return [...pages].sort((a, b) => a - b);
 }
@@ -187,7 +188,12 @@ async function readRecords(root: string, revisionId: string): Promise<Verificati
   return parseVerificationSidecar(value, revisionId).records;
 }
 
-async function writeVerificationSidecar(root: string, revisionId: string, records: VerificationRecord[]) {
+async function writeVerificationSidecar(
+  root: string,
+  revisionId: string,
+  records: VerificationRecord[],
+  beforeReplace?: () => Promise<void>,
+) {
   const directory = await managedDirectory(root, `.paper30min/revisions/${revisionId}`, true);
   if (!directory) throw new Error("核验侧车目录不可用。");
   await atomicWriteJson(
@@ -195,6 +201,7 @@ async function writeVerificationSidecar(root: string, revisionId: string, record
     { formatVersion: 1, revisionId, records },
     SIDECAR_BUDGET,
     "核验侧车",
+    beforeReplace,
   );
 }
 
@@ -299,77 +306,154 @@ async function resolveVerification(input: VerificationTarget) {
   const { pdf, parseSnapshotId } = await pdfLineage(root, await readSourceSnapshot(root, revision.sourceSnapshotId));
   if (!pdf) throw new Error("当前正文没有 PDF 来源，不能建立 PDF 核验。");
   const coverage = resolveVerificationCoverage(tree, anchor);
+  const pageFacts = coverage.map((entry) =>
+    requiredPages(tree, entry, typeof pdf.pageCount === "number" ? pdf.pageCount : 0),
+  );
   const scope: VerificationPreview = {
     verifiedRevisionId: revision.revisionId,
     anchor,
     coverage,
     pdfSnapshotId: pdf.sourceSnapshotId,
     parseSnapshotId,
-    pages: requiredPages(tree, coverage, typeof pdf.pageCount === "number" ? pdf.pageCount : 0),
+    pages: [...new Set(pageFacts.flat())].sort((a, b) => a - b),
   };
-  return { scope, revision };
+  return { scope, revision, pageFacts, pdf, tree };
 }
 
 export async function previewVerification(input: VerificationTarget) {
   return (await resolveVerification(input)).scope;
 }
 
-export async function createVerification(
-  input: VerificationTarget & { actor: VerificationActorInput },
-): Promise<VerificationRecord> {
-  const root = await canonicalRoot(input.root);
-  return withProjectWriteLock(root, async () => {
-    if (input.actor.kind === "user" && input.actor.confirmed !== true)
-      throw new Error("用户核验必须显式确认已对照此 PDF 范围。");
-    const { scope, revision } = await resolveVerification({ ...input, root });
-    const existing = await readRecords(root, revision.revisionId);
-    let actor: VerificationActor;
-    if (input.actor.kind === "user") {
-      actor = { kind: "user", confirmed: true };
-    } else {
-      const { sessionId, taskId } = input.actor;
-      const evidenceIds = [...new Set(input.actor.evidenceIds ?? [])];
-      if (!sessionId || !taskId || sessionId.length > 200 || taskId.length > 200)
-        throw new Error("Agent 核验必须绑定有效的 session 与 task。");
-      if (evidenceIds.length === 0) throw new Error("Agent 核验必须提供主进程来源读取证据。");
-      if (!scope.pages.length) throw new Error("核验范围没有页级来源事实，Agent 不能建立核验。");
-      const covered = new Set<number>();
-      const loaded: { evidence: PdfSourceEvidenceRecord; file: string }[] = [];
-      for (const evidenceId of evidenceIds) {
-        const evidence = await loadEvidence(root, evidenceId, revision.projectId, revision.paperId);
-        if (evidence.sessionId !== sessionId || evidence.taskId !== taskId)
-          throw new Error("来源读取证据与核验任务的 session/task 不一致。");
-        if (evidence.pdfSnapshotId !== scope.pdfSnapshotId) throw new Error("来源读取证据不属于当前 PDF 快照。");
+type VerificationRequest = VerificationTarget & { actor: VerificationActorInput };
+
+async function prepareVerification(input: VerificationRequest, task?: SourceReadTask) {
+  if (input.actor.kind === "user" && input.actor.confirmed !== true)
+    throw new Error("用户核验必须显式确认已对照此 PDF 范围。");
+  const { root } = input;
+  const { scope, revision, pageFacts, pdf, tree } = await resolveVerification(input);
+  const existing = await readRecords(root, revision.revisionId);
+  const loaded: { evidence: PdfSourceEvidenceRecord; file: string }[] = [];
+  let actor: VerificationActor;
+  if (input.actor.kind === "user") {
+    actor = { kind: "user", confirmed: true };
+  } else {
+    const { sessionId, taskId } = input.actor;
+    const evidenceIds = [...new Set(input.actor.evidenceIds ?? [])];
+    if (!sessionId || !taskId || sessionId.length > 200 || taskId.length > 200)
+      throw new Error("Agent 核验必须绑定有效的 session 与 task。");
+    if (evidenceIds.length === 0) throw new Error("Agent 核验必须提供主进程来源读取证据。");
+    if (!scope.pages.length) throw new Error("核验范围没有页级来源事实，Agent 不能建立核验。");
+    if (task && pageFacts.some((pages) => pages.length === 0))
+      throw new Error("选区中有内容缺少页级来源事实，不能登记整个选区。");
+    const covered = new Set<number>();
+
+    for (const evidenceId of evidenceIds) {
+      const evidence = await loadEvidence(root, evidenceId, revision.projectId, revision.paperId);
+      if (evidence.sessionId !== sessionId || evidence.taskId !== taskId)
+        throw new Error("来源读取证据与核验任务的 session/task 不一致。");
+      if (evidence.pdfSnapshotId !== scope.pdfSnapshotId) throw new Error("来源读取证据不属于当前 PDF 快照。");
+      if (
+        evidence.fixedRead &&
+        (evidence.fixedRead.revisionId !== revision.revisionId ||
+          evidence.fixedRead.sourceSnapshotId !== revision.sourceSnapshotId)
+      )
+        throw new Error("来源读取证据的正文或来源版本已变化。");
+      if (evidence.evidenceId !== evidenceId) throw new Error("证据文件与证据编号不符。");
+      if (evidence.consumedAt !== undefined) throw new Error(`来源读取证据已消费，不能重复用于核验：${evidenceId}。`);
+      if (task) {
+        task.assertPdfReceipt(evidence);
+        const read = evidence.fixedRead?.coverage;
         if (
-          evidence.fixedRead &&
-          (evidence.fixedRead.revisionId !== revision.revisionId ||
-            evidence.fixedRead.sourceSnapshotId !== revision.sourceSnapshotId)
+          !read ||
+          read.fileSha256 !== pdf.sha256 ||
+          read.pageCount !== pdf.pageCount ||
+          read.path !== pdf.path + "/paper.pdf" ||
+          !scope.pages.includes(read.page)
         )
-          throw new Error("来源读取证据的正文或来源版本已变化。");
-        // 一次性：已消费的证据不得重放建立新核验（renderer 可读 evidenceId）。
-        if (evidence.consumedAt !== undefined) throw new Error(`来源读取证据已消费，不能重复用于核验：${evidenceId}。`);
-        for (const page of evidence.pages) covered.add(page);
-        loaded.push({
-          evidence,
-          file: path.join(root, ".paper30min", "pdf-evidence", `${evidenceId}.json`),
-        });
+          throw new Error("本轮证据与原始 PDF 或所选页范围不符。");
       }
-      const missing = scope.pages.filter((page) => !covered.has(page));
-      if (missing.length > 0) throw new Error(`来源读取证据未覆盖请求范围：缺少页 ${missing.join("、")}。`);
-      // 校验全部通过后才烧掉 nonce：任何失败都不消费证据，可修正后重试。
-      const consumedAt = new Date().toISOString();
-      for (const { evidence, file } of loaded)
-        await atomicWriteJson(file, { ...evidence, consumedAt }, EVIDENCE_BUDGET, "来源读取证据");
-      actor = { kind: "agent", sessionId, taskId, evidenceIds };
+      for (const page of evidence.pages) covered.add(page);
+      loaded.push({
+        evidence,
+        file: path.join(root, ".paper30min", "pdf-evidence", `${evidenceId}.json`),
+      });
     }
-    const record: VerificationRecord = {
-      ...scope,
-      verificationId: randomUUID(),
-      actor,
-      createdAt: new Date().toISOString(),
-    };
-    await writeVerificationSidecar(root, revision.revisionId, [...existing, record]);
-    return record;
+    const missing = scope.pages.filter((page) => !covered.has(page));
+    if (missing.length > 0) throw new Error(`来源读取证据未覆盖请求范围：缺少页 ${missing.join("、")}。`);
+
+    actor = { kind: "agent", sessionId, taskId, evidenceIds };
+  }
+  const anchor = scope.anchor;
+  const block = task && anchor.kind === "block" ? tree.blocks.find((item) => item.id === anchor.blockId) : undefined;
+  const text = block ? Array.from(blockText(tree, block)).join("") : anchor.kind === "range" ? anchor.quote.text : "";
+  return { root, scope, existing, actor, loaded, pageFacts, text };
+}
+
+async function persistVerification(
+  prepared: Awaited<ReturnType<typeof prepareVerification>>,
+  task?: SourceReadTask,
+  signal?: AbortSignal,
+) {
+  const { root, scope, existing, actor, loaded } = prepared;
+  const record: VerificationRecord = {
+    ...scope,
+    verificationId: randomUUID(),
+    actor,
+    createdAt: new Date().toISOString(),
+  };
+  const check = async () => task?.assertActive(signal);
+  await writeVerificationSidecar(root, scope.verifiedRevisionId, [...existing, record], async () => {
+    task?.assertActive(signal);
+    for (const { evidence, file } of loaded) {
+      task?.assertActive(signal);
+      await atomicWriteJson(
+        file,
+        { ...evidence, consumedAt: record.createdAt },
+        EVIDENCE_BUDGET,
+        "来源读取证据",
+        check,
+      );
+      task?.consumePdfReceipt(evidence.evidenceId);
+    }
+    loaded.length = 0;
+    task?.assertActive(signal);
+  });
+  return record;
+}
+
+export async function createVerification(input: VerificationRequest): Promise<VerificationRecord> {
+  const root = await canonicalRoot(input.root);
+  return withProjectWriteLock(root, async () => persistVerification(await prepareVerification({ ...input, root })));
+}
+
+export async function verifyAgentSelection(
+  task: SourceReadTask,
+  anchor: DocumentAnchor,
+  evidenceIds: string[],
+  approve: (scope: VerificationPreview, pageFacts: number[][], text: string) => Promise<void>,
+  signal?: AbortSignal,
+) {
+  const { sessionId, taskId, revisionId } = task.identity;
+  const input: VerificationRequest = {
+    root: task.root,
+    expectedRevisionId: revisionId,
+    anchor,
+    actor: { kind: "agent", sessionId, taskId, evidenceIds },
+  };
+  const { scope, pageFacts, text } = await prepareVerification(input, task);
+  task.assertActive(signal);
+  await approve(scope, pageFacts, text);
+  await task.check(signal);
+  return withProjectWriteLock(task.root, async () => {
+    task.assertActive(signal);
+    const current = await prepareVerification(input, task);
+    if (
+      !isDeepStrictEqual(scope, current.scope) ||
+      !isDeepStrictEqual(pageFacts, current.pageFacts) ||
+      text !== current.text
+    )
+      throw new Error("所选内容或来源页已变化，请重新核对。");
+    return persistVerification(current, task, signal);
   });
 }
 

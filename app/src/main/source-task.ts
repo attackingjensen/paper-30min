@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { PdfSourceEvidenceRecord } from "../shared/verification.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type {
@@ -13,7 +15,7 @@ import { recordReadPdfEvidence } from "./pdf/verification.js";
 import { redact } from "./agent-tools.js";
 
 export class SourceReadTask {
-  private readonly reads = new Map<string, SourceReadEvidence>();
+  private readonly reads = new Map<string, { evidence: SourceReadEvidence; receipt?: PdfSourceEvidenceRecord }>();
 
   constructor(
     readonly project: AgentProject,
@@ -54,7 +56,7 @@ export class SourceReadTask {
   async record(coverage: SourceReadCoverage, content: Uint8Array, signal?: AbortSignal): Promise<SourceReadEvidence> {
     await this.check(signal);
     const contentSha256 = createHash("sha256").update(content).digest("hex");
-    let evidenceId;
+    let receipt: PdfSourceEvidenceRecord | undefined;
     if (coverage.method === "pdf-page") {
       const signed = await recordReadPdfEvidence({
         root: this.root,
@@ -72,17 +74,28 @@ export class SourceReadTask {
         check: () => this.check(signal),
       });
       if (!signed) throw new Error("无法登记本轮 PDF 来源读取证据。");
-      evidenceId = signed.evidenceId;
-    } else evidenceId = randomUUID();
+      receipt = signed;
+    }
+    const evidenceId = receipt?.evidenceId ?? randomUUID();
     this.assertActive(signal);
     const evidence = { ...this.identity, evidenceId, coverage, contentSha256 };
-    this.reads.set(evidenceId, structuredClone(evidence));
+    this.reads.set(evidenceId, structuredClone({ evidence, ...(receipt && { receipt }) }));
     return evidence;
+  }
+
+  assertPdfReceipt(record: PdfSourceEvidenceRecord) {
+    if (!isDeepStrictEqual(this.reads.get(record.evidenceId)?.receipt, record))
+      throw new Error("本轮 PDF 证据已使用或发生变化，请重新查阅原页。");
+  }
+
+  consumePdfReceipt(evidenceId: string) {
+    const read = this.reads.get(evidenceId);
+    if (read) delete read.receipt;
   }
 
   async evidence(evidenceId: string, signal?: AbortSignal): Promise<SourceReadEvidence | undefined> {
     await this.check(signal);
-    const evidence = this.reads.get(evidenceId);
+    const evidence = this.reads.get(evidenceId)?.evidence;
     return evidence && structuredClone(evidence);
   }
 }

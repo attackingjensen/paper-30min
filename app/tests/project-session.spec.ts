@@ -150,6 +150,26 @@ test("project-session 关闭等待已受理的受管写入结束，服务退出�
   await expect(open(root)).rejects.toThrow(/关闭/);
 });
 
+test("立即重开等待旧会话停止，期间不阻塞其他工程或接收旧写入", async () => {
+  const { root } = await createProject({ parent: sandbox, name: "立即重开" });
+  const other = await createProject({ parent: sandbox, name: "互不干扰" });
+  const previous = await open(root);
+  await open(other.root);
+  const stopping = Promise.withResolvers<void>();
+  const closing = service.drainProject(root, () => stopping.promise);
+  const reopening = open(root);
+  try {
+    await expect(note(root)).rejects.toThrow(/关闭/);
+    await expect(note(other.root)).resolves.toBe("notes/新笔记.md");
+  } finally {
+    stopping.resolve();
+  }
+  await closing;
+  const project = await reopening;
+  expect(project.root).toBe(root);
+  expect(project.session.id).not.toBe(previous.session.id);
+});
+
 test("关闭期间拒绝新写入，等已经受理的提交落定再释放，另一工程可写", async () => {
   const { root } = await createProject({ parent: sandbox, name: "提交中" });
   const other = await createProject({ parent: sandbox, name: "另一工程" });

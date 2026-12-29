@@ -923,7 +923,13 @@ export interface ChatTool {
   output: string;
   details?: unknown;
 }
+export interface AgentAction {
+  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify";
+  target: string;
+  preview: string;
+}
 export interface ChatSession {
+  approval?: AgentAction & { id: string };
   root: string;
   id: string;
   title: string;
@@ -970,4 +976,5 @@ export type AgentCommand =
       selections?: ChatSelection[];
       attachments?: ChatAttachment[];
     }
+  | { type: "decide"; root: string; id: string; requestId: string; allow: boolean }
   | { type: "stop"; root: string; id: string };

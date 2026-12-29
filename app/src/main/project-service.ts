@@ -214,6 +214,18 @@ export class ProjectService {
     }
   }
 
+  private async openWhenReady(directory: string) {
+    for (;;) {
+      const result = await this.serialize(async () => {
+        const root = await canonicalRoot(directory);
+        const closing = this.draining.get(root);
+        return closing ? { closing } : { project: await this.open(root) };
+      });
+      if (result.project) return result.project;
+      await result.closing;
+    }
+  }
+
   private async open(root: string, defaultFolder?: string): Promise<OpenedProject> {
     const previous = this.sessions.get(root);
     this.sessions.set(root, "opening");
@@ -287,6 +299,7 @@ export class ProjectService {
   }
 
   dispatch(command: Exclude<Command, CoreCommand>, signal?: AbortSignal): Promise<unknown> {
+    if (command.type === "open") return this.openWhenReady(command.root);
     if (command.type === "cancelCreate") {
       this.creation.get(command.operationId)?.abort();
       return Promise.resolve();
@@ -330,7 +343,16 @@ export class ProjectService {
   private agentPath(root: string, absolute: string) {
     const relative = path.relative(root, absolute).split(path.sep).join("/");
     relativePath(relative);
-    if (relative.split("/").some((part) => part.startsWith("."))) throw new Error("Agent 不能访问工程内部文件。");
+    if (
+      /^(?:paper|sources)(?:\/|$)/i.test(relative) ||
+      relative
+        .split("/")
+        .some(
+          (part) =>
+            part.startsWith(".") || (process.platform === "win32" && /^[^ .]{1,6}~\d+(?:\.[^.]{1,3})?$/.test(part)),
+        )
+    )
+      throw new Error("Agent 只支持普通文件，不能访问工程内部文件。请用正文或来源工具读取受管内容。");
     return relative;
   }
 
@@ -368,6 +390,16 @@ export class ProjectService {
       } finally {
         await handle.close();
       }
+    });
+  }
+
+  inspectAgentWrite({ root, sessionId }: AgentProject, absolute: string, text: string) {
+    return this.serialize(async () => {
+      const { manifest } = await this.activeManifest(await canonicalRoot(root), sessionId);
+      const relative = this.agentPath(root, absolute);
+      this.writablePath(manifest, relative);
+      if (Buffer.byteLength(text, "utf8") > 2 * 1024 * 1024) throw new Error("正文上限为 2 MiB。");
+      return this.currentText(root, relative);
     });
   }
 
@@ -562,6 +594,15 @@ export class ProjectService {
     }
   }
 
+  private async currentText(root: string, relative: string, budget?: number) {
+    try {
+      return await this.textFile(root, relative, budget);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
   private async saveText(
     root: string,
     relative: string,
@@ -576,14 +617,7 @@ export class ProjectService {
       (version !== null && !/^[a-f0-9]{64}$/.test(version))
     )
       throw new Error("正文或保存基线无效，正文上限为 2 MiB。");
-    const readCurrent = async () => {
-      try {
-        return await this.textFile(root, relative, budget);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
-      }
-    };
+    const readCurrent = () => this.currentText(root, relative, budget);
     const current = await readCurrent();
     if ((current?.version ?? null) !== version) return { saved: false, file: current };
     if (current && text === current.text) return { saved: true, file: current };
@@ -654,7 +688,7 @@ export class ProjectService {
   }
 
   private async execute(
-    command: Exclude<Command, CoreCommand | { type: "create" | "cancelCreate" }>,
+    command: Exclude<Command, CoreCommand | { type: "create" | "cancelCreate" | "open" }>,
     signal?: AbortSignal,
   ): Promise<unknown> {
     signal?.throwIfAborted();
@@ -677,10 +711,6 @@ export class ProjectService {
     }
     if (command.type === "closeProject") return this.closeProject(command.root);
     const root = await canonicalRoot(command.root);
-    if (command.type === "open") {
-      if (this.draining.has(root)) throw new Error("工程正在关闭，请稍后重新打开。");
-      return this.open(root);
-    }
     if (command.type === "checkpointWorkspace" || command.type === "chooseWorkspace") {
       return this.write(
         root,

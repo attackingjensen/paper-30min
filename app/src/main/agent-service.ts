@@ -21,6 +21,7 @@ import { streamSimple as anthropic } from "@earendil-works/pi-ai/api/anthropic-m
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as httpFetch, type Dispatcher } from "undici";
 import type {
+  AgentAction,
   AgentCommand,
   ChatMessage,
   ChatSession,
@@ -39,6 +40,8 @@ import { createPdfTools, createSourcePdfTool } from "./pdf-tools.js";
 import { createDocumentTool } from "./document-tool.js";
 import { createSourceTools } from "./source-tools.js";
 import { SourceReadTask } from "./source-task.js";
+import { createVerificationTool, verificationAnchor } from "./agent-verification.js";
+import type { AgentTurn, CurrentAgentTurn } from "./agent-turn.js";
 import { chatMaterials, prepareChatInput } from "./chat-materials.js";
 import { splitDocumentContext, type ChatAttachment } from "../shared/chat-input.js";
 import { ProductSkills } from "./product-skills.js";
@@ -78,7 +81,9 @@ interface Conversation {
   runController?: AbortController;
   unsent?: string[];
   pendingInputs?: PendingInput[];
-  sourceTask?: SourceReadTask;
+  turn?: AgentTurn;
+  decision?: (allow: boolean) => void;
+  actionRequested?: boolean;
 }
 
 function queuedMessages(c: Conversation, prompts: readonly string[]) {
@@ -140,7 +145,13 @@ function failure(message?: string) {
 // Bound cancellation independently of provider stream progress, and sanitize failures before Pi persists them.
 function guardedStream(
   stream: StreamFunction,
-  config: { apiKey: string; maxTokens: number; secrets: string[]; attachments?: ReadonlyMap<string, string> },
+  config: {
+    apiKey: string;
+    maxTokens: number;
+    secrets: string[];
+    attachments?: ReadonlyMap<string, string>;
+    current: CurrentAgentTurn;
+  },
   network: Dispatcher,
   runSignal: AbortSignal,
 ): StreamFunction {
@@ -196,8 +207,17 @@ function guardedStream(
       try {
         if (terminal) return;
         const messages = context.messages.map((message) => {
-          if (message.role === "system" && message.toolsAdded && config.attachments?.size === 0)
-            return { ...message, toolsAdded: message.toolsAdded.filter((tool) => tool.name !== "read_pdf") };
+          if (message.role === "system" && message.toolsAdded) {
+            const turn = config.current();
+            return {
+              ...message,
+              toolsAdded: message.toolsAdded.filter((tool) => {
+                if (tool.name === "read_pdf") return config.attachments?.size !== 0;
+                if (tool.name === "verify_source_pdf") return !!verificationAnchor(turn);
+                return true;
+              }),
+            };
+          }
           if (message.role !== "assistant") return message;
           const sameModel =
             message.provider === model.provider && message.api === model.api && message.model === model.id;
@@ -412,6 +432,7 @@ export class AgentService {
     hasDocument: boolean,
   ) {
     const { selected, service, apiKey, secrets } = config;
+    const current = () => c.turn;
     const attachments = hasDocument ? new Map<string, string>() : undefined;
     const network =
       config.proxy === "custom"
@@ -450,6 +471,7 @@ export class AgentService {
           maxTokens: selected.maxTokens,
           secrets,
           attachments,
+          current,
         },
         network,
         c.runController!.signal,
@@ -506,16 +528,18 @@ export class AgentService {
           : "尚无已发布的当前正文。按需用 read 读取指定普通文件，用 read_pdf 查看指定 PDF 的整页图像。工具失败时不能声称看过图像。" +
             "仅按用户明确要求使用 write/edit 写工程普通文件，已有文件先 read，发生基线冲突先重读，保留双方输入。不可覆盖原始 PDF、图片或内部文件。" +
             "bash 使用 Windows PowerShell，以主机权限运行。仅用于明确任务的计算、绘图或材料处理，禁止绕过上述保护。工程外访问、系统修改、上传和发布都须明确授权。不得保留后台子进程。用工程相对路径返回结果。") +
+        "只有本轮选区明确要求登记 PDF 核验时，先阅读固定 PDF 的所有相关原页，确认选区内容和原页一致，再将本轮 evidenceId 交给 verify_source_pdf。该工具还须由读者确认。遇到不符、缺页或看不清时不得登记。下载、更新、云端解析和翻译只在专门界面办理，禁止经由文件、脚本或网页工具绕过。" +
         "仅在用户明确要求网络调研时，用 web_search 搜索必要关键词，用 fetch_content 和 get_search_content 查阅相关片段。不要上传论文、工程文件或凭据。只引用实际使用的网页，区分搜索摘录与已读正文，不编造引用、页码或坐标。",
     });
     await resourceLoader.reload();
     const active = () => c.state.busy && !c.state.stopping && !this.closing;
-    const files = createProjectTools(project, this.projects, active, secrets);
+    const files = createProjectTools(project, this.projects, active, secrets, current);
     const customTools = hasDocument
       ? [
           createDocumentTool(project, this.projects, active, secrets),
-          ...createSourceTools(() => c.sourceTask, selected.vision === true, secrets),
-          createSourcePdfTool(() => c.sourceTask, selected.vision === true, secrets),
+          ...createSourceTools(() => c.turn?.source, selected.vision === true, secrets),
+          createSourcePdfTool(() => c.turn?.source, selected.vision === true, secrets),
+          createVerificationTool(current, secrets),
           ...files.filter((tool) => tool.name === "read"),
         ]
       : files;
@@ -537,6 +561,7 @@ export class AgentService {
         { key: config.exaKey, keyError: config.exaKeyError },
         secrets,
         active,
+        current,
       ),
     );
     const { session } = await createAgentSession({
@@ -557,16 +582,29 @@ export class AgentService {
         event.type === "message_start" && event.message.role === "user" ? textOf(event.message) : undefined;
       const input = userText === undefined ? undefined : c.pendingInputs?.shift();
       if (userText !== undefined) {
-        c.sourceTask = undefined;
+        c.turn = undefined;
+        c.actionRequested = false;
         recordContext(c, userText, input);
-        if (active() && input?.prompt === userText && input.sourceRevision) {
-          const task: SourceReadTask = new SourceReadTask(
-            project,
-            this.projects,
-            { ...input.sourceRevision, sessionId: c.state.id, taskId: randomUUID() },
-            () => active() && c.sourceTask === task,
-          );
-          c.sourceTask = task;
+        if (active() && input?.prompt === userText) {
+          const live = (): boolean => active() && c.turn === turn;
+          const turn: AgentTurn = {
+            selections: input.selections,
+            approve: async (action, signal) => {
+              if (!live()) throw new Error("任务已停止。");
+              c.actionRequested = true;
+              await this.approve(c, project, redactData(action, secrets), signal);
+              if (!live()) throw new Error("任务已停止。");
+            },
+          };
+          if (input.sourceRevision) {
+            turn.source = new SourceReadTask(
+              project,
+              this.projects,
+              { ...input.sourceRevision, sessionId: c.state.id, taskId: randomUUID() },
+              live,
+            );
+          }
+          c.turn = turn;
         }
       }
       if (!c.state.busy || c.state.stopping || this.closing) return;
@@ -677,6 +715,24 @@ export class AgentService {
   ): Promise<ChatSession | ChatSession[] | ChatAttachment[] | ProductSkill | ProductSkill[]> {
     if (command.type === "listSkills") return this.skills.list();
     if (command.type === "saveSkill") return this.skills.save(command.id, command.content, command.version);
+    if (command.type === "decide") {
+      const c = this.conversations.get(this.key(command.root, command.id));
+      if (
+        !c?.decision ||
+        !c.state.busy ||
+        c.state.stopping ||
+        c.state.approval?.id !== command.requestId ||
+        typeof command.allow !== "boolean"
+      )
+        throw new Error("这项操作已结束或不属于当前会话。");
+      c.state.approval = undefined;
+      if (command.allow) c.decision(true);
+      else {
+        c.state.error = "已拒绝本次操作，回复已停止。";
+        await this.stop(c);
+      }
+      return c.state;
+    }
     if (command.type === "stop") {
       const c = this.conversations.get(this.key(command.root, command.id));
       if (!c) throw new Error("找不到此会话。");
@@ -703,6 +759,48 @@ export class AgentService {
     }
   }
 
+  async stopProjectActions(root: string) {
+    const actions = [...this.conversations.values()].filter(
+      (c) => c.state.root === root && c.state.busy && c.actionRequested,
+    );
+    await Promise.all(actions.map((c) => this.stop(c)));
+  }
+
+  private async approve(c: Conversation, project: AgentProject, action: AgentAction, signal?: AbortSignal) {
+    const stop = c.runController?.signal;
+    if (!stop || this.closing || c.state.stopping || !c.state.busy) throw new Error("任务已停止。");
+    const lifetime = signal ? AbortSignal.any([signal, stop]) : stop;
+    const checkProject = async () => {
+      lifetime.throwIfAborted();
+      try {
+        await this.projects.agentProject(project.root, project.sessionId);
+      } catch {
+        c.state.error = "工程已关闭或更换，本次操作未执行。";
+        void this.stop(c);
+        throw new Error(c.state.error);
+      }
+      lifetime.throwIfAborted();
+    };
+    await checkProject();
+    if (c.decision) throw new Error("请先完成上一项操作的确认。");
+    const answer = Promise.withResolvers<boolean>();
+    const cancel = () => answer.resolve(false);
+    lifetime.addEventListener("abort", cancel, { once: true });
+    c.decision = answer.resolve;
+    c.state.approval = { ...action, id: randomUUID() };
+    this.emit(c);
+    try {
+      if (!(await answer.promise) || lifetime.aborted || c.state.stopping || this.closing)
+        throw new Error("任务已停止。");
+      await checkProject();
+    } finally {
+      lifetime.removeEventListener("abort", cancel);
+      c.decision = undefined;
+      c.state.approval = undefined;
+      this.emit(c);
+    }
+  }
+
   private async stop(c: Conversation) {
     c.stopRevision = ++this.stopRevision;
     if (!c.state.busy || c.state.stopping) return c.run;
@@ -719,8 +817,7 @@ export class AgentService {
     const { root } = project;
     for (const [key, c] of this.conversations) {
       if (c.state.root !== root || c.projectSessionId === project.sessionId) continue;
-      if (c.state.busy) c.projectSessionId = project.sessionId;
-      else this.conversations.delete(key);
+      if (!c.state.busy) this.conversations.delete(key);
     }
     const dir = await this.directory(root, command.type === "create");
     if (command.type === "list") {
@@ -758,6 +855,7 @@ export class AgentService {
       command.text.length > 100000
     )
       throw new Error("消息不能为空或超过 100,000 字符。");
+    if (c.projectSessionId !== project.sessionId) throw new Error("请等上次打开工程时的回复结束后再发送。");
     if (c.state.stopping || c.initializing) throw new Error("会话正在准备或停止，请稍后再试。");
     const input = await prepareChatInput(this.projects, root, command, this.skills);
     const { prompt, hasDocument } = input;
@@ -821,7 +919,8 @@ export class AgentService {
           c.manager.appendMessage({ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() });
         }
         c.state.stopping = true;
-        c.sourceTask = undefined;
+        c.turn = undefined;
+        c.actionRequested = false;
         await this.preserveQueued(c, [...(c.unsent ?? []), ...(c.session?.clearQueue().followUp ?? [])]);
         c.unsent = undefined;
         c.pendingInputs = undefined;

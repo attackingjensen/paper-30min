@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createWebTools } from "../src/main/web-tools";
+import type { AgentTurn } from "../src/main/agent-turn";
 import { mock } from "node:test";
 import * as fs from "node:fs/promises";
 import os from "node:os";
@@ -34,6 +35,40 @@ function exa(reply: object, requests: any[] = []) {
 const invoke = async (tools: ReturnType<typeof createWebTools>, name: string, args: any, signal?: AbortSignal) =>
   tools.find((tool) => tool.name === name)!.execute("call", args, signal, undefined, {} as any);
 
+const approved: AgentTurn = { selections: [], approve: async () => {} };
+const current = () => approved;
+
+test("搜索和读取网页逐次确认，拒绝或任务切换时不向 Exa 发送请求", { tag: "@good" }, async () => {
+  const sent: unknown[] = [];
+  const proposals: unknown[] = [];
+  const turn: AgentTurn = {
+    selections: [],
+    async approve(action) {
+      proposals.push(action);
+      if (action.kind === "search") throw new Error("读者拒绝");
+      active = approved;
+    },
+  };
+  let active: AgentTurn | undefined;
+  const tools = createWebTools(
+    SessionManager.inMemory(),
+    exa({}, sent),
+    {},
+    [],
+    () => true,
+    () => active,
+  );
+  await expect(invoke(tools, "web_search", { query: "没有请求" })).rejects.toThrow("本轮没有");
+  active = turn;
+  await expect(invoke(tools, "web_search", { query: "来源", numResults: 2 })).rejects.toThrow("读者拒绝");
+  await expect(invoke(tools, "fetch_content", { url: "https://example.org/source" })).rejects.toThrow("已停止");
+  expect(proposals).toEqual([
+    { kind: "search", target: expect.stringContaining("2 条结果"), preview: "来源" },
+    { kind: "fetch", target: expect.stringContaining("网页正文"), preview: "https://example.org/source" },
+  ]);
+  expect(sent).toEqual([]);
+});
+
 test("网络资料支持正文分段查阅、会话重开及隔离，密钥只进入请求头", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-web-"));
   try {
@@ -59,6 +94,7 @@ test("网络资料支持正文分段查阅、会话重开及隔离，密钥只�
       { key: "secret-exa" },
       ["secret-exa"],
       () => true,
+      current,
     );
     const fetched = await invoke(tools, "fetch_content", {
       url: "https://example.org/paper",
@@ -76,7 +112,7 @@ test("网络资料支持正文分段查阅、会话重开及隔离，密钥只�
       timestamp: Date.now(),
     });
     const reopened = SessionManager.open(manager.getSessionFile()!, dir);
-    const reading = createWebTools(reopened, exa({}), {}, [], () => true);
+    const reading = createWebTools(reopened, exa({}), {}, [], () => true, current);
     const passage = await invoke(reading, "get_search_content", {
       responseId,
       findText: "28.4 BLEU",
@@ -88,7 +124,7 @@ test("网络资料支持正文分段查阅、会话重开及隔离，密钥只�
       limit: 1000,
     });
     expect((slice.details as any).nextOffset).toBe(13000);
-    const other = createWebTools(SessionManager.inMemory(dir), exa({}), {}, [], () => true);
+    const other = createWebTools(SessionManager.inMemory(dir), exa({}), {}, [], () => true, current);
     await expect(invoke(other, "get_search_content", { responseId })).rejects.toThrow("当前会话");
     const call = requests.find((item) => item.request.method === "tools/call");
     expect(call.headers["x-api-key"]).toBe("secret-exa");
@@ -105,7 +141,7 @@ test("网络资料支持正文分段查阅、会话重开及隔离，密钥只�
 test("搜索返回可核查摘录，免费入口、无结果、认证与正常响应内限流均可区分", async () => {
   const manager = SessionManager.inMemory();
   const requests: any[] = [];
-  const make = (reply: object) => createWebTools(manager, exa(reply, requests), {}, [], () => true);
+  const make = (reply: object) => createWebTools(manager, exa(reply, requests), {}, [], () => true, current);
   const found = await invoke(
     make({
       content: [
@@ -159,6 +195,7 @@ test("搜索返回可核查摘录，免费入口、无结果、认证与正常�
     { key: "invalid-key" },
     ["invalid-key"],
     () => true,
+    current,
   );
   await expect(invoke(rejected, "web_search", { query: "test" })).rejects.toThrow("认证失败");
   await expect(invoke(make({}), "fetch_content", { url: "http://127.0.0.1/private" })).rejects.toThrow("公开");
@@ -177,7 +214,7 @@ test("取消和总超时终止实际网络读取，不产生可查阅内容", as
           signal.addEventListener("abort", () => reject(signal.reason), { once: true });
           started.resolve(signal);
         });
-      const tools = createWebTools(manager, hanging, {}, [], () => true);
+      const tools = createWebTools(manager, hanging, {}, [], () => true, current);
       const user = new AbortController();
       const pending = invoke(tools, "web_search", { query: reason }, user.signal);
       const request = await started.promise;
