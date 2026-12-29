@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:31Z'
-updated_date: '2026-12-29T02:34:06Z'
+updated_date: '2026-12-29T14:09:02Z'
 field_updated_at:
   status: '2026-12-27T07:49:48.716Z'
   assignee: '2026-12-27T07:49:48.716Z'
-  content: '2026-12-29T02:34:06.700Z'
+  content: '2026-12-29T14:09:02.724Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -74,4 +74,6 @@ workflow_history:
 Ready PR #234，1a13ee6 与 #229/#232/#233 合流。全 757 非桌面、架构、静态、生产构建和 Git LF 格式通过，独立树全新安装并复验 74 非桌面通过，Windows 受控实测和最新 CI 进行中。首组语言探针按生命周期 finish 后重新运行 gitleaks --redact 为 0 命中，未改规则。
 
 1a13ee6 经独立新安装重跑翻译非桌面 168/168、受控 Windows Electron 36/36 全部通过。TASK-4 普通与交叠刷新三组、手补终态和版本切换核验均复现正确结果。两栏同时切译文只启动一次，实际 2 正文和 1 元数据请求，两侧视口独立（314/652）。另对完整 Git 源树 LF 镜像做 oxfmt，292 个有效文件全部通过。
+
+PR #234 在 1a13ee6 的 Windows CI 52433286154 遇到保存位置未写入和渐进翻译锚点偏移，Ubuntu 通过。独立合流树 4b490d9 在本机 52 非桌面、25 Electron 通过。追加受控验证发现异步返回目录覆盖同轮表单修改。1024×768 下整篇文章中心超出滚动区域，滚轮未进入正文，操作栏换行改变 40 px；实滚至文末另复现反馈栏收缩导致锚点偏移 26 px，将分别修复并保持 4 px 原断言。
 <!-- SECTION:NOTES:END -->
