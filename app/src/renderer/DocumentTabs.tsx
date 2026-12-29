@@ -10,19 +10,27 @@ import {
   MoreHorizontal,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Side, TabPlacement, WorkspaceTab } from "./workspace";
 import { useTabDrag } from "./useTabDrag";
 import { IconButton } from "./ui/Button";
 import { isDirty, type MarkdownDraft } from "./useMarkdownDocuments";
 
 function DocumentMenu({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
+  const [returnFocus, setReturnFocus] = useState(true);
   return (
-    <Menu.Root>
+    <Menu.Root
+      onOpenChange={(open, { reason, trigger }) => {
+        // 等菜单动画结束再归还焦点，会从已打开的新窗格抢回焦点。
+        const selected = !open && reason === "item-press" && trigger instanceof HTMLElement;
+        setReturnFocus(!selected);
+        if (selected) trigger.focus({ preventScroll: true });
+      }}
+    >
       <Menu.Trigger render={<IconButton label={label}>{icon}</IconButton>} />
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} collisionPadding={8} className="tw:z-10">
-          <Menu.Popup aria-label={label} className="choice-menu document-menu">
+          <Menu.Popup aria-label={label} className="choice-menu document-menu" finalFocus={returnFocus}>
             {children}
           </Menu.Popup>
         </Menu.Positioner>
