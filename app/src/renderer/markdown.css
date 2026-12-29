@@ -95,7 +95,7 @@
   @apply tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:px-3 tw:py-2 tw:leading-relaxed;
 }
 .markdown-notice > span {
-  @apply tw:min-w-0 tw:flex-[1_1_240px];
+  @apply tw:min-w-0 tw:flex-[1_1_240px] tw:wrap-anywhere;
 }
 .markdown-notice.warning {
   @apply tw:bg-warning-bg;

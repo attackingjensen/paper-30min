@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import type { EditorState } from "@codemirror/state";
+import type { ChangeSet, EditorState } from "@codemirror/state";
 import type { DocumentTab, MarkdownFile, MarkdownSave, ProjectQuery } from "../shared/contracts";
 
 export interface MarkdownDraft {
@@ -11,14 +11,15 @@ export interface MarkdownDraft {
   error: string;
   loading: boolean;
   readId: number;
-  saving: boolean;
   revision: number;
-  composing?: boolean;
+  views: Map<string, MarkdownView>;
   saveTimer?: ReturnType<typeof setTimeout>;
   pendingSave?: Promise<void>;
 }
 export interface MarkdownView {
   editor?: EditorState;
+  live?: EditorView;
+  composition?: ChangeSet;
   snapshot?: ReturnType<EditorView["scrollSnapshot"]>;
   mode: "read" | "edit" | "split";
   scroll: number;
@@ -29,9 +30,25 @@ export interface MarkdownView {
 
 export const isMarkdown = (path?: string) => !!path && /\.(md|markdown)$/i.test(path);
 export const isDirty = (draft: MarkdownDraft) => !!draft.file && draft.text !== draft.file.text;
+const composing = (draft: MarkdownDraft) => [...draft.views.values()].some((view) => view.composition);
+const canSave = (draft: MarkdownDraft) => isDirty(draft) && !composing(draft) && draft.external === undefined;
+
+function scheduleSave(draft: MarkdownDraft, save: (draft: MarkdownDraft) => Promise<void>) {
+  clearTimeout(draft.saveTimer);
+  if (canSave(draft)) draft.saveTimer = setTimeout(() => void save(draft), 600);
+}
 
 function createDraft(path: string, file?: MarkdownFile): MarkdownDraft {
-  return { path, file, text: file?.text ?? "", revision: 0, readId: 0, loading: !file, saving: false, error: "" };
+  return {
+    path,
+    file,
+    text: file?.text ?? "",
+    revision: 0,
+    readId: 0,
+    loading: !file,
+    error: "",
+    views: new Map(),
+  };
 }
 
 export type ResultDrafts = Extract<ProjectQuery, { type: "coreResultCards" }>["drafts"];
@@ -47,14 +64,11 @@ export function useMarkdownDocuments(
   const store = useRef<{
     root?: string;
     drafts: Map<string, MarkdownDraft>;
+    closingViews: Set<string>;
     unsavedDrafts?: ResultDrafts;
-    views: Map<string, MarkdownView>;
-  }>({
-    drafts: new Map(),
-    views: new Map(),
-  });
-  if (store.current.root !== root) store.current = { root, drafts: new Map(), views: new Map() };
-  const { drafts, views } = store.current;
+  }>({ drafts: new Map(), closingViews: new Set() });
+  if (store.current.root !== root) store.current = { root, drafts: new Map(), closingViews: new Set() };
+  const { drafts, closingViews } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
     if (!alive()) return;
@@ -63,9 +77,45 @@ export function useMarkdownDocuments(
     render();
   }, [alive, drafts]);
 
+  const save = useCallback(
+    async function save(draft: MarkdownDraft, overwrite?: MarkdownFile): Promise<void> {
+      clearTimeout(draft.saveTimer);
+      if (draft.pendingSave) return draft.pendingSave;
+      if (!alive() || drafts.get(draft.path) !== draft || !draft.file) return;
+      if (overwrite ? composing(draft) || draft.external?.version !== overwrite.version : !canSave(draft)) return;
+      draft.error = "";
+      draft.pendingSave = window.desktop
+        .invoke<MarkdownSave>({
+          type: "saveMarkdown",
+          root: root!,
+          path: draft.path,
+          text: draft.text,
+          version: (overwrite ?? draft.file).version,
+        })
+        .then(({ saved, file }) => {
+          if (file && (saved || file.text === draft.text)) {
+            draft.file = file;
+            draft.external = undefined;
+          } else draft.external = file;
+        })
+        .catch((error: Error) => {
+          draft.error = "保存失败：" + error.message;
+        })
+        .finally(() => {
+          draft.pendingSave = undefined;
+          if (!alive() || drafts.get(draft.path) !== draft) return;
+          if (!draft.error) scheduleSave(draft, save);
+          notify();
+        });
+      notify();
+      return draft.pendingSave;
+    },
+    [alive, drafts, notify, root],
+  );
   const sync = useCallback(
-    async (draft: MarkdownDraft) => {
+    async (draft: MarkdownDraft, discard?: MarkdownFile) => {
       const path = draft.path;
+      const text = draft.text;
       const readId = ++draft.readId;
       const latest = () => alive() && drafts.get(path) === draft && draft.readId === readId;
       if (draft.pendingSave) await draft.pendingSave;
@@ -77,8 +127,9 @@ export function useMarkdownDocuments(
           root: root!,
           path,
         });
-        if (!latest() || draft.file !== baseline || draft.saving) return;
-        if (!draft.file || !isDirty(draft) || draft.text === file.text) {
+        if (!latest() || draft.file !== baseline || draft.pendingSave) return;
+        const confirmed = discard?.version === file.version && draft.text === text;
+        if (!draft.file || ((!isDirty(draft) || confirmed) && !composing(draft)) || draft.text === file.text) {
           if (draft.text !== file.text) {
             draft.text = file.text;
             draft.revision++;
@@ -86,13 +137,19 @@ export function useMarkdownDocuments(
           draft.error = "";
           draft.file = file;
           draft.external = undefined;
-        } else draft.external = file.version === draft.file.version ? undefined : file;
+        } else if (file.version !== draft.file.version) {
+          draft.external = file;
+        } else if (draft.external !== undefined) {
+          draft.external = undefined;
+          draft.error = "";
+          scheduleSave(draft, save);
+        }
       } catch (error) {
-        if (!latest() || draft.file !== baseline || draft.saving) return;
+        if (!latest() || draft.file !== baseline || draft.pendingSave) return;
         draft.error = (error as Error).message;
-        if (draft.file && draft.error.includes("ENOENT")) {
+        if (draft.error.includes("ENOENT")) {
           draft.external = null;
-          draft.error = "文件已被删除或移动，你的内容仍保留在此标签中。";
+          draft.error = "";
         }
       } finally {
         if (latest()) {
@@ -101,20 +158,23 @@ export function useMarkdownDocuments(
         }
       }
     },
-    [alive, drafts, notify, root],
+    [alive, drafts, notify, root, save],
   );
   useEffect(() => {
     if (!root) return;
+    for (const key of closingViews) {
+      if (!tabs.some((tab) => tab.key === key)) closingViews.delete(key);
+    }
     for (const tab of tabs) {
-      if (!isMarkdown(tab.path)) continue;
+      if (!isMarkdown(tab.path) || closingViews.has(tab.key)) continue;
       let draft = drafts.get(tab.path!);
       if (!draft) {
         draft = createDraft(tab.path!);
         drafts.set(tab.path!, draft);
         void sync(draft);
       }
-      if (!views.has(tab.key)) {
-        views.set(tab.key, {
+      if (!draft.views.has(tab.key)) {
+        draft.views.set(tab.key, {
           mode: tab.markdown?.mode ?? "read",
           scroll: tab.markdown?.scroll ?? 0,
           readScroll: tab.markdown?.readScroll ?? 0,
@@ -123,53 +183,12 @@ export function useMarkdownDocuments(
         notify();
       }
     }
-  }, [root, tabs, drafts, views, notify, sync]);
+  }, [root, tabs, drafts, closingViews, notify, sync]);
 
   function changed(draft: MarkdownDraft) {
-    clearTimeout(draft.saveTimer);
-    if (isDirty(draft) && !draft.composing && draft.external === undefined)
-      draft.saveTimer = setTimeout(() => void save(draft), 600);
+    if (!alive() || drafts.get(draft.path) !== draft) return;
+    scheduleSave(draft, save);
     notify();
-  }
-  async function save(draft: MarkdownDraft): Promise<void> {
-    clearTimeout(draft.saveTimer);
-    if (draft.pendingSave) {
-      await draft.pendingSave;
-      return;
-    }
-    if (!draft.file || draft.composing || draft.external !== undefined || !isDirty(draft)) return;
-    draft.pendingSave = persist(draft);
-    await draft.pendingSave;
-    draft.pendingSave = undefined;
-    if (isDirty(draft) && !draft.error && draft.external === undefined && !draft.composing) changed(draft);
-  }
-  async function persist(draft: MarkdownDraft) {
-    draft.saving = true;
-    draft.error = "";
-    notify();
-    const text = draft.text;
-    try {
-      const result = await window.desktop.invoke<MarkdownSave>({
-        type: "saveMarkdown",
-        root: root!,
-        path: draft.path,
-        text,
-        version: draft.file!.version,
-      });
-      if (!alive()) return;
-      if (result.saved) {
-        draft.file = result.file;
-        draft.external = undefined;
-      } else {
-        draft.external = result.file;
-        draft.error = "文件已在外部变化，尚未覆盖。请查看双方内容。";
-      }
-    } catch (error) {
-      if (alive()) draft.error = "保存失败：" + (error as Error).message;
-    } finally {
-      draft.saving = false;
-      notify();
-    }
   }
   useEffect(
     () => () => {
@@ -179,7 +198,7 @@ export function useMarkdownDocuments(
   );
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if ([...drafts.values()].some((d) => isDirty(d) || d.saving)) {
+      if ([...drafts.values()].some((d) => isDirty(d) || d.pendingSave || composing(d))) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -194,16 +213,16 @@ export function useMarkdownDocuments(
       selected.map(async (draft) => {
         do {
           await save(draft);
-        } while (isDirty(draft) && !draft.error && draft.external === undefined && !draft.composing);
+        } while (!draft.error && canSave(draft));
       }),
     );
-    return !selected.some((draft) => isDirty(draft) || draft.saving);
+    return !selected.some((draft) => isDirty(draft) || draft.pendingSave || composing(draft));
   }
   async function mayLeave(path?: string) {
     if (await flush(path)) return true;
     const selected = path ? [drafts.get(path)].filter((d): d is MarkdownDraft => !!d) : [...drafts.values()];
-    if (selected.some((d) => d.saving)) {
-      notifySaving("文档正在保存，请稍后再关闭。");
+    if (selected.some((d) => d.pendingSave || composing(d))) {
+      notifySaving("请等输入或保存完成后再关闭。");
       return false;
     }
     return !selected.some(isDirty) || (await confirmDiscard());
@@ -211,13 +230,12 @@ export function useMarkdownDocuments(
   return {
     drafts,
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
-    views,
     open(path: string, file: MarkdownFile) {
       if (!drafts.has(path)) drafts.set(path, createDraft(path, file));
     },
     refreshForResult(path: string) {
       const draft = drafts.get(path);
-      if (!draft || draft.loading || isDirty(draft)) return;
+      if (!draft || draft.loading || isDirty(draft) || composing(draft)) return;
       draft.loading = true;
       void sync(draft);
     },
@@ -226,18 +244,22 @@ export function useMarkdownDocuments(
         if (!paths || paths.has(draft.path)) void sync(draft);
       }
     },
-    notify,
     changed,
     save,
+    sync,
     flush,
     mayLeave,
-    forget: (key: string, path: string) => {
-      views.delete(key);
-      if (tabs.some((tab) => tab.key !== key && tab.path === path)) return;
+    async close(key: string, path: string) {
       const draft = drafts.get(path);
-      clearTimeout(draft?.saveTimer);
+      if (!draft || closingViews.has(key)) return true;
+      if (draft.views.size === 1 && !(await mayLeave(path))) return false;
+      // An effect for the previous tab list can run before the workspace commits the close.
+      closingViews.add(key);
+      if (!draft.views.delete(key) || draft.views.size) return true;
+      clearTimeout(draft.saveTimer);
       drafts.delete(path);
-      if (draft && isDirty(draft)) notify();
+      if (isDirty(draft)) notify();
+      return true;
     },
     retarget: (from: string, to: string) => {
       const draft = drafts.get(from);

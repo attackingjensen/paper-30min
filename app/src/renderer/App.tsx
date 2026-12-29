@@ -151,6 +151,7 @@ export function App() {
   const tabs = useMemo(() => panes.flatMap((pane) => pane.tabs), [panes]);
   const toLeft = panes[1]?.id === focused;
   const [navigation, setNavigation] = useState<"reading" | "files">("reading");
+  const filesButton = useRef<HTMLButtonElement>(null);
   const layout = usePanelLayout();
   const { left, right, setLeft, setRight } = layout;
   const [settings, setSettingsState] = useState<SettingsPage | null>(null);
@@ -482,7 +483,7 @@ export function App() {
       if (target && "result" in target) correctionTabs.current.get(JSON.stringify([root, tab.key]))?.select(null);
       if (target && "location" in target && tab.path && existing) {
         documents.refreshForResult(tab.path);
-        const view = documents.views.get(tab.key);
+        const view = documents.drafts.get(tab.path)?.views.get(tab.key);
         if (view?.mode === "edit") view.mode = "read";
       }
       finish();
@@ -511,7 +512,7 @@ export function App() {
     const restored: WorkspaceTab[] = [];
     for (const saved of p.reading.tabs) {
       if (saved.path) {
-        if (p.files.some((file) => file.path === saved.path && !file.directory))
+        if (isMarkdown(saved.path) || p.files.some((file) => file.path === saved.path && !file.directory))
           restored.push({ ...saved, kind: "file", path: saved.path });
       } else if (saved.key === "notes" || (!pending && (saved.key === "paper" || saved.key.startsWith("paper:")))) {
         restored.push({ ...saved, kind: saved.key === "notes" ? "notes" : "paper", path: undefined });
@@ -530,7 +531,7 @@ export function App() {
     const tab = tabs.find((t) => t.key === key);
     if (!tab) return;
     const path = tab.path;
-    if (path && !(await documents.mayLeave(path))) return;
+    if (path && !(await documents.close(key, path))) return;
     if (root && tab.kind === "paper") {
       const id = JSON.stringify([root, key]);
       const drafts = correctionTabs.current.get(id);
@@ -545,7 +546,6 @@ export function App() {
         return;
       correctionTabs.current.delete(id);
     }
-    if (path) documents.forget(key, path);
     if (activeRoot.current !== root) return;
     const source = focusedPane(workspace);
     const other = panes.find((pane) => pane.id !== source.id);
@@ -692,7 +692,11 @@ export function App() {
     setCreating(null);
   }
   async function update(command: Extract<Command, { type: "move" }>) {
-    if (!(await documents.flush())) {
+    if (command.path !== command.destination && documents.drafts.has(command.destination)) {
+      setError("目标路径已有打开的笔记，请先关闭它或选择其他路径。");
+      return;
+    }
+    if (!(await documents.flush(command.path))) {
       setError("Markdown 自动保存尚未完成或存在冲突，暂不能移动文件。");
       return;
     }
@@ -819,7 +823,7 @@ export function App() {
       }
       if (current.path && isMarkdown(current.path)) {
         const draft = documents.drafts.get(current.path);
-        const view = documents.views.get(current.key);
+        const view = draft?.views.get(current.key);
         return draft && view ? (
           <MarkdownDocument
             key={JSON.stringify([root, current.key])}
@@ -828,6 +832,34 @@ export function App() {
             draft={draft}
             onChange={() => documents.changed(draft)}
             onSave={() => void documents.save(draft)}
+            onResolve={async (action) => {
+              const external = draft.external;
+              const text = draft.text;
+              if (!external) return;
+              const overwrite = action === "save";
+              const confirmed = await confirmAction({
+                title: overwrite ? "覆盖磁盘文件" : "丢弃未保存的编辑",
+                description: overwrite
+                  ? `用当前草稿覆盖 ${draft.path} 的磁盘内容？所有视图都会使用这份草稿。`
+                  : `丢弃 ${draft.path} 的草稿？所有视图都会重新读取磁盘内容。`,
+                confirmLabel: overwrite ? "确认覆盖" : "确认丢弃",
+                cancelLabel: "继续编辑",
+              });
+              if (!confirmed || draft.text !== text) return;
+              if (overwrite) await documents.save(draft, external);
+              else await documents.sync(draft, external);
+            }}
+            onRetry={() => {
+              void documents.sync(draft);
+              void refreshDirectory(root);
+            }}
+            onOtherFile={() => {
+              focusPane(pane.id);
+              setLeft(true);
+              setNavigation("files");
+              requestAnimationFrame(() => filesButton.current?.focus());
+            }}
+            onClose={() => void closeTab(current.key)}
             onOpen={(path) => void openPath(path, false, pane.id)}
             onPaperLink={(url) => openDocument({ kind: "paper" }, pane.id, false, { url })}
             target={destination && "location" in destination ? destination.location : undefined}
@@ -835,7 +867,7 @@ export function App() {
               if (activeRoot.current !== root) {
                 const snapshot = workspaceSnapshot(workspace);
                 for (const tab of snapshot.tabs) {
-                  const view = documents.views.get(tab.key);
+                  const view = tab.path && documents.drafts.get(tab.path)?.views.get(tab.key);
                   if (!view) continue;
                   const { mode, scroll, readScroll, cursor } = view;
                   tab.markdown = { mode, scroll, readScroll, cursor };
@@ -932,8 +964,11 @@ export function App() {
               <DocumentActions
                 onExternal={external}
                 onNewView={
-                  current.path && /\.pdf$/i.test(current.path) && !missingCurrent && !fileBusy
-                    ? () => void openDocument(current, pane.id, "new")
+                  current.kind === "file" &&
+                  (isMarkdown(current.path) || /\.pdf$/i.test(current.path)) &&
+                  !missingCurrent &&
+                  !fileBusy
+                    ? () => void openDocument({ kind: "file", path: current.path }, pane.id, "new")
                     : undefined
                 }
                 onClose={() => void closeTab(current.key)}
@@ -1173,7 +1208,7 @@ export function App() {
                 <button aria-pressed={navigation === "reading"} onClick={() => setNavigation("reading")}>
                   阅读导航
                 </button>
-                <button aria-pressed={navigation === "files"} onClick={() => setNavigation("files")}>
+                <button ref={filesButton} aria-pressed={navigation === "files"} onClick={() => setNavigation("files")}>
                   工程文件
                 </button>
               </div>
