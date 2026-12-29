@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:14Z'
-updated_date: '2026-12-29T16:01:46Z'
+updated_date: '2026-12-29T16:27:29Z'
 field_updated_at:
   status: '2026-12-29T16:01:46.077Z'
   assignee: '2026-12-29T16:01:46.077Z'
-  content: '2026-12-29T16:01:46.077Z'
+  content: '2026-12-29T16:27:29.674Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -56,3 +56,9 @@ TASK-21、22 已交付单栏草稿一致性与精确往返。双栏中读者还�
 <!-- SECTION:PLAN:BEGIN -->
 沿用工作区按发起栏路由，区分本机默认偏好和单次明确选择。用格式 2 工程实测双向定位、重复和失效引用、草稿冲突与迟到读取，复核 TASK-21 与 22。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+TASK-21/22 与 B5 的 Windows 生产构建测试 12/12，复现挂住第二次 readMarkdown、期间发布正文会沿用旧定位的问题，已让最终读取与正文、文件变更复核在同一次导航内完成；新增文件移走与迟到回链验证。check:fast、architecture、type-aware、依赖审计、最新 15 项成果/偏好/窗格契约通过。等待最终复核与 PR。
+<!-- SECTION:NOTES:END -->
