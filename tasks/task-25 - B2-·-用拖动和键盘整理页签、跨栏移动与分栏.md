@@ -1,15 +1,15 @@
 ---
 id: TASK-25
 title: B2 · 用拖动和键盘整理页签、跨栏移动与分栏
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:41Z'
-updated_date: '2026-12-27T09:28:11Z'
+updated_date: '2026-12-29T01:19:50Z'
 field_updated_at:
-  status: '2026-12-27T08:28:50.983Z'
+  status: '2026-12-29T01:19:50.700Z'
   assignee: '2026-12-27T08:28:50.983Z'
-  content: '2026-12-27T09:28:11.990Z'
+  content: '2026-12-29T01:19:50.701Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -25,6 +25,17 @@ documentation:
   - doc-13
 decisions:
   - decision-10
+modified_files:
+  - app/src/renderer/App.tsx
+  - app/src/renderer/DocumentPane.tsx
+  - app/src/renderer/DocumentTabs.tsx
+  - app/src/renderer/reader/CorrectionPage.tsx
+  - app/src/renderer/reader/FullReader.tsx
+  - app/src/renderer/style.css
+  - app/src/renderer/useTabDrag.tsx
+  - app/src/renderer/workspace.ts
+  - app/tests/workspace-electron.spec.ts
+  - app/tests/workspace.spec.ts
 type: feature
 ordinal: 9000
 workflow_history:
@@ -33,6 +44,10 @@ workflow_history:
   - at: '2026-12-27T08:28:50Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T01:19:50Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -43,10 +58,10 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 拖回本栏页签条只改变顺序，拖到对侧移动整个页签。单栏时只有明确的左右分栏区域才创建另一栏。取消拖动或落在无效区域不改变布局。
-- [ ] #2 使用菜单或键盘也能重排、跨栏移动及向左右分栏。完成后焦点可见，原页签的输入、阅读位置与文档身份不丢失，不产生多余副本。
-- [ ] #3 移动或关闭最后一页后收起空栏，全部关闭显示空工作区。取消关闭保留页签与输入，关闭后台页不抢走活动栏焦点。
-- [ ] #4 在 Windows Electron 用实际拖动和键盘分别验证重排、跨栏、取消、空栏收尾和窄窗操作，记录移动前后页签数量、焦点、位置和草稿。
+- [x] #1 拖回本栏页签条只改变顺序，拖到对侧移动整个页签。单栏时只有明确的左右分栏区域才创建另一栏。取消拖动或落在无效区域不改变布局。
+- [x] #2 使用菜单或键盘也能重排、跨栏移动及向左右分栏。完成后焦点可见，原页签的输入、阅读位置与文档身份不丢失，不产生多余副本。
+- [x] #3 移动或关闭最后一页后收起空栏，全部关闭显示空工作区。取消关闭保留页签与输入，关闭后台页不抢走活动栏焦点。
+- [x] #4 在 Windows Electron 用实际拖动和键盘分别验证重排、跨栏、取消、空栏收尾和窄窗操作，记录移动前后页签数量、焦点、位置和草稿。
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -63,4 +78,12 @@ workflow_history:
 复现修正草稿随页签恢复时段落抢焦点。改为读者明确进入修正页才请求焦点，拖动槽卸载取消帧并恢复滚动，4 项 Windows 桌面回归通过。420px 下拖动时关闭来源窗格的场景原实现也通过，作为回归保护。与 #230 合流 e505689 保留选中目标和焦点意图，静态、构建与 4 项工作区契约通过。
 
 独立反例在单栏剩余页签时复现拖动 Delete 遮罩滞留。ef9e44f 按原实例是否仍在该栏撤销预览、动画并恢复滚动。正式 Windows 隐藏窗口工作区 12/12，另两条独立反例 2/2。最终独立复验 7 项桌面、两条反例均通过。背景失效落点不影响 Agent 草稿，再拖仍可分栏。PR #231 等待双平台 CI。
+
+最终 ef9e44f。实测 3 个页签 2+1 → 1+2 → 3，未增加副本。Markdown 滚动 340px、原文 420px、PDF 第 2 页和冲突、修正草稿保持。420px、560px、1440px 窗口涵盖边缘滚动、菜单、键盘和无效落点。独立 7+2 Windows 桌面，主控工作区 4 非桌面+12 桌面、原失败独立脚本 2/2。两平台 CI 52087342977 Ubuntu 732，Windows 9+234 通过，原 W2 环境跳过 3 项。与会话、PDF 更新阶段组合非桌面 734 通过。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+拖动、菜单和键盘都能调整顺序、分栏与跨栏移动。操作保留实例和草稿，关闭或取消不抢焦点，来源页签或窗格消失时立即撤销拖动。PR #231 合入 17cb8e7。
+<!-- SECTION:FINAL_SUMMARY:END -->
