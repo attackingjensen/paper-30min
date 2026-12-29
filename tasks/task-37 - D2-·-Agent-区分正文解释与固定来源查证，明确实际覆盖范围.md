@@ -1,9 +1,15 @@
 ---
 id: TASK-37
 title: D2 · Agent 区分正文解释与固定来源查证，明确实际覆盖范围
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:43Z'
+updated_date: '2026-12-29T16:02:11Z'
+field_updated_at:
+  status: '2026-12-29T16:02:11.064Z'
+  assignee: '2026-12-29T16:02:11.064Z'
+  content: '2026-12-29T16:02:11.064Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -28,6 +34,9 @@ ordinal: 21000
 workflow_history:
   - at: '2026-12-27T06:37:47Z'
     status: To Do
+  - at: '2026-12-29T16:02:11Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -43,3 +52,9 @@ workflow_history:
 - [ ] #3 文字证据不能证明视觉内容。无视觉、缺原件、部分读取或来源已变时明确列出已查与未查，不声称一致，不自动下载、上传或重解析。
 - [ ] #4 受控 Windows Electron 核对固定 HTML、图片、公式和扫描页，验证工具卡呈现真实输入、结果和限制，普通讨论不额外查证。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+按任务记录固定来源实际读取范围和限制，区分正文讨论、原始 HTML、资产、PDF 与视觉证据。通过受控模型、Windows 桌面工具卡、落盘及取消失败用例验证，后续授权登记沿用本轮证据。
+<!-- SECTION:PLAN:END -->
