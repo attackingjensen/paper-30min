@@ -83,6 +83,15 @@ async function dragTab(tab: Locator, target: Locator, fraction: number) {
   await page.mouse.move(end.x + fraction * end.width, end.y + end.height / 2, { steps: 6 });
 }
 
+async function waitForPanelTransitions() {
+  await page.evaluate(async () => {
+    const transitions = [...document.querySelectorAll(".sidebar-slot, .right-slot, .frame")]
+      .flatMap((panel) => panel.getAnimations())
+      .filter((animation) => animation instanceof CSSTransition);
+    await Promise.all(transitions.map((animation) => animation.finished));
+  });
+}
+
 async function openNotes() {
   for (const name of ["精解.md", "观察.md"]) {
     await button(name).click();
@@ -137,6 +146,8 @@ test("拖动页签重排、取消和跨栏保留阅读位置，窄窗移走末�
   await observation.click();
   await expect(preview).toHaveJSProperty("scrollTop", 340);
   await page.setViewportSize({ width: 560, height: 720 });
+  await expect(button("展开 Agent")).toBeVisible();
+  await waitForPanelTransitions();
   await expect(observation).toBeInViewport({ ratio: 1 });
   await dragTab(observation, right.getByRole("tablist"), 0.04);
   await expect(right.getByRole("tab", { name: "原始论文" })).toBeInViewport({ ratio: 1 });
@@ -177,6 +188,8 @@ test("拖动期间关闭来源窗格后恢复目标页签的滚动", async () =>
   await openNotes();
   await selected(left).press("Control+Shift+ArrowRight");
   await page.setViewportSize({ width: 420, height: 720 });
+  await expect(button("展开左侧栏")).toBeVisible();
+  await waitForPanelTransitions();
   const strip = left.getByRole("tablist");
   const target = selected(left);
   await expect(target).toHaveText("精解.md");

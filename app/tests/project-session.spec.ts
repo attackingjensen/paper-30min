@@ -25,6 +25,28 @@ const open = (root: string) => service.dispatch({ type: "open", root }) as Promi
 const close = (root: string) => service.dispatch({ type: "closeProject", root });
 const note = (root: string) => service.dispatch({ type: "createNote", root, name: "新笔记" });
 
+test("PDF 旧位置可读，两个页签的记录分开保存，关闭一侧只回收该页签的记录", async () => {
+  const { root } = await createProject({ parent: sandbox, name: "分栏位置" });
+  const file = path.join(root, ".paper30min-reading.json");
+  const original = { key: randomUUID(), title: "原件", path: "notes/paper.pdf" };
+  const copy = { ...original, key: randomUUID() };
+  const first = { page: 1, x: 0, y: 180, zoom: 1 };
+  const second = { page: 2, x: 12, y: 900, zoom: 1.5, rotation: 1 } as const;
+  const legacy = { tabs: [original], active: original.key, pdf: { [original.path]: first } };
+  await fs.writeFile(file, JSON.stringify(legacy));
+  expect((await open(root)).reading).toEqual(legacy);
+  await service.dispatch({ type: "saveWorkspace", root, tabs: [original, copy], active: copy.key });
+  await service.dispatch({ type: "savePdfPosition", root, path: original.path, tab: original.key, position: first });
+  await service.dispatch({ type: "savePdfPosition", root, path: copy.path, tab: copy.key, position: second });
+  await close(root);
+  expect((await open(root)).reading.pdfViews).toEqual({ [original.key]: first, [copy.key]: second });
+  await service.dispatch({ type: "saveWorkspace", root, tabs: [copy], active: copy.key });
+  expect((await open(root)).reading.pdfViews).toEqual({ [copy.key]: second });
+  await close(root);
+  await fs.writeFile(file, JSON.stringify({ ...legacy, pdfViews: { [original.key]: { ...first, zoom: 0 } } }));
+  await expect(open(root)).rejects.toThrow(/PDF 阅读位置无效/);
+});
+
 test("最近工程登记失败只提示警告，工作台可写、可重试导入，配置恢复后可再次登记", { tag: "@good" }, async () => {
   const { root } = await createProject({ parent: sandbox, name: "待恢复" });
   const config = path.join(sandbox, "config.json");

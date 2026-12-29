@@ -28,6 +28,24 @@ test("双栏打开优先使用目标栏中的最近实例，另一栏已有的�
   expect(openDestination(workspace, "b", paper, false)).toEqual({ id: "a", tab: paper });
 });
 
+test("仅明确要求新视图时在对侧创建副本，普通打开仍复用当前栏最近阅读的实例", () => {
+  const original = newTab({ kind: "paper" });
+  let workspace = singlePane([original]);
+  const first = newTab(original, true);
+  const second = newTab(original, true);
+  workspace = workspaceReducer(workspace, { type: "activate", id: "b", tab: first });
+  expect(openDestination(workspace, "a", original, true)).toEqual({ id: "b", tab: first });
+  expect(openDestination(workspace, "a", original, "new")).toEqual({ id: "b", tab: undefined });
+  workspace = workspaceReducer(workspace, { type: "activate", id: "b", tab: second });
+  expect(workspaceSnapshot(workspace).tabs.map((tab) => tab.key)).toEqual([original.key, first.key, second.key]);
+  expect(workspaceSnapshot(workspace).active).toBe(second.key);
+  expect(openDestination(workspace, "b", original, false)).toEqual({ id: "b", tab: second });
+  expect(openDestination(workspace, "b", original, "new")).toEqual({ id: "a", tab: undefined });
+  workspace = workspaceReducer(workspace, { type: "activate", id: "b", tab: first });
+  expect(openDestination(workspace, "b", original, false)).toEqual({ id: "b", tab: first });
+  expect(activeTab(workspace.panes[0])).toBe(original);
+});
+
 test("收起空栏保持另一栏的实例、定位、焦点和改名后的路径，兼容原有阅读记录", () => {
   const paper = newTab({ kind: "paper" });
   const file = newTab({ kind: "file", path: "notes/a.pdf" });

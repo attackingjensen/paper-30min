@@ -37,10 +37,15 @@ type Action =
   | { type: "position"; key: string; position: NonNullable<DocumentTab["markdown"]> }
   | { type: "translation"; revisionId: string; language: string };
 
-export function newTab(address: DocumentAddress): WorkspaceTab {
+export function newTab(address: DocumentAddress, duplicate = false): WorkspaceTab {
   const title =
     address.kind === "file" ? address.path.split("/").at(-1)! : address.kind === "paper" ? "原始论文" : "笔记";
-  const key = address.kind === "file" ? crypto.randomUUID() : address.kind;
+  const key =
+    address.kind === "file"
+      ? crypto.randomUUID()
+      : address.kind === "paper" && duplicate
+        ? `paper:${crypto.randomUUID()}`
+        : address.kind;
   return { ...address, key, title };
 }
 
@@ -55,16 +60,8 @@ export function singlePane(tabs: WorkspaceTab[] = [], selected?: string): Worksp
 }
 
 export function workspaceSnapshot(workspace: Workspace): Pick<ReadingState, "tabs" | "active"> {
-  const selected = focusedPane(workspace).active;
-  let active = "";
-  const tabs = workspace.panes.flatMap((pane) =>
-    pane.tabs.map(({ kind, ...tab }) => {
-      const key = kind === "file" ? tab.key : kind;
-      if (selected === tab.key) active = key;
-      return { ...tab, key };
-    }),
-  );
-  return { tabs, active };
+  const tabs = workspace.panes.flatMap((pane) => pane.tabs.map(({ kind: _kind, ...tab }) => tab));
+  return { tabs, active: focusedPane(workspace).active };
 }
 
 export function focusedPane(workspace: Workspace) {
@@ -75,10 +72,10 @@ export function activeTab(pane: Pane) {
   return pane.tabs.find((tab) => tab.key === pane.active);
 }
 
-export function openDestination(workspace: Workspace, source: PaneId, address: DocumentAddress, side: boolean) {
+export function openDestination(workspace: Workspace, source: PaneId, address: DocumentAddress, side: boolean | "new") {
   const origin = workspace.panes.find((pane) => pane.id === source)!;
   const other = workspace.panes.find((pane) => pane.id !== source);
-  for (const pane of side ? [other, origin] : [origin, other]) {
+  for (const pane of side === "new" ? [] : side ? [other, origin] : [origin, other]) {
     if (!pane) continue;
     const matches = pane.tabs.filter((tab) => tab.kind === address.kind && tab.path === address.path);
     if (matches.length) {

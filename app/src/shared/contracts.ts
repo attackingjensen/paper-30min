@@ -159,7 +159,13 @@ export type CoreCommand =
   | { type: "coreTaskStatus"; operationId: string }
   | { type: "coreTaskCancel"; operationId: string }
   | { type: "coreCreateAnchorLink"; root: string; selection: import("./reader/reader-selection.js").ReaderSelection }
-  | { type: "coreResultCards"; root: string; revisionId: string; drafts: { path: string; text: string }[] }
+  | {
+      type: "coreResultCards";
+      root: string;
+      revisionId: string;
+      viewId?: string;
+      drafts: { path: string; text: string }[];
+    }
   | {
       type: "coreResolveAnchorLink";
       root: string;
@@ -605,7 +611,7 @@ export interface ReadingState {
   tabs: DocumentTab[];
   active: string;
   pdf: Record<string, PdfPosition>;
-  /** v2 Full 阅读器逻辑位置（按 tab key 独立）；PDF 位置仍在 pdf 表。 */
+  pdfViews?: Record<string, PdfPosition>;
   reader?: Record<string, ReadingPosition>;
 }
 export interface PdfSource {
@@ -653,6 +659,7 @@ export type Command =
       type: "savePdfPosition";
       root: string;
       path: string;
+      tab?: string;
       position: PdfPosition;
     }
   | { type: "resolveFile"; root: string; path: string }

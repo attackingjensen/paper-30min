@@ -33,16 +33,23 @@ function DocumentMenu({ label, icon, children }: { label: string; icon: ReactNod
 
 export function DocumentActions({
   onExternal,
+  onNewView,
   onClose,
   children,
 }: {
   onExternal?: () => void;
+  onNewView?: () => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
   return (
     <DocumentMenu label="更多操作" icon={<MoreHorizontal />}>
       {children}
+      {onNewView && (
+        <Menu.Item className="choice-row" onClick={onNewView}>
+          <Columns2 /> 在新视图中打开
+        </Menu.Item>
+      )}
       {onExternal && (
         <Menu.Item className="choice-row" onClick={onExternal}>
           <ExternalLink /> 在外部应用中打开

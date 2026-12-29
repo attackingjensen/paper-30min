@@ -9,6 +9,7 @@ import { Dialog } from "../ui/Dialog";
 import { sentenceRanges } from "./ReaderAnnotations";
 import type { ReadingPositionAnchor } from "../../shared/reader/position";
 import { ReaderResults, type OpenResult } from "./ReaderResults";
+import { registerHighlights } from "./highlights";
 
 export type ResultTarget = Pick<ResultCard, "anchor" | "view"> & { revisionId: string };
 
@@ -94,9 +95,9 @@ export function useResultMarks({
     for (const sentence of root.querySelectorAll<HTMLElement>("[data-sentence-id]"))
       sentences.set(sentence.dataset.sentenceId!, sentence);
     const marks = new Map<AbstractRange, ResultCard>();
-    const exact = new Highlight();
-    const related = new Highlight();
-    const selected = new Highlight();
+    const exact: Range[] = [];
+    const related: Range[] = [];
+    const selected: Range[] = [];
     let first: Range | undefined;
     const mark = (result: ResultCard | ResultTarget) => {
       const { view } = result;
@@ -109,16 +110,18 @@ export function useResultMarks({
         return;
       const highlight = result === target ? selected : precise ? exact : related;
       for (const range of resultRanges(root, sentences, result, precise)) {
-        highlight.add(range);
+        highlight.push(range);
         if (result === target) first ??= range;
         if ("occurrences" in result) marks.set(range, result);
       }
     };
     cards?.forEach(mark);
     if (target) mark(target);
-    CSS.highlights.set("reader-result", exact);
-    CSS.highlights.set("reader-result-related", related);
-    CSS.highlights.set("reader-result-target", selected);
+    const unmark = registerHighlights({
+      "reader-result": exact,
+      "reader-result-related": related,
+      "reader-result-target": selected,
+    });
     if (target) locate(target, first);
 
     function click(event: MouseEvent) {
@@ -150,9 +153,7 @@ export function useResultMarks({
       clearHover();
       root.removeEventListener("click", click);
       root.removeEventListener("mousemove", hover);
-      CSS.highlights.delete("reader-result");
-      CSS.highlights.delete("reader-result-related");
-      CSS.highlights.delete("reader-result-target");
+      unmark();
     };
   }, [article, cards, target, language, index]);
   return { hits, close: () => setHits([]) };

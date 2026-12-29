@@ -62,6 +62,18 @@ import type { TranslationUnitView } from "../../shared/reader/translation-view";
 import type { TranslationStartCommandResult } from "../../shared/contracts";
 
 const desktop = window.desktop;
+const translationStarts = new Map<string, Promise<TranslationStartCommandResult>>();
+
+function runTranslation(request: Exclude<TranslationRequest, { type: "coreTranslationRead" | "coreTranslationStop" }>) {
+  if (request.type !== "coreTranslationStart") return desktop.invoke<TranslationStartCommandResult>(request);
+  const key = JSON.stringify([request.root, request.expectedBaseRevision, request.language]);
+  const pending = translationStarts.get(key);
+  if (pending) return pending;
+  const started = desktop.invoke<TranslationStartCommandResult>(request).finally(() => translationStarts.delete(key));
+  translationStarts.set(key, started);
+  return started;
+}
+
 /** raw block 白名单（与 document-core rawHtmlTags 一致）：渲染层独立消毒，
  * 不信任磁盘字节一定经过提交校验；只保留无属性结构标签，
  * 脚本、事件处理器、远端资源与样式一律不进入 DOM。 */
@@ -535,6 +547,7 @@ export function FullReader({
   drafts,
   toolbarHost,
   onClose,
+  onNewView,
   root,
   epoch = 0,
   unsavedDrafts,
@@ -552,6 +565,7 @@ export function FullReader({
   drafts: CorrectionDrafts;
   toolbarHost: HTMLDivElement | null;
   onClose: () => void;
+  onNewView: () => void;
   epoch?: number;
   unsavedDrafts: ResultDrafts;
   onOpenResult: OpenResult;
@@ -654,7 +668,7 @@ export function FullReader({
           await desktop.invoke(request);
           next = translations.stopped(request);
         } else {
-          next = translations.completed(request, await desktop.invoke<TranslationStartCommandResult>(request));
+          next = translations.completed(request, await runTranslation(request));
         }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
@@ -1000,6 +1014,12 @@ export function FullReader({
     viewport.current?.save();
   }, [language]);
 
+  function clearSelection() {
+    const selection = window.getSelection();
+    if (selection?.rangeCount && articleRef.current?.contains(selection.getRangeAt(0).commonAncestorContainer))
+      selection.removeAllRanges();
+  }
+
   function ask(mode: "解释" | "提问") {
     if (!toolbar || !onAsk || !state) return;
     const { tree, revisionId } = state;
@@ -1053,7 +1073,7 @@ export function FullReader({
       setCopyError((error as Error).message);
       return;
     }
-    window.getSelection()?.removeAllRanges();
+    clearSelection();
     setToolbar(null);
   }
 
@@ -1074,7 +1094,7 @@ export function FullReader({
       setAnnotationDraft(null);
       setAnnotationComment("");
       setToolbar(null);
-      window.getSelection()?.removeAllRanges();
+      clearSelection();
     } catch (error) {
       if (stateRef.current !== state) return;
       setAnnotationMessage((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
@@ -1084,7 +1104,7 @@ export function FullReader({
   }
 
   function draftAnnotation(selection: ReaderSelection, record?: TextAnnotation) {
-    window.getSelection()?.removeAllRanges();
+    clearSelection();
     setAnnotationDraft({ selection, ...(record ? { record } : {}) });
     setAnnotationComment(record?.comment ?? "");
     setAnnotationMessage("");
@@ -1098,7 +1118,7 @@ export function FullReader({
         : null,
     [state, verification],
   );
-  const jumpTo = useCallback((selector: string, range?: Range) => {
+  const jumpTo = useCallback((selector: string, range?: Range, focus = true) => {
     const article = articleRef.current;
     const container = article?.parentElement;
     const target = article?.querySelector<HTMLElement>(selector);
@@ -1111,8 +1131,10 @@ export function FullReader({
       : container.scrollTop + (range ?? target).getBoundingClientRect().top - top - 12;
     viewport.current?.save();
     if (!range) target.dataset.readerJumpTarget = "true";
-    target.setAttribute("tabindex", "-1");
-    target.focus({ preventScroll: true });
+    if (focus) {
+      target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+    }
     window.setTimeout(() => target.removeAttribute("data-reader-jump-target"), 2000);
     return target;
   }, []);
@@ -1139,7 +1161,7 @@ export function FullReader({
         setNotice({ text: "无法定位此处引用，请重新打开链接。", excerpt: target.view?.quote.text ?? null });
         return;
       }
-      jumpTo(positionAnchorSelector(resultAnchor(target)), first);
+      jumpTo(positionAnchorSelector(resultAnchor(target)), first, active);
     },
   });
 
@@ -1248,7 +1270,13 @@ export function FullReader({
         <MessageSquareText aria-hidden />
         <span>批注{annotations.length ? ` · ${annotations.length}` : ""}</span>
       </Button>
-      <DocumentActions onClose={onClose}>
+      <DocumentActions
+        onClose={onClose}
+        onNewView={() => {
+          viewport.current?.save();
+          onNewView();
+        }}
+      >
         <Menu.Item
           className="choice-row"
           disabled={
@@ -1516,7 +1544,7 @@ export function FullReader({
                       anchor: selectedSource,
                       fileName: facts.pdfFileName,
                     });
-                    window.getSelection()?.removeAllRanges();
+                    clearSelection();
                     setToolbar(null);
                   }}
                 >

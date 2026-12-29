@@ -78,10 +78,16 @@ export async function resolveAnchorLink({
 
 const scans = new Map<string, AbortController>();
 
-export async function resultCards({ root, revisionId, drafts }: Extract<ProjectQuery, { type: "coreResultCards" }>) {
-  scans.get(root)?.abort();
+export async function resultCards({
+  root,
+  revisionId,
+  drafts,
+  viewId,
+}: Extract<ProjectQuery, { type: "coreResultCards" }>) {
+  const key = JSON.stringify([root, viewId]);
+  scans.get(key)?.abort();
   const scan = new AbortController();
-  scans.set(root, scan);
+  scans.set(key, scan);
   try {
     let current: ReturnType<typeof currentDocument> | undefined;
     const context = () => (current ??= currentDocument(root, revisionId));
@@ -97,6 +103,6 @@ export async function resultCards({ root, revisionId, drafts }: Extract<ProjectQ
     }
     return result;
   } finally {
-    if (scans.get(root) === scan) scans.delete(root);
+    if (scans.get(key) === scan) scans.delete(key);
   }
 }

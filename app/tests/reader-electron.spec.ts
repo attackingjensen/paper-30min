@@ -128,6 +128,37 @@ async function openFolder(root: string) {
   await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
 }
 
+test("双开正文在副本中跳到脚注，原页仍停在引文处，普通打开复用当前栏", async () => {
+  const { created, ids } = await complexProject("并排脚注");
+  await page.setViewportSize({ width: 1660, height: 730 });
+  await openFolder(created.root);
+  const left = page.getByRole("region", { name: "左侧窗格" });
+  const right = page.getByRole("region", { name: "右侧窗格" });
+  const intro = left.locator(`[data-unit-id="${ids.intro}"]`);
+  await intro.evaluate((node) => {
+    const container = node.closest("main")!;
+    const top = container.querySelector('[role="toolbar"]')!.getBoundingClientRect().bottom;
+    container.scrollTop += node.getBoundingClientRect().top - top;
+  });
+  const top = () => intro.evaluate((node) => Math.round(node.getBoundingClientRect().top));
+  const before = await top();
+  await expect(left.getByRole("button", { name: "脚注 1" })).toBeInViewport();
+  await left.getByRole("button", { name: "更多操作" }).click();
+  await page.getByRole("menuitem", { name: "在新视图中打开" }).press("Enter");
+  await expect(right.getByRole("main")).toBeFocused();
+  await expect.poll(top).toBe(before);
+  await right.getByRole("button", { name: "脚注 1" }).click();
+  const note = right.locator(`[data-unit-id="${ids.footnote}"]`);
+  await expect(note).toBeFocused();
+  await expect(note).toBeInViewport();
+  await expect(left.locator(`[data-unit-id="${ids.footnote}"]`)).not.toBeInViewport();
+  await page.getByRole("button", { name: "原始论文", exact: true }).click();
+  await expect(right.getByRole("main")).toBeFocused();
+  await expect(note).toBeInViewport();
+  await expect.poll(top).toBe(before);
+  await expect(page.getByRole("tab", { name: "原始论文" })).toHaveCount(2);
+});
+
 test("reader Full 正文经真实 Electron 渲染全部章节、公式、表格、图片、脚注与参考文献", async () => {
   const { created, ids } = await complexProject("全文工程");
   await openFolder(created.root);

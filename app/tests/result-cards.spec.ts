@@ -191,6 +191,23 @@ async function resultProject(
   return { root, tree, revisionId: revision.revisionId, resolve, scan, link };
 }
 
+test("同工程的成果扫描仅取消当前视图的旧查询", { tag: "@good" }, async () => {
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-result-views-"));
+  try {
+    const { root, revisionId, link } = await resultProject(parent, "并排阅读");
+    const url = await link({ kind: "unit", unitId: ids.unit });
+    await fs.writeFile(path.join(root, "proof.md"), `[核对](${url})`);
+    const scan = (viewId: string) =>
+      dispatchCoreCommand({ type: "coreResultCards", root, revisionId, drafts: [], viewId });
+    const [old, right, left] = await Promise.allSettled([scan("left"), scan("right"), scan("left")]);
+    expect(old).toMatchObject({ status: "rejected", reason: { name: "AbortError" } });
+    for (const result of [right, left])
+      expect(result).toMatchObject({ status: "fulfilled", value: { cards: [{ path: "proof.md" }], issues: [] } });
+  } finally {
+    await fs.rm(parent, { recursive: true, force: true });
+  }
+});
+
 test("真实成果查询跨多次正文修订识别选区内每个已退役的句子和段落，保留摘录及有效链接", async () => {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-result-revision-"));
   const movedUnit = randomUUID();

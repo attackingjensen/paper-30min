@@ -355,8 +355,13 @@ function PdfDocument({
       });
       setPage(e.pageNumber);
       restored = true;
-      if (saved && !validTarget(requested.current, e.totalPages))
-        viewport.forDocument(documentId).scrollTo({ x: saved.x, y: saved.y, behavior: "instant" });
+      if (saved && !validTarget(requested.current, e.totalPages)) {
+        const view = viewport.forDocument(documentId);
+        const atOffset = pages.getMetrics({ ...view.getMetrics(), scrollLeft: saved.x, scrollTop: saved.y });
+        if (validTarget(saved, e.totalPages) && atOffset.currentPage !== saved.page)
+          pages.scrollToPage({ pageNumber: saved.page, behavior: "instant" });
+        else view.scrollTo({ x: saved.x, y: saved.y, behavior: "instant" });
+      }
     });
     const offScroll = viewport.onScrollChange((e) => {
       if (e.documentId === documentId) save();
