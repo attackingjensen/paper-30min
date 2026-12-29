@@ -99,6 +99,7 @@ function autoAttemptFingerprint(input: {
   baseRevision: string;
   language: TranslationLanguage;
   model: string;
+  serviceId?: string;
   gaps: Array<{ unitId: string; sentenceIds: string[] }>;
   meta: (TranslationMetaSources & { targetStatus: "gap" | "stale" }) | null;
 }): string {
@@ -256,23 +257,27 @@ async function execute(
 
   const { selected } = input.model;
   if (!selected) throw new Error("请先在设置中配置模型与 API 密钥，再开始翻译。");
-  const fingerprintFor = (remaining: typeof targets, meta: TranslationMetaSources | null) =>
+  const fingerprintFor = (remaining: typeof targets, meta: TranslationMetaSources | null, serviceId?: string) =>
     autoAttemptFingerprint({
       root,
       baseRevision,
       language: input.language,
       model: selected.model,
+      serviceId,
       gaps: remaining.map((unit) => ({ unitId: unit.unitId, sentenceIds: unit.sentences.map((s) => s.sentenceId) })),
       meta: meta && { ...meta, targetStatus: "gap" },
     });
-  const fingerprint = fingerprintFor(targets, targets.length ? null : metaTargets);
+  const pendingMeta = targets.length ? null : metaTargets;
+  const fingerprint = fingerprintFor(targets, pendingMeta, selected.serviceId);
   const previousTask = await readTranslationTaskRecord(root, baseRevision, input.language);
   const previousFingerprint = previousTask?.autoAttemptFingerprint;
   if (
     mode === "generate" &&
     (autoFillFingerprints.has(fingerprint) ||
       previousFingerprint === fingerprint ||
-      (previousFingerprint && previousFingerprint === fingerprintFor(targets, metaTargets)))
+      (previousFingerprint &&
+        (previousFingerprint === fingerprintFor(targets, pendingMeta) ||
+          previousFingerprint === fingerprintFor(targets, metaTargets))))
   ) {
     autoFillFingerprints.add(fingerprint);
     return { status: "skipped", reason: "already-generated", projection: projectionWithSource };
@@ -475,7 +480,7 @@ async function execute(
           sentences: unit.sentences.filter((s) => !ready.get(unit.unitId)?.has(s.sentenceId)),
         }))
         .filter((unit) => unit.sentences.length > 0);
-      const stopped = fingerprintFor(remaining, remaining.length ? null : selectMeta(projection));
+      const stopped = fingerprintFor(remaining, remaining.length ? null : selectMeta(projection), selected.serviceId);
       autoFillFingerprints.add(stopped);
       await writeTranslationTaskRecord(root, baseRevision, input.language, {
         status: "finished",

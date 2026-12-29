@@ -196,14 +196,17 @@ export interface TranslationProjection {
   activeModel?: Pick<Required<TranslationGenerator>, "service" | "serviceFingerprint" | "model">;
 }
 
-const englishWords = new Set(
-  `a an as at be by for in is it of on or to was we
-   the and with this that these those are were our from which their has have one first english
-   study studies paper research results methods approach using show new
-   propose present describe compare examine introduce investigate evaluate demonstrate`.split(/\s+/),
+const englishProse = new Set(
+  `is are was were has have we it our this that these those which their
+   show propose present describe compare examine introduce investigate evaluate demonstrate`.split(/\s+/),
 );
+const englishWords = new Set([
+  ...englishProse,
+  ...`a an as at be by for in of on or to the and with from one first english
+   study studies paper research results methods approach using new`.split(/\s+/),
+]);
 
-const quotedText = /«[^»]*»|“[^”]*”|"[^"]*"/g;
+const quotedText = /«[^»]*»|“[^”]*”|"[^"]*"|‘[^’]*’|(?<!\p{L})'[^']*'(?!\p{L})/gu;
 const englishTitle =
   /\b[A-Z][A-Za-z-]*(?:\s+(?:(?:of|on|in|to|the|and|or|for|by|as|with|from|at|a|an)\s+)*[A-Z][A-Za-z-]*)+\b/g;
 
@@ -222,11 +225,12 @@ function isEnglish(texts: string[]) {
   }
   const prose = sample.replace(quotedText, " ").replace(englishTitle, " ").trim();
   const [best, second] = francAll(prose);
-  const shortEnglishCandidate = prose.length < 100 && second?.[0] === "eng" && second[1] >= 0.9;
-  if (best[0] !== "eng" && !shortEnglishCandidate) return false;
-  const words = prose.toLowerCase().match(/[a-z]+/g) ?? [];
-  const evidence = new Set(words.filter((word) => englishWords.has(word)));
-  return evidence.size >= 2;
+  const short = prose.length < 100;
+  if (best[0] !== "eng" && !(short && second?.[0] === "eng" && second[1] >= 0.9)) return false;
+  const words = prose.toLowerCase().match(/\p{L}+/gu) ?? [];
+  if (short && !words.some((word, index) => englishProse.has(word) || (index < 3 && englishWords.has(word))))
+    return false;
+  return new Set(words.filter((word) => englishWords.has(word))).size >= 2;
 }
 
 export function detectSourceLanguage(tree: DocumentTree): TranslationLanguage | null {

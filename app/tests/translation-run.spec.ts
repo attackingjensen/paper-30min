@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { commitRevision, createProject, publishSourceSnapshot } from "../src/main/project-core";
 import { dispatchCoreCommand } from "../src/main/core-commands";
@@ -17,7 +17,11 @@ import {
   translationSourceUnits,
 } from "../src/main/translation/run";
 import { detectSourceLanguage } from "../src/shared/translation/contracts";
-import { commitTranslationMeta, readTranslationProjection } from "../src/main/translation/store";
+import {
+  commitTranslationMeta,
+  readTranslationProjection,
+  writeTranslationTaskRecord,
+} from "../src/main/translation/store";
 import { parseDocumentTree, type DocumentTree } from "../src/shared/document/tree";
 import { createDocumentChangeset } from "../src/shared/document/changeset";
 import { defaultAgentSettings, type TranslationStartCommandResult } from "../src/shared/contracts";
@@ -274,6 +278,7 @@ test.describe("translation 任务编排", () => {
         null,
       ],
       ["We study progressive reading.", "en"],
+      ["Deep neural networks are an important part of machine learning.", "en"],
       ["We study the effects of Deep Learning in the Wild.", "en"],
       ["We introduce Deep Learning in the Wild as a new method.", "en"],
       ["We propose a novel approach to multilingual summarization.", "en"],
@@ -317,6 +322,15 @@ test.describe("translation 任务编排", () => {
     ["法语句末的英文论文名", "Les auteurs citent The Study of Reading."],
     ["法语句中的英文论文名", "Nous comparons The Study and Research dans les essais."],
     ["法语句中用引号标出的英文", "Les auteurs citent «the study of reading» dans le texte."],
+    ["法语正文的单引号引文", "Les auteurs citent 'the study of reading' dans le texte."],
+    ["法语正文的弯单引号引文", "Les auteurs citent ‘the study of reading’ dans le texte."],
+    ["法语中的小写术语", "Cette étude utilise deep learning in the wild pour l'analyse des données."],
+    ["西语中的小写术语", "El modelo emplea state of the art methods in deep learning."],
+    [
+      "德语正文中的多处引文",
+      "Die Methode des Lernens wird im Artikel 'a new approach to the study of language and linguistics' vorgestellt. " +
+        "Wir untersuchen den Ansatz 'the state of the art in machine learning'.",
+    ],
   ])
     test(`${name} 不代表英文，选择中文时标题和正文均不发送`, { tag: "@good" }, async () => {
       const { tree, ids } = metaTree(randomUUID());
@@ -689,6 +703,78 @@ test.describe("translation 任务编排", () => {
       bodyHold.resolve();
       delete process.env.PAPER30MIN_TEST_WINDOW;
       await stopServer(server);
+    }
+  });
+
+  test("旧版停止记录没有服务标识时仍保留自动补缺限制", async () => {
+    const { tree, ids } = englishTree(randomUUID());
+    const { created, revision } = await projectWithTree("旧版停止", tree);
+    const { server, calls } = controlledModelServer();
+    const config = modelConfig(await startServer(server));
+    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+    try {
+      const legacy = {
+        root: await fs.realpath(created.root),
+        baseRevision: revision.revisionId,
+        language: "zh",
+        model: config.models[0].model,
+        gaps: [
+          { unitId: ids.abstract, sentenceIds: [ids.abstractSentence] },
+          { unitId: ids.body, sentenceIds: [ids.bodySentence] },
+        ],
+        meta: null,
+      };
+      await writeTranslationTaskRecord(created.root, revision.revisionId, "zh", {
+        status: "finished",
+        gaps: [],
+        autoAttemptFingerprint: createHash("sha256").update(JSON.stringify(legacy)).digest("hex"),
+      });
+      const outcome = await runProjectTranslation({ root: created.root, language: "zh", config });
+      expect(outcome).toMatchObject({ status: "skipped", reason: "already-generated" });
+      expect(calls).toHaveLength(0);
+    } finally {
+      delete process.env.PAPER30MIN_TEST_WINDOW;
+      await stopServer(server);
+    }
+  });
+
+  test("同名模型切换翻译服务可再补缺，原服务更改端点或切回仍遵守限次", async () => {
+    const { tree, ids } = englishTree(randomUUID());
+    const { created } = await projectWithTree("服务补缺", tree);
+    const failed = controlledModelServer({ failUnits: new Set([ids.abstract, ids.body]) });
+    const recovered = controlledModelServer();
+    const first = await startServer(failed.server);
+    const second = await startServer(recovered.server);
+    process.env.PAPER30MIN_TEST_WINDOW = "hidden";
+    try {
+      const config = modelConfig(first);
+      const open = () => runProjectTranslation({ root: created.root, language: "zh", config });
+      expect(await open()).toMatchObject({ status: "finished" });
+      expect(failed.calls).toHaveLength(4);
+      config.services[0].baseUrl = first + "/";
+      expect(await open()).toMatchObject({ status: "skipped", reason: "already-generated" });
+      expect(failed.calls).toHaveLength(4);
+      config.services.push({ ...config.services[0], id: "alternate" });
+      config.keys.alternate = config.keys.default;
+      config.models[0].serviceId = "alternate";
+      expect(await open()).toMatchObject({ status: "finished" });
+      expect(failed.calls).toHaveLength(8);
+      config.models[0].serviceId = "default";
+      expect(await open()).toMatchObject({ status: "skipped", reason: "already-generated" });
+      expect(failed.calls).toHaveLength(8);
+      config.services[0].baseUrl = second;
+      expect(await open()).toMatchObject({ status: "skipped", reason: "already-generated" });
+      expect(recovered.calls).toHaveLength(0);
+      config.services.push({ ...config.services[0], id: "replacement" });
+      config.keys.replacement = config.keys.default;
+      config.models[0].serviceId = "replacement";
+      expect(await open()).toMatchObject({ status: "finished" });
+      expect(recovered.calls).toHaveLength(2);
+      expect(await open()).toMatchObject({ status: "skipped", reason: "already-generated" });
+      expect(recovered.calls).toHaveLength(2);
+    } finally {
+      delete process.env.PAPER30MIN_TEST_WINDOW;
+      await Promise.all([stopServer(failed.server), stopServer(recovered.server)]);
     }
   });
 
