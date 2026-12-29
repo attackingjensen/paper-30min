@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:21:51Z'
-updated_date: '2026-12-29T14:26:54Z'
+updated_date: '2026-12-29T15:40:28Z'
 field_updated_at:
   status: '2026-12-29T14:26:54.102Z'
   assignee: '2026-12-27T09:02:44.061Z'
-  content: '2026-12-29T14:26:54.103Z'
+  content: '2026-12-29T15:40:28.774Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -85,6 +85,8 @@ PR #235 在 83f2ce4 的 Windows CI 52433986400 出现移走文件后末视图关
 d9ad4cb 的旧页签同步在工作区提交关闭前跳过已接受关闭的视图，视图从页签列表消失后释放标记。按 CI 原鼠标点击路径单独复试 4 次均保留最后一栏的继续编辑、明确放弃和磁盘内容检查。强化回归在同一浏览器任务激活和关闭后台副本，旧版漏掉确认，修后通过。Windows 单进程桌面 19 项、非桌面 22 项、类型、架构、lint、凭据与格式通过。
 
 PR #235（d9ad4cb）通过最终增量独立审查与 Electron CI 52539079634 的 Ubuntu、Windows 检查，已合入 main 76aaa3f。Windows 专项 9、桌面 260 通过，仅 W2 既有 3 项环境跳过。独立验收在两分支合流树 5892971 通过 33 项非桌面与 45 次 Windows Electron 执行，含四个关键场景各两轮。合流版全跑 @good，24 非桌面、32 Windows 通过，另测 10 个窗口宽度均无锚点偏移。两栏改名后磁盘保留 AxyzwB，组合输入与另一侧撤销后混合换行精确保留为 A\r\nB\nC拼。移走文件后继续编辑可见原文xyz，放弃不改磁盘原文xy。分别复验后台选区、独立撤销、外部冲突、保存中换栏和同名文件跨工程隔离。Windows 用 Chromium CDP 模拟组合输入，未覆盖原生输入法候选窗。
+
+最终集成 015035c。隔离工作树全新 npm ci，npm run check:full 通过。非桌面 757/757，Windows Electron 双进程 268 通过、3 项 W2 真实模型环境跳过、0 失败，报告未发现不稳定用例。主线 CI 52552208981 首轮 Ubuntu、Windows 均通过。合并树 293 个文件格式通过，凭据检查通过。依赖审计 572 项，无高危或严重项，2 个低危与 2 个中危涉及的包版本与本批改动前相同。最终回归覆盖共享草稿、重复打开、放回重试和末视图保护。输入法为 Chromium CDP 模拟，未覆盖原生候选窗。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
