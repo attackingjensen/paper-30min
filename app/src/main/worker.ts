@@ -199,7 +199,9 @@ port.on(
           throw new Error("无效的模型命令。");
         value = await agent.dispatch(command.command, () => modelFor(data.id));
       } else if (command?.type === "closeProject") {
-        value = await service.drainProject(command.root, (root) => tasks.stopProject(root));
+        value = await service.drainProject(command.root, async (root) => {
+          await Promise.all([tasks.stopProject(root), agent.stopProjectActions(root)]);
+        });
       } else if (command?.type === "move") {
         value = await agent.withFileMove(command.root, () => service.dispatch(command));
       } else if (command && isCoreCommand(command)) {

@@ -107,6 +107,7 @@ export async function prepareChatInput(
       hasDocument: !!currentRevision,
       pdfs,
       contextStart: undefined,
+      selections: [],
       sourceRevision: currentRevision
         ? sourceRevision(await readCurrentRevisionMetadata(root, currentRevision))
         : undefined,
@@ -128,6 +129,7 @@ export async function prepareChatInput(
       hasDocument: true,
       pdfs,
       contextStart: prompt.length,
+      selections,
       sourceRevision: sourceRevision(current.revision),
     };
   }

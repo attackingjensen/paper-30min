@@ -27,6 +27,8 @@ import { dispatchCoreCommand } from "../src/main/core-commands";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { createVerification, readVerificationRecords, recordReadPdfEvidence } from "../src/main/pdf/verification";
 import { createPdfTools, createSourcePdfTool } from "../src/main/pdf-tools";
+import { createVerificationTool } from "../src/main/agent-verification";
+import type { AgentTurn } from "../src/main/agent-turn";
 import { SourceReadTask } from "../src/main/source-task";
 import { ProjectService } from "../src/main/project-service";
 import { createDocumentMergeCandidate, publishDocumentMergeCandidate } from "../src/main/document/merge";
@@ -960,6 +962,206 @@ test("pdf-verification 固定原 PDF 谱系与真实页范围，取消、过期�
     const stale = await execute();
     expect(stale.details).toMatchObject({ failed: true, sourceReport: { checked: [] } });
     expect(await fs.readdir(directory)).toEqual(files);
+  } finally {
+    await service.close();
+  }
+});
+
+async function agentSelection(tree: DocumentTree, anchor: DocumentAnchor) {
+  const { root, pdf, revision } = await pdfProject("选区核验", tree);
+  const service = new ProjectService(path.join(sandbox, "agent-config.json"));
+  const project = await service.agentProject(root);
+  const { projectId, paperId, revisionId, sourceSnapshotId } = revision;
+  const identity = { projectId, paperId, revisionId, sourceSnapshotId, sessionId: randomUUID(), taskId: randomUUID() };
+  const source = new SourceReadTask(project, service, identity, () => true);
+  const turn: AgentTurn = {
+    source,
+    selections: [
+      {
+        projectId,
+        paperId,
+        selection: { baseRevision: revisionId, view: { kind: "source" }, originalAnchors: [anchor] },
+        excerpt: "",
+      },
+    ],
+    async approve() {
+      throw new Error("未授权");
+    },
+  };
+  const tool = createVerificationTool(() => turn, []);
+  const read = createSourcePdfTool(() => source, true, []);
+  const page = async (page: number) => {
+    const { details } = await read.execute("read", { page, scale: 1 }, undefined, undefined, {} as never);
+    if (!("evidence" in details)) throw new Error("读取 PDF 页失败");
+    return details.evidence.evidenceId;
+  };
+  const execute = (evidenceIds: string[], signal?: AbortSignal) =>
+    tool.execute("verify", { evidenceIds }, signal, undefined, {} as never);
+  const records = () => readVerificationRecords(root, revisionId);
+  const file = (id: string) => path.join(root, ".paper30min", "pdf-evidence", id + ".json");
+  return { root, pdf, revisionId, service, project, identity, source, turn, tool, page, execute, records, file };
+}
+
+function twoPageRange(tree: DocumentTree) {
+  return createRangeAnchor(tree, [
+    {
+      unitId: selectionIds.unit,
+      sentenceId: selectionIds.secondSentence,
+      start: 7,
+      end: "Second 😀 é sentence.".length,
+    },
+    { unitId: selectionIds.secondUnit, sentenceId: selectionIds.thirdSentence, start: 0, end: 4 },
+  ]);
+}
+
+test("pdf-verification Agent 只登记本轮原文跨页选区，拒绝遗漏、额外页、文字、跨任务与文件回滚重放", async () => {
+  const tree = withAliases(testSelectionTree(randomUUID()));
+  const anchor = twoPageRange(tree);
+  const { project, service, identity, source, turn, page, execute, records, file, pdf, tool } = await agentSelection(
+    tree,
+    anchor,
+  );
+  try {
+    const first = await page(1);
+    const second = await page(2);
+    const ids = [first, second];
+    const original = await fs.readFile(file(first));
+    const approvals: string[] = [];
+    turn.approve = async (action) => {
+      approvals.push(action.preview);
+    };
+    expect((await execute([first])).details.failed).toBe(true);
+    const [item] = turn.selections;
+    turn.selections = [
+      { ...item, selection: { ...item.selection, originalAnchors: [createRangeAnchor(tree, [anchor.ranges[0]])] } },
+    ];
+    expect((await execute(ids)).details.failed).toBe(true);
+    turn.selections = [item, item];
+    expect((await execute(ids)).details.failed).toBe(true);
+    turn.selections = [{ ...item, projectId: randomUUID() }];
+    expect((await execute(ids)).details.failed).toBe(true);
+    turn.selections = [item];
+    const forged = { evidenceIds: ids, confirmed: true, anchor: unitAnchor() };
+    expect((await tool.execute("forged", forged, undefined, undefined, {} as never)).details.failed).toBe(true);
+    const text = await source.record(
+      {
+        method: "html-text",
+        arxivVersion: "v1",
+        path: "paper.html",
+        fileSha256: DIGEST,
+        range: { unit: "utf16", start: 0, end: 1, total: 1 },
+      },
+      Buffer.from("x"),
+    );
+    expect((await execute([text.evidenceId])).details.failed).toBe(true);
+    turn.source = new SourceReadTask(project, service, { ...identity, taskId: randomUUID() }, () => true);
+    expect((await execute(ids)).details.failed).toBe(true);
+    turn.source = source;
+    expect(approvals).toEqual([]);
+    expect(await records()).toEqual([]);
+    const result = await execute(ids);
+    expect(result.details.failed).toBe(false);
+    expect(approvals).toHaveLength(1);
+    for (const value of [anchor.quote.text, identity.revisionId, pdf.sourceSnapshotId, "第 1 页", "第 2 页"])
+      expect(approvals[0]).toContain(value);
+    const stored = await records();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      pages: [1, 2],
+      anchor,
+      actor: { kind: "agent", taskId: identity.taskId, sessionId: identity.sessionId, evidenceIds: ids },
+    });
+    expect(JSON.stringify(result)).not.toContain("consumeNonce");
+    expect((await execute(ids)).details.failed).toBe(true);
+    await fs.writeFile(file(first), original);
+    turn.selections = [
+      { ...item, selection: { ...item.selection, originalAnchors: [createRangeAnchor(tree, [anchor.ranges[0]])] } },
+    ];
+    expect((await execute([first])).details.failed).toBe(true);
+    expect(approvals).toHaveLength(1);
+    expect(await records()).toEqual(stored);
+  } finally {
+    await service.close();
+  }
+});
+
+test("pdf-verification Agent 等待确认时拒绝、停止、替换证据或发布新版均不登记", async () => {
+  const tree = withAliases(testSelectionTree(randomUUID()));
+  const anchor = createRangeAnchor(tree, [
+    { sentenceId: selectionIds.sentence, unitId: selectionIds.unit, start: 0, end: 2 },
+  ]);
+  const { service, root, pdf, revisionId, turn, page, execute, records, file } = await agentSelection(tree, anchor);
+  try {
+    const id = await page(1);
+    const original = await fs.readFile(file(id));
+    expect((await execute([id])).details.failed).toBe(true);
+    const stop = new AbortController();
+    turn.approve = async () => stop.abort();
+    expect((await execute([id], stop.signal)).details).toMatchObject({ failed: true, aborted: true });
+    expect(await fs.readFile(file(id))).toEqual(original);
+    const receipt = parsePdfSourceEvidence(JSON.parse(original.toString()));
+    for (const change of [
+      { contentSha256: DIGEST },
+      { consumeNonce: DIGEST },
+      { fixedRead: undefined },
+      { pdfSnapshotId: randomUUID() },
+      { sessionId: "other" },
+      { pages: [2] },
+    ]) {
+      turn.approve = async () => fs.writeFile(file(id), json({ ...receipt, ...change }));
+      expect((await execute([id])).details.failed).toBe(true);
+      await fs.writeFile(file(id), original);
+    }
+    turn.approve = async () => {
+      await commitTree(root, revisionId, pdf.sourceSnapshotId, tree, tree);
+    };
+    expect((await execute([id])).details.failed).toBe(true);
+    expect(await fs.readFile(file(id))).toEqual(original);
+    expect(await records()).toEqual([]);
+  } finally {
+    await service.close();
+  }
+});
+
+test("pdf-verification Agent 选区中只要有一句缺少页事实，已有其他页证据也不能请求授权", async () => {
+  const tree = withAliases(testSelectionTree(randomUUID()));
+  delete tree.units[selectionIds.secondUnit].sourceAliases;
+  delete tree.sentences[selectionIds.thirdSentence].sourceAliases;
+  const { service, turn, page, execute, records } = await agentSelection(tree, twoPageRange(tree));
+  try {
+    let asked = false;
+    turn.approve = async () => {
+      asked = true;
+    };
+    expect((await execute([await page(1)])).details.failed).toBe(true);
+    expect(asked).toBe(false);
+    expect(await records()).toEqual([]);
+  } finally {
+    await service.close();
+  }
+});
+
+test("pdf-verification Agent 仅允许原文整块，两个并发请求只消费一次", async () => {
+  const tree = withAliases(testSelectionTree(randomUUID()));
+  const anchor = { kind: "block" as const, blockId: tree.blocks[0].id };
+  const { service, turn, page, execute, records } = await agentSelection(tree, anchor);
+  try {
+    const id = await page(1);
+    const [item] = turn.selections;
+    const previews: string[] = [];
+    turn.approve = async (action) => {
+      previews.push(action.preview);
+    };
+    turn.selections = [{ ...item, blockTranslation: { language: "zh", translationRevision: randomUUID() } }];
+    expect((await execute([id])).details.failed).toBe(true);
+    expect(previews).toEqual([]);
+    turn.selections = [item];
+    const results = await Promise.all([execute([id]), execute([id])]);
+    expect(results.filter((result) => !result.details.failed)).toHaveLength(1);
+    expect(previews[0]).toContain("整块原文");
+    const stored = await records();
+    expect(stored).toHaveLength(1);
+    expect(stored[0].anchor).toEqual(anchor);
   } finally {
     await service.close();
   }

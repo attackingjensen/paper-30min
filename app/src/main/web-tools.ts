@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import { McpClient, McpHttpError, StreamableHttpTransport, type McpFetch } from "@earendil-works/pi-mcp";
 import { defineTool, type SessionManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { redact, redactData } from "./agent-tools.js";
+import { requireTurn, type CurrentAgentTurn } from "./agent-turn.js";
 
 const endpoint = "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,web_fetch_exa";
 const inlineLimit = 12000;
@@ -54,9 +55,27 @@ export function createWebTools(
   credentials: { key?: string; keyError?: boolean },
   secrets: string[],
   active: () => boolean,
+  current: CurrentAgentTurn,
 ): ToolDefinition[] {
   async function call(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
     if (credentials.keyError) throw new Error("Exa 密钥无法读取，请在设置中替换或移除。");
+    const turn = requireTurn(current);
+    const request = redactData(args, secrets);
+    const check = () => {
+      if (signal?.aborted || !active() || current() !== turn) throw new Error("任务已停止：网络调研已停止。");
+    };
+    check();
+    await turn.approve(
+      name === "web_search_advanced_exa"
+        ? {
+            kind: "search",
+            target: `搜索关键词 · 最多 ${String(request.numResults)} 条结果`,
+            preview: String(request.query),
+          }
+        : { kind: "fetch", target: "发送以下网址以取得网页正文", preview: String(request.urls) },
+      signal,
+    );
+    check();
     const deadline = AbortSignal.timeout(25000);
     const bounded = AbortSignal.any([deadline, ...(signal ? [signal] : [])]);
     const client = new McpClient({
@@ -74,21 +93,24 @@ export function createWebTools(
         new StreamableHttpTransport({
           url: endpoint,
           headers: credentials.key ? { "x-api-key": credentials.key } : {},
-          fetch: (url, init) =>
-            fetch(url, {
+          fetch: (url, init) => {
+            check();
+            return fetch(url, {
               ...init,
               signal: AbortSignal.any([bounded, ...(init?.signal ? [init.signal] : [])]),
-            }),
+            });
+          },
           openGetStream: false,
           maxMessageBytes: 2 * 1024 * 1024,
           reconnect: { maxRetries: 0 },
         }),
       );
-      const result = await client.callTool(name, redactData(args, secrets), {
+      check();
+      const result = await client.callTool(name, request, {
         signal: bounded,
       });
       bounded.throwIfAborted();
-      if (!active()) throw new Error("任务已停止：网络调研已停止。");
+      check();
       return redact(resultText(result), secrets);
     } catch (error) {
       if (signal?.aborted || !active()) throw new Error("任务已停止：网络调研已停止。");
@@ -127,6 +149,7 @@ export function createWebTools(
   return [
     defineTool({
       name: "web_search",
+      executionMode: "sequential",
       label: "网络搜索",
       description:
         "Search external facts and research with Exa. Returns titles, URLs and excerpts, not proof that pages were fully read. Follow with fetch_content for relevant pages; synthesize findings rather than paste all links.",
@@ -172,6 +195,7 @@ export function createWebTools(
     }),
     defineTool({
       name: "fetch_content",
+      executionMode: "sequential",
       label: "阅读网页",
       description:
         "Read clean page content from a public HTTP(S) URL using Exa. Does not upload project files. Use get_search_content to inspect long results. Extraction may be incomplete; cite only content actually read.",

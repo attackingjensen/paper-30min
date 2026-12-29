@@ -1,3 +1,5 @@
+import { requireTurn, type CurrentAgentTurn, type AgentTurn } from "./agent-turn.js";
+import { prepareShell } from "./agent-shell.js";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import {
@@ -55,9 +57,10 @@ export function createProjectTools(
   service: ProjectService,
   active: () => boolean,
   secrets: string[],
+  current: CurrentAgentTurn,
 ): ToolDefinition[] {
   const { root, sessionId } = project;
-  const baselines = new Map<string, AgentFile>();
+  const reads = new WeakMap<AgentTurn, Map<string, AgentFile>>();
   const key = (file: string) => path.resolve(file).toLowerCase();
   const check = (signal?: AbortSignal) => {
     signal?.throwIfAborted();
@@ -65,9 +68,7 @@ export function createProjectTools(
   };
   const read = async (file: string) => {
     check();
-    const relative = path.relative(root, file).split(path.sep).join("/");
-    if (/^(?:paper\/revisions|sources)\//i.test(relative))
-      throw new Error("read 只支持普通文件。请用正文或来源工具读取受管内容。");
+    const turn = requireTurn(current);
     const value = await service.readAgentFile(root, file, sessionId);
     check();
     try {
@@ -75,37 +76,45 @@ export function createProjectTools(
     } catch {
       throw new Error("read 当前支持 UTF-8 文本，二进制材料请在阅读器中查看。");
     }
+    const baselines = reads.get(turn) ?? new Map<string, AgentFile>();
     baselines.set(key(file), value);
+    reads.set(turn, baselines);
     return value.bytes;
   };
-  const write = async (file: string, content: string, signal: AbortSignal) => {
+  const write = async (
+    turn: AgentTurn,
+    kind: "edit" | "write",
+    file: string,
+    content: string,
+    baseline: AgentFile | undefined,
+    signal: AbortSignal,
+  ) => {
     check(signal);
-    const baseline = baselines.get(key(file));
-    const saved = await service.writeAgentFile(root, file, content, baseline?.version ?? null, signal, sessionId);
-    if (!saved.saved) {
-      const error = new Error("文件基线已改变，必须先 read 重读；本次内容未覆盖磁盘。");
-      Object.assign(error, {
+    const target = path.relative(root, file).split(path.sep).join("/");
+    const before = await service.inspectAgentWrite(project, file, content);
+    const version = baseline?.version ?? null;
+    const base = baseline?.bytes.toString("utf8") ?? null;
+    const conflict = (disk: { text: string } | null) => {
+      throw Object.assign(new Error("文件基线已改变，必须先 read 重读；本次内容未覆盖磁盘。"), {
         conflict: {
-          path: path.relative(root, file).split(path.sep).join("/"),
-          base: baseline?.bytes.toString("utf8") ?? null,
-          current: saved.file?.text ?? null,
+          path: target,
+          base,
+          current: disk?.text ?? null,
           proposed: content,
         },
       });
-      throw error;
-    }
-    baselines.set(key(file), {
-      bytes: Buffer.from(saved.file.text),
-      version: saved.file.version,
-    });
-    return {
-      path: path.relative(root, file).split(path.sep).join("/"),
-      patch: generateUnifiedPatch(
-        path.relative(root, file),
-        baseline?.bytes.toString("utf8") ?? "",
-        saved.file.text,
-      ).slice(0, 50000),
     };
+    if (before && !baseline) throw new Error("覆盖已有文件前必须在本轮先 read 文件。");
+    if ((before?.version ?? null) !== version) conflict(before);
+    const patch = generateUnifiedPatch(target, base ?? "", content);
+    check(signal);
+    await turn.approve({ kind, target, preview: patch }, signal);
+    check(signal);
+    if (turn !== current()) throw new Error("本轮请求已结束。");
+    const saved = await service.writeAgentFile(root, file, content, version, signal, sessionId);
+    if (!saved.saved) return conflict(saved.file);
+    reads.get(turn)?.delete(key(file));
+    return { path: target, patch: patch.slice(0, 50000) };
   };
   const reader = createReadToolDefinition(root, {
     operations: {
@@ -125,9 +134,12 @@ export function createProjectTools(
       try {
         check(signal);
         const controller = signal ?? new AbortController().signal;
+        const turn = requireTurn(current);
+        let prepared: { file: string; content: string } | undefined;
+        let baseline: AgentFile | undefined;
         const operations = {
           writeFile: async (file: string, content: string) => {
-            change = await write(file, content, controller);
+            prepared = { file, content };
           },
         };
         const native =
@@ -146,10 +158,18 @@ export function createProjectTools(
                   access: async () => {
                     check(signal);
                   },
-                  readFile: editorRead,
+                  readFile: async (file: string) => {
+                    baseline = reads.get(turn)?.get(key(file));
+                    if (!baseline) throw new Error("edit 前必须先 read 文件。");
+                    return baseline.bytes;
+                  },
                 },
               });
         const result = await native.execute(id, args, signal, update, context);
+        if (!prepared) throw new Error("未生成文件变更。");
+        const kind = definition.name === "write" ? "write" : "edit";
+        baseline ??= reads.get(turn)?.get(key(prepared.file));
+        change = await write(turn, kind, prepared.file, prepared.content, baseline, controller);
         return redactData({ ...result, details: { ...result.details, change } }, secrets);
       } catch (error) {
         const conflict = (error as Error & { conflict?: unknown }).conflict;
@@ -165,17 +185,12 @@ export function createProjectTools(
       }
     },
   }));
-  async function editorRead(file: string) {
-    check();
-    const baseline = baselines.get(key(file));
-    if (!baseline) throw new Error("edit 前必须先 read 文件。");
-    return baseline.bytes;
-  }
   const nativeShell = createLocalPowerShellOperations();
   const shell = createBashToolDefinition(root, {
     exposeSessionEnvironment: false,
     operations: {
-      exec: async (command, cwd, options) => {
+      exec: async (command, _cwd, options) => {
+        const turn = requireTurn(current);
         await service.agentProject(root, sessionId);
         check(options.signal);
         if (process.platform !== "win32") throw new Error("Shell 当前仅支持 Windows。");
@@ -186,6 +201,13 @@ export function createProjectTools(
             ),
           ),
         );
+        const shell = await prepareShell(command, project, service, env, options.signal);
+        check(options.signal);
+        await turn.approve({ kind: "shell", target: root, preview: shell.preview }, options.signal);
+        await service.agentProject(root, sessionId);
+        await shell.recheck();
+        check(options.signal);
+        if (turn !== current()) throw new Error("本轮请求已结束。");
         const decoder = new StringDecoder("utf8");
         let pending = "";
         const flush = (final = false) => {
@@ -210,7 +232,7 @@ export function createProjectTools(
           if (text) options.onData(Buffer.from(text));
         };
         try {
-          return await nativeShell.exec(`$ErrorActionPreference = 'Stop'\n${jobBootstrap}\n${command}`, cwd, {
+          return await nativeShell.exec(`$ErrorActionPreference = 'Stop'\n${jobBootstrap}\n${shell.code}`, root, {
             ...options,
             env,
             timeout: options.timeout ?? 120,
@@ -228,11 +250,12 @@ export function createProjectTools(
   });
   shell.description =
     shell.description.replace("bash", "Windows PowerShell") +
-    " Trusted host execution, no filesystem sandbox. Use scripts only for the user's explicit task. Do not overwrite protected text/, sources/, PDFs or internal files; use write/edit for document mutations. Keep subprocesses in the foreground. No credentials are provided.";
+    " Trusted host execution, no filesystem sandbox. Only local calculation and plotting. Run a single project script with & ./tmp/name.ps1 or inline commands. Use Get-Content/Import-Csv and Set-Content with literal relative paths for inputs and new outputs. Dynamic invocation, other programs, networking, and redirects are blocked. Do not overwrite protected text/, sources/, PDFs or internal files; use write/edit for document mutations. Keep subprocesses in the foreground. No credentials are provided.";
   shell.promptSnippet = "Run a Windows PowerShell command";
   shell.promptGuidelines = ["Commands use PowerShell syntax, not Bash. Working directory is the current project."];
   return [reader, ...mutations, shell].map((definition) => ({
     ...definition,
+    executionMode: definition.name === "read" ? definition.executionMode : "sequential",
     async execute(id: string, args: any, signal: AbortSignal | undefined, update: any, context: any) {
       check(signal);
       const before =

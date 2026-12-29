@@ -272,6 +272,28 @@
   @apply tw:overflow-x-auto tw:overflow-y-hidden tw:py-1;
 }
 
+.agent-approval {
+  @apply tw:mx-3 tw:grid tw:min-h-0 tw:gap-1.5 tw:rounded-panel tw:bg-surface-subtle tw:p-2.5 tw:text-control;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(42dvh, 420px);
+  border: 1px solid var(--border);
+}
+.approval-detail {
+  @apply tw:overflow-auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.approval-detail pre {
+  @apply tw:m-0 tw:mt-1.5 tw:whitespace-pre-wrap tw:rounded tw:bg-surface tw:p-2 tw:text-xs;
+  unicode-bidi: plaintext;
+}
+.approval-detail p {
+  margin: 0;
+}
+.approval-actions {
+  @apply tw:flex tw:flex-wrap tw:justify-end tw:gap-2;
+}
+
 .composer-wrap {
   @apply tw:relative tw:shrink-0 tw:px-3 tw:pt-2 tw:pb-3;
 }
