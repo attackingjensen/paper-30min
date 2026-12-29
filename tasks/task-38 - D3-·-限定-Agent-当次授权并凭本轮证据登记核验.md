@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:49Z'
-updated_date: '2026-12-29T17:13:27Z'
+updated_date: '2026-12-29T17:43:39Z'
 field_updated_at:
   status: '2026-12-29T17:13:27.279Z'
   assignee: '2026-12-29T17:13:27.279Z'
-  content: '2026-12-29T17:13:27.279Z'
+  content: '2026-12-29T17:43:39.227Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -58,3 +58,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 按实际执行的当前用户消息绑定会话、工程、所选正文和一次有效的操作请求，读者核对后才执行。停止或拒绝撤销未执行请求，不重问模型。先核验所选原文的页级对应与本轮实际 PDF 视觉证据，再走 C3 写入与展示。普通文件、外部网络及 Shell 权限分别处理，下载、云解析和翻译保留专用确认。用受控 Electron 服务核对同会话授权、拒绝、重放、分支、停止、磁盘与调用次数及重开。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+同一会话、同条多项操作和重开待审批三类复验。原构建并列写入丢后项确认、旧请求被接受；修复后逐项批准第一项，拒绝第二项后磁盘仅第一项且只发生最初一次模型请求，重开旧请求被拒。55 项非桌面及 27 项隐藏 Electron 通过。560×500 长预览会挤掉停止按钮，分离预览滚动区域后同例通过。继续复核已批准动作在工程关闭时的终止和脚本实际读取字节。未使用真实服务。
+<!-- SECTION:NOTES:END -->
