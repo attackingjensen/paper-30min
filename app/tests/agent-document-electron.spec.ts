@@ -1,13 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
+import { PNG } from "pngjs";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { commitRevision, createProject, openProject, publishSourceSnapshot } from "../src/main/project-core";
 import { releaseProjectWriter } from "../src/main/project-writer";
 import type { AgentSettings, ChatSession } from "../src/shared/contracts";
+import type { SourceReadEvidence } from "../src/shared/source-evidence";
 import type { DocumentTree } from "../src/shared/document/tree";
 import { choose, create, desktop, fixture, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
 import { complexReaderTree } from "./fixtures/reader/complex-document";
@@ -16,14 +18,26 @@ import { openCorrection } from "./reader-actions";
 
 registerDesktopFixture();
 
-const discussionTools = ["fetch_content", "get_search_content", "read", "read_document", "web_search"];
+const discussionTools = [
+  "fetch_content",
+  "get_search_content",
+  "read",
+  "read_document",
+  "read_source_asset",
+  "read_source_html",
+  "read_source_pdf",
+  "web_search",
+];
 
 interface Request {
   messages: { role: string; content: string | { text: string }[] }[];
   tools: { function: { name: string } }[];
 }
 
-type ToolCall = { targetId?: string; revisionId: string; offset?: number } | { path: string; page?: number };
+type ToolCall =
+  | { targetId?: string; revisionId: string; offset?: number }
+  | { path: string; page?: number }
+  | { tool: "read_source_html" | "read_source_asset" | "read_source_pdf"; args: Record<string, unknown> };
 
 function messageText({ content }: Request["messages"][number]) {
   return typeof content === "string" ? content : content.map((part) => part.text).join("");
@@ -60,8 +74,9 @@ async function model(answers: (ToolCall | undefined)[] = [], hold?: Promise<void
               id: "read-" + requests.length,
               type: "function",
               function: {
-                name: "page" in call ? "read_pdf" : "path" in call ? "read" : "read_document",
-                arguments: JSON.stringify(call),
+                name:
+                  "tool" in call ? call.tool : "page" in call ? "read_pdf" : "path" in call ? "read" : "read_document",
+                arguments: JSON.stringify("tool" in call ? call.args : call),
               },
             },
           ],
@@ -696,3 +711,369 @@ for (const kind of ["html", "pdf"] as const)
       close();
     }
   });
+
+const sha256 = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+function originalRaster(color: number) {
+  const png = new PNG({ width: 20, height: 20 });
+  for (let i = 0; i < png.data.length; i += 4) {
+    png.data[i] = color;
+    png.data[i + 1] = (i / 4) % 255;
+    png.data[i + 2] = 255 - color;
+    png.data[i + 3] = 255;
+  }
+  return PNG.sync.write(png);
+}
+
+async function fixedHtmlProject() {
+  const { root, manifest } = await createProject({ parent: sandbox, name: "固定 HTML 查证" });
+  const prefix = '<article><p id="result">Upstream value 42 😀 任务已停止 / Command aborted</p>';
+  const formula = '<math id="formula"><mn>42</mn><mi>x</mi></math><img src="fig.png"><img src="formula.png"></article>';
+  const html = prefix + formula;
+  const htmlUrl = "https://arxiv.org/html/2401.00001v2/";
+  const asset = (name: string, bytes: Buffer) => {
+    const hash = sha256(bytes);
+    const relative = `assets/${hash}.png`;
+    return {
+      bytes,
+      relative,
+      mapping: {
+        originalUrl: new URL(name, htmlUrl).href,
+        path: relative,
+        sha256: hash,
+        size: bytes.length,
+        mime: "image/png",
+      },
+    };
+  };
+  const figure = asset("fig.png", originalRaster(20));
+  const equation = asset("formula.png", originalRaster(130));
+  const snapshot = await publishSourceSnapshot({
+    root,
+    files: {
+      "document.html": Buffer.from(html),
+      "abs.html": Buffer.from("<p>Fixed abstract</p>"),
+      [figure.relative]: { bytes: figure.bytes, mime: "image/png" },
+      [equation.relative]: { bytes: equation.bytes, mime: "image/png" },
+    },
+    metadata: {
+      kind: "arxiv",
+      baseId: "2401.00001",
+      version: 2,
+      canonicalId: "2401.00001v2",
+      htmlUrl,
+      assets: { [figure.relative]: figure.mapping, [equation.relative]: equation.mapping },
+    },
+  });
+  await publishSourceSnapshot({
+    root,
+    files: { "document.html": Buffer.from("Wrong newer version 99") },
+    metadata: { kind: "arxiv", baseId: "2401.00001", version: 3, canonicalId: "2401.00001v3" },
+  });
+  const tree = testSelectionTree(manifest.paper.id);
+  tree.sentences[selectionIds.secondSentence].content = [{ kind: "text", text: "Local corrected value 7." }];
+  const revisionId = await publish(root, snapshot.sourceSnapshotId, tree);
+  return { root, manifest, revisionId, snapshot, html, prefix, formula, figure, equation };
+}
+
+function sourceResults(request: Request) {
+  return request.messages
+    .filter((message) => message.role === "tool")
+    .map((message) => JSON.parse(messageText(message).split("\n")[0]));
+}
+
+async function askAgent(text: string, requests: Request[], expectedRequests: number) {
+  await page.getByLabel("Agent 消息").fill(text);
+  await button("发送消息").click();
+  await expect.poll(() => requests.length).toBe(expectedRequests);
+  await expect(button("停止回复")).toHaveCount(0, { timeout: 30000 });
+}
+
+async function openToolCard(name: string, index = 0) {
+  const card = page.locator(`[data-tool="${name}"]`).nth(index);
+  await card.locator("summary").click();
+  return card;
+}
+
+test("Agent 固定 HTML 与原始图片公式查证，仅返回本轮实际字节、范围和限制", { tag: "@good" }, async () => {
+  const { root, manifest, revisionId, snapshot, html, prefix, formula, figure, equation } = await fixedHtmlProject();
+  const { requests, close } = await model([
+    undefined,
+    { tool: "read_source_html", args: { offset: 0, limit: prefix.length } },
+    { tool: "read_source_html", args: { offset: prefix.length, find: '<math id="formula">' } },
+    { tool: "read_source_asset", args: { path: "fig.png" } },
+    { tool: "read_source_asset", args: { path: "formula.png" } },
+    { tool: "read_source_asset", args: { path: "missing.png" } },
+    { tool: "read_source_pdf", args: { page: 1 } },
+    undefined,
+    { tool: "read_source_asset", args: { path: "fig.png" } },
+    { tool: "read_source_html", args: { offset: html.length } },
+    undefined,
+    { tool: "read_source_asset", args: { path: "formula.png" } },
+    { tool: "read_source_html", args: { file: "abs.html" } },
+    undefined,
+  ]);
+  try {
+    await open(root);
+    await askAgent("解释当前正文", requests, 1);
+    const sessionId = await page.getByLabel("会话", { exact: true }).inputValue();
+    expect(requests[0].messages.map((message) => message.role)).not.toContain("tool");
+    expect(JSON.stringify(requests[0])).not.toMatch(/Upstream value 42|Wrong newer version 99|image_url/);
+    expect((await fs.readdir(path.join(root, ".paper30min"))).includes("pdf-evidence")).toBe(false);
+    await askAgent("逐字查证公式、数字和原图", requests, 8);
+    const results = sourceResults(requests[7]);
+    expect(results).toHaveLength(6);
+    expect(results[0]).toMatchObject({ text: prefix, nextOffset: prefix.length });
+    expect(results[1]).toMatchObject({ text: formula, nextOffset: null });
+    const evidence = results.slice(0, 4).map((result): SourceReadEvidence => result.evidence);
+    for (const read of evidence) {
+      expect(read).toMatchObject({
+        projectId: manifest.id,
+        paperId: manifest.paper.id,
+        revisionId,
+        sourceSnapshotId: snapshot.sourceSnapshotId,
+        sessionId,
+      });
+      expect(read.taskId).toBe(evidence[0].taskId);
+      expect(read.taskId).toMatch(/^[a-f0-9-]{36}$/);
+    }
+    expect(new Set(evidence.map((read) => read.evidenceId)).size).toBe(4);
+    expect(evidence[0]).toMatchObject({
+      coverage: {
+        method: "html-text",
+        arxivVersion: "2401.00001v2",
+        path: `${snapshot.path}/document.html`,
+        fileSha256: sha256(html),
+        range: { unit: "utf16", start: 0, end: prefix.length, total: html.length },
+      },
+      contentSha256: sha256(prefix),
+    });
+    expect(evidence[1]).toMatchObject({
+      coverage: { method: "html-text", range: { start: prefix.length, end: html.length } },
+      contentSha256: sha256(formula),
+    });
+    for (const [index, asset] of [figure, equation].entries())
+      expect(evidence[index + 2]).toMatchObject({
+        coverage: {
+          method: "asset-visual",
+          mime: "image/png",
+          path: `${snapshot.path}/${asset.relative}`,
+          fileSha256: sha256(asset.bytes),
+        },
+        contentSha256: sha256(asset.bytes),
+      });
+    const request = JSON.stringify(requests[7]);
+    expect(request).toContain(`data:image/png;base64,${figure.bytes.toString("base64")}`);
+    expect(request).toContain(`data:image/png;base64,${equation.bytes.toString("base64")}`);
+    expect(request).not.toContain("Wrong newer version 99");
+    for (const failure of results.slice(4)) {
+      expect(failure.checked).toEqual([]);
+      expect(failure.unchecked).not.toHaveLength(0);
+      expect(failure).not.toHaveProperty("evidence");
+    }
+    const htmlCard = await openToolCard("read_source_html");
+    await expect(htmlCard).toHaveAttribute("data-status", "done");
+    await expect(htmlCard.locator(".tool-arguments")).toContainText(`"limit": ${prefix.length}`);
+    await expect(htmlCard.locator(".tool-output")).toContainText(sha256(prefix));
+    await expect(htmlCard.locator(".tool-source-report")).toContainText("未查范围");
+    await expect(htmlCard.locator(".tool-source-report")).toContainText(`字符 [${prefix.length}, ${html.length})`);
+    const assetCard = await openToolCard("read_source_asset");
+    await expect(assetCard.locator(".tool-arguments")).toContainText("fig.png");
+    await expect(assetCard.locator(".tool-output")).toContainText(sha256(figure.bytes));
+    const missing = await openToolCard("read_source_asset", 2);
+    await expect(missing).toHaveAttribute("data-status", "error");
+    await expect(missing.locator(".tool-source-report")).toContainText("missing.png");
+    await fs.writeFile(path.join(root, snapshot.path, figure.relative), Buffer.alloc(figure.bytes.length));
+    await askAgent("再查缺损来源与超界片段", requests, 11);
+    const bad = sourceResults(requests[10]).slice(-2);
+    expect(bad[0].reason).toContain("摘要不符");
+    expect(bad[1].reason).toContain("超出范围");
+    expect(bad.every((result) => !result.evidence && !result.checked.length)).toBe(true);
+    await page.evaluate(async () => {
+      const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
+      settings.models[0].vision = false;
+      await window.desktop.agent({ type: "saveSettings", settings });
+    });
+    await askAgent("文字模型尝试查看公式图并读取摘要", requests, 14);
+    const limited = sourceResults(requests[13]).slice(-2);
+    expect(limited[0].reason).toContain("没有视觉输入");
+    expect(limited[0]).not.toHaveProperty("evidence");
+    expect(limited[1]).toMatchObject({
+      text: "<p>Fixed abstract</p>",
+      evidence: { coverage: { method: "html-text" } },
+    });
+    expect(limited[1].evidence.taskId).not.toBe(evidence[0].taskId);
+    const persisted = (await savedMessages(root, sessionId)).filter((message) => message.role === "toolResult");
+    expect(persisted).toHaveLength(10);
+    expect(persisted[0].details).toMatchObject({ evidence: evidence[0] });
+    expect((await fs.readdir(path.join(root, ".paper30min"))).includes("pdf-evidence")).toBe(false);
+    expect(
+      await fs.stat(path.join(root, `.paper30min/revisions/${revisionId}/verification.json`)).catch(() => null),
+    ).toBeNull();
+  } finally {
+    close();
+  }
+});
+
+test("Agent 固定扫描 PDF 原页使用本轮独立任务，多次查页与排队补充各自绑定", async () => {
+  const { root, manifest } = await createProject({ parent: sandbox, name: "扫描原页查证" });
+  const snapshot = await snapshotLocalPdf({ root, source: path.resolve("tests/fixtures/pdfparse_scanned_blank.pdf") });
+  if (!snapshot.ok) throw new Error(snapshot.diagnostic.code);
+  const pdf = snapshot.snapshot;
+  expect(pdf.pageCount).toBe(1);
+  const tree = testSelectionTree(manifest.paper.id);
+  tree.blocks[0].sourceAliases = ["page-1/b0"];
+  const revisionId = await publish(root, pdf.sourceSnapshotId, tree);
+  const hold = Promise.withResolvers<void>();
+  const { requests, close } = await model(
+    [
+      { tool: "read_source_pdf", args: { page: 1, scale: 2 } },
+      { tool: "read_source_pdf", args: { page: 1, scale: 1 } },
+      undefined,
+      { tool: "read_source_pdf", args: { page: 1 } },
+      { tool: "read_source_pdf", args: { page: 999 } },
+      undefined,
+      { tool: "read_source_pdf", args: { page: 1 } },
+      undefined,
+    ],
+    hold.promise,
+  );
+  try {
+    await open(root);
+    const compose = page.getByLabel("Agent 消息");
+    await compose.fill("用两个放大比例查证扫描原页");
+    await button("发送消息").click();
+    await expect.poll(() => requests.length).toBe(1);
+    const sessionId = await page.getByLabel("会话", { exact: true }).inputValue();
+    await compose.fill("新问题，再查看第一页及不存在的页");
+    await button("补充消息").click();
+    await expect(page.locator(".queued-message")).toHaveCount(1);
+    hold.resolve();
+    await expect(button("停止回复")).toHaveCount(0, { timeout: 30000 });
+    expect(requests).toHaveLength(6);
+    const results = sourceResults(requests[5]);
+    expect(results).toHaveLength(4);
+    const actual = results.slice(0, 3).map((result): SourceReadEvidence => result.evidence);
+    expect(actual[0].taskId).toBe(actual[1].taskId);
+    expect(actual[2].taskId).not.toBe(actual[0].taskId);
+    const saved = await savedMessages(root, sessionId);
+    const toolResults = saved.filter((message) => message.role === "toolResult");
+    const dir = path.join(root, ".paper30min", "pdf-evidence");
+    expect(await fs.readdir(dir)).toHaveLength(3);
+    for (const [index, evidence] of actual.entries()) {
+      expect(evidence).toMatchObject({
+        projectId: manifest.id,
+        paperId: manifest.paper.id,
+        revisionId,
+        sessionId,
+        sourceSnapshotId: pdf.sourceSnapshotId,
+        coverage: {
+          method: "pdf-page",
+          pdfSnapshotId: pdf.sourceSnapshotId,
+          fileSha256: pdf.sha256,
+          page: 1,
+          pageCount: pdf.pageCount,
+          scale: index === 0 ? 2 : index === 1 ? 1 : 1.5,
+        },
+      });
+      const persisted = JSON.parse(await fs.readFile(path.join(dir, `${evidence.evidenceId}.json`), "utf8"));
+      expect(persisted).toMatchObject({
+        sessionId,
+        taskId: evidence.taskId,
+        contentSha256: evidence.contentSha256,
+        fixedRead: { revisionId, sourceSnapshotId: pdf.sourceSnapshotId, coverage: evidence.coverage },
+      });
+      const image = toolResults[index].content.find((item) => item.type === "image");
+      if (image?.type !== "image") throw new Error("扫描页未提供实际图像");
+      const bytes = Buffer.from(image.data, "base64");
+      expect(sha256(bytes)).toBe(evidence.contentSha256);
+      expect(JSON.stringify(requests[5])).toContain(`data:image/png;base64,${image.data}`);
+      expect(PNG.sync.read(bytes).width).toBeGreaterThan(100);
+    }
+    expect(results[3].reason).toContain("越界");
+    expect(results[3]).not.toHaveProperty("evidence");
+    const card = await openToolCard("read_source_pdf");
+    await expect(card.locator(".tool-arguments")).toContainText('"scale": 2');
+    await expect(card.locator(".tool-source-report")).toContainText("第 1 页整页图");
+    await expect(card.locator(".tool-source-report")).toContainText("OCR");
+    await expect(card.locator(".tool-output")).toContainText(pdf.sha256);
+    await desktop.close();
+    await launch();
+    await open(root);
+    await page.getByLabel("会话", { exact: true }).selectOption(sessionId);
+    await expect(page.locator('[data-tool="read_source_pdf"][data-status="done"]')).toHaveCount(3);
+    expect(requests).toHaveLength(6);
+    await page.evaluate(async () => {
+      const settings = await window.desktop.agent<AgentSettings>({ type: "settings" });
+      settings.models[0].vision = false;
+      await window.desktop.agent({ type: "saveSettings", settings });
+    });
+    await askAgent("文字模型能否查证扫描页", requests, 8);
+    const noVision = sourceResults(requests[7]).at(-1);
+    expect(noVision.reason).toContain("没有视觉输入");
+    expect(noVision.checked).toEqual([]);
+    expect(noVision).not.toHaveProperty("evidence");
+    expect(await fs.readdir(dir)).toHaveLength(3);
+    const noVisionCard = await openToolCard("read_source_pdf", 4);
+    await expect(noVisionCard).toHaveAttribute("data-status", "error");
+    await expect(noVisionCard.locator(".tool-source-report")).toContainText("原始 PDF 第 1 页");
+    expect(
+      await fs.stat(path.join(root, `.paper30min/revisions/${revisionId}/verification.json`)).catch(() => null),
+    ).toBeNull();
+  } finally {
+    hold.resolve();
+    close();
+  }
+});
+
+test("Agent 已接受任务的来源遇到新的正文版本时明确未查，停止不签发迟到证据", async () => {
+  const { root, revisionId, prefix } = await fixedHtmlProject();
+  const hold = Promise.withResolvers<void>();
+  const { requests, close } = await model(
+    [{ tool: "read_source_html", args: { limit: prefix.length } }, undefined],
+    hold.promise,
+  );
+  try {
+    await open(root);
+    await page.getByLabel("Agent 消息").fill("查证上游原文");
+    await button("发送消息").click();
+    await expect.poll(() => requests.length).toBe(1);
+    await openCorrection(page, selectionIds.unit);
+    const editor = page.locator(".correction-host .correction-text");
+    await editor.fill((await editor.inputValue()).replace("Local corrected value 7", "Local corrected value 8"));
+    await button("预览修正").click();
+    await button("确认发布").click();
+    await expect(page.locator(".full-reader")).not.toHaveAttribute("data-revision-id", revisionId);
+    hold.resolve();
+    await expect(button("停止回复")).toHaveCount(0, { timeout: 30000 });
+    expect(requests).toHaveLength(2);
+    const [result] = sourceResults(requests[1]);
+    expect(result.reason).toContain("正文版本已变化");
+    expect(result.checked).toEqual([]);
+    expect(result).not.toHaveProperty("evidence");
+    const card = await openToolCard("read_source_html");
+    await expect(card).toHaveAttribute("data-status", "error");
+    await expect(card.locator(".tool-source-report")).toContainText("未查范围");
+    const canceled = Promise.withResolvers<void>();
+    const second = await model([{ tool: "read_source_html", args: { limit: prefix.length } }], canceled.promise);
+    try {
+      await page.getByLabel("Agent 消息").fill("重新查证并停止");
+      await button("发送消息").click();
+      await expect.poll(() => second.requests.length).toBe(1);
+      await button("停止回复").click();
+      await expect(button("停止回复")).toHaveCount(0);
+      canceled.resolve();
+      expect(second.requests).toHaveLength(1);
+      const id = await page.getByLabel("会话", { exact: true }).inputValue();
+      const saved = await savedMessages(root, id);
+      expect(saved.filter((message) => message.role === "toolResult")).toHaveLength(1);
+      expect((await fs.readdir(path.join(root, ".paper30min"))).includes("pdf-evidence")).toBe(false);
+    } finally {
+      canceled.resolve();
+      second.close();
+    }
+  } finally {
+    hold.resolve();
+    close();
+  }
+});

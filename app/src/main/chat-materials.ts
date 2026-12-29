@@ -3,11 +3,21 @@ import { documentContextLabel, type ChatAttachment } from "../shared/chat-input.
 import type { AgentCommand, Project, PdfSource, ProjectHead } from "../shared/contracts.js";
 import { selectionContext, type ChatSelection } from "../shared/chat-selection.js";
 import { validateSelection } from "./annotations/commands.js";
-import { readCurrentContent, withProjectWriteLock } from "./project-core.js";
+import { readCurrentContent, readCurrentRevisionMetadata, withProjectWriteLock } from "./project-core.js";
 import { readTranslationProjection } from "./translation/store.js";
 import { documentOutline } from "./document-tool.js";
 import type { ProjectService } from "./project-service.js";
 import { ProductSkills } from "./product-skills.js";
+import type { SourceRevisionIdentity } from "../shared/source-evidence.js";
+
+function sourceRevision({
+  projectId,
+  paperId,
+  revisionId,
+  sourceSnapshotId,
+}: SourceRevisionIdentity): SourceRevisionIdentity {
+  return { projectId, paperId, revisionId, sourceSnapshotId };
+}
 
 async function checkedSelections(current: Awaited<ReturnType<typeof readCurrentContent>>, selections: ChatSelection[]) {
   const { revision, root } = current;
@@ -92,7 +102,15 @@ export async function prepareChatInput(
   const { currentRevision } = (await projects.dispatch({ type: "projectHead", root })) as ProjectHead;
   const prompt = sections.join("\n\n");
   if (!selections.length && (!currentRevision || tab === undefined))
-    return { prompt, hasDocument: !!currentRevision, pdfs, contextStart: undefined };
+    return {
+      prompt,
+      hasDocument: !!currentRevision,
+      pdfs,
+      contextStart: undefined,
+      sourceRevision: currentRevision
+        ? sourceRevision(await readCurrentRevisionMetadata(root, currentRevision))
+        : undefined,
+    };
   async function prepare() {
     if (!currentRevision) throw new Error("正文未发布。");
     const current = await readCurrentContent(root, currentRevision);
@@ -101,6 +119,7 @@ export async function prepareChatInput(
       projectId: current.revision.projectId,
       paperId: current.revision.paperId,
       revisionId: currentRevision,
+      sourceSnapshotId: current.revision.sourceSnapshotId,
       ...documentOutline(current.documents.document),
       selections: await checkedSelections(current, selections),
     };
@@ -109,6 +128,7 @@ export async function prepareChatInput(
       hasDocument: true,
       pdfs,
       contextStart: prompt.length,
+      sourceRevision: sourceRevision(current.revision),
     };
   }
   if (!selections.length) return prepare();

@@ -99,8 +99,30 @@ const PdfSourceEvidenceSchema = Type.Object(
     sessionId: SessionFieldSchema,
     taskId: SessionFieldSchema,
     contentSha256: Sha256Schema,
-    /** 一次性消费凭据：只存在于受管证据文件，read_pdf 输出与核验记录都不携带；
-     * 核验成功后烧掉，同一证据不得再次用于建立核验（防重放）。 */
+    fixedRead: Type.Optional(
+      Type.Object(
+        {
+          revisionId: IdSchema,
+          sourceSnapshotId: IdSchema,
+          coverage: Type.Object(
+            {
+              method: Type.Literal("pdf-page"),
+              path: Type.String({ minLength: 1 }),
+              fileSha256: Sha256Schema,
+              pdfSnapshotId: IdSchema,
+              page: PageSchema,
+              pageCount: PageSchema,
+              width: Type.Number({ exclusiveMinimum: 0 }),
+              height: Type.Number({ exclusiveMinimum: 0 }),
+              scale: Type.Number({ exclusiveMinimum: 0 }),
+            },
+            { additionalProperties: false },
+          ),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    /** 消费凭据仅保存在受管证据文件中，工具输出和核验记录均不携带。 */
     consumeNonce: Sha256Schema,
     consumedAt: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
     createdAt: Type.String({ minLength: 1, maxLength: 40 }),
