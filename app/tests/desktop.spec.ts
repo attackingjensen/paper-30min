@@ -2344,6 +2344,8 @@ test("UI 页签切换、窄窗菜单和文件弹窗保留焦点、附件及草�
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
   await more.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "在新视图中打开" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "在外部应用中打开" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "关闭当前页签" })).toBeFocused();
