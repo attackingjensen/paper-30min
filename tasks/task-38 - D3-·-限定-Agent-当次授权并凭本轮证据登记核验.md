@@ -1,9 +1,15 @@
 ---
 id: TASK-38
 title: D3 · 限定 Agent 当次授权并凭本轮证据登记核验
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:49Z'
+updated_date: '2026-12-29T17:13:27Z'
+field_updated_at:
+  status: '2026-12-29T17:13:27.279Z'
+  assignee: '2026-12-29T17:13:27.279Z'
+  content: '2026-12-29T17:13:27.279Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -28,6 +34,9 @@ ordinal: 22000
 workflow_history:
   - at: '2026-12-27T06:37:51Z'
     status: To Do
+  - at: '2026-12-29T17:13:27Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -43,3 +52,9 @@ workflow_history:
 - [ ] #3 通过 C3 的核验展示复查实际操作者与覆盖范围。普通讨论不写入。下载、解析和翻译沿用专门界面确认，不因 Agent 工具或脚本请求绕过。
 - [ ] #4 受控模型和 Windows Electron 验证同一会话的解释、拒绝、授权、有效登记、重放与重开，核对实际磁盘、工具结果及请求次数。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+按实际执行的当前用户消息绑定会话、工程、所选正文和一次有效的操作请求，读者核对后才执行。停止或拒绝撤销未执行请求，不重问模型。先核验所选原文的页级对应与本轮实际 PDF 视觉证据，再走 C3 写入与展示。普通文件、外部网络及 Shell 权限分别处理，下载、云解析和翻译保留专用确认。用受控 Electron 服务核对同会话授权、拒绝、重放、分支、停止、磁盘与调用次数及重开。
+<!-- SECTION:PLAN:END -->
