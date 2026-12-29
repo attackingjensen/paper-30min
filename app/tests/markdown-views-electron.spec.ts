@@ -232,7 +232,7 @@ test("Markdown 双栏共享冲突，覆盖时复核磁盘版本，丢弃后两�
   expect(await fs.readFile(file, "utf8")).toBe("外部三");
 });
 
-test("Markdown 改名移动后保留两栏，移走放回可重试，缺失时可另开或关闭最后一个视图", async () => {
+test("Markdown 改名移动后保留两栏，移走放回可重试，缺失时可另开或关闭最后一个视图", { tag: "@good" }, async () => {
   const { left, right, root, file } = await openNote("原文");
   await duplicate(left);
   await button("编辑", left).click();
@@ -276,9 +276,17 @@ test("Markdown 改名移动后保留两栏，移走放回可重试，缺失时�
   await button("并读.md").click();
   await expect(preview(right)).toHaveText("原文xy");
   await expect(first).toHaveText("原文xyz");
-  await button("关闭 整理.markdown", right).click();
+  await button("关闭 整理.markdown", right).evaluate((element: HTMLButtonElement) => {
+    element
+      .closest('[role="tablist"]')!
+      .querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!
+      .click();
+    element.click();
+  });
+  await expect(page.getByRole("tab", { name: "整理.markdown" })).toHaveCount(1);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await button("关闭此视图", left).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await button("继续编辑").click();
   await expect(first).toHaveText("原文xyz");
   await button("关闭此视图", left).click();

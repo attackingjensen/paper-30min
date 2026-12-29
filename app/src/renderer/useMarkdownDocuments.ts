@@ -64,10 +64,11 @@ export function useMarkdownDocuments(
   const store = useRef<{
     root?: string;
     drafts: Map<string, MarkdownDraft>;
+    closingViews: Set<string>;
     unsavedDrafts?: ResultDrafts;
-  }>({ drafts: new Map() });
-  if (store.current.root !== root) store.current = { root, drafts: new Map() };
-  const { drafts } = store.current;
+  }>({ drafts: new Map(), closingViews: new Set() });
+  if (store.current.root !== root) store.current = { root, drafts: new Map(), closingViews: new Set() };
+  const { drafts, closingViews } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
     if (!alive()) return;
@@ -161,8 +162,11 @@ export function useMarkdownDocuments(
   );
   useEffect(() => {
     if (!root) return;
+    for (const key of closingViews) {
+      if (!tabs.some((tab) => tab.key === key)) closingViews.delete(key);
+    }
     for (const tab of tabs) {
-      if (!isMarkdown(tab.path)) continue;
+      if (!isMarkdown(tab.path) || closingViews.has(tab.key)) continue;
       let draft = drafts.get(tab.path!);
       if (!draft) {
         draft = createDraft(tab.path!);
@@ -179,7 +183,7 @@ export function useMarkdownDocuments(
         notify();
       }
     }
-  }, [root, tabs, drafts, notify, sync]);
+  }, [root, tabs, drafts, closingViews, notify, sync]);
 
   function changed(draft: MarkdownDraft) {
     if (!alive() || drafts.get(draft.path) !== draft) return;
@@ -247,8 +251,10 @@ export function useMarkdownDocuments(
     mayLeave,
     async close(key: string, path: string) {
       const draft = drafts.get(path);
-      if (!draft) return true;
+      if (!draft || closingViews.has(key)) return true;
       if (draft.views.size === 1 && !(await mayLeave(path))) return false;
+      // An effect for the previous tab list can run before the workspace commits the close.
+      closingViews.add(key);
       if (!draft.views.delete(key) || draft.views.size) return true;
       clearTimeout(draft.saveTimer);
       drafts.delete(path);
