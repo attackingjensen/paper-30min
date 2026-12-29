@@ -4,10 +4,10 @@ import path from "node:path";
 import { renameManaged } from "../managed-rename.js";
 import {
   canonicalRoot,
-  listSourceSnapshots,
   openProject,
   readCurrentContent,
   readSourceSnapshot,
+  readSourceSnapshotMetadata,
   withProjectWriteLock,
   type RevisionTransition,
 } from "../project-core.js";
@@ -76,7 +76,13 @@ async function readManagedJsonFile(file: string, budget: number, description: st
   }
 }
 
-async function atomicWriteJson(destination: string, value: unknown, budget: number, description: string) {
+async function atomicWriteJson(
+  destination: string,
+  value: unknown,
+  budget: number,
+  description: string,
+  beforeReplace?: () => Promise<void>,
+) {
   const bytes = Buffer.from(JSON.stringify(value, null, 2) + "\n");
   if (bytes.byteLength > budget) throw new Error(`${description}超过写入预算。`);
   const temporary = path.join(path.dirname(destination), `.paper30min-${randomUUID()}.tmp`);
@@ -88,7 +94,7 @@ async function atomicWriteJson(destination: string, value: unknown, budget: numb
     } finally {
       await handle.close();
     }
-    await renameManaged(temporary, destination);
+    await renameManaged(temporary, destination, { beforeReplace });
   } finally {
     await fs.rm(temporary, { force: true });
   }
@@ -145,17 +151,21 @@ function requiredPages(tree: DocumentTree, coverage: VerificationCoverageEntry[]
   return [...pages].sort((a, b) => a - b);
 }
 
-/** PDF 来源谱系：pdf-parse 快照回溯父 PDF；pdf 快照即自身；其他来源无 PDF。 */
+export function originalPdfSnapshotId(snapshot: RevisionTransition["source"]) {
+  if (snapshot.kind === "pdf") return snapshot.sourceSnapshotId;
+  if (snapshot.kind !== "pdf-parse") return null;
+  const id = snapshot.parentSourceSnapshotId;
+  if (typeof id !== "string" || !UUID.test(id)) throw new Error("解析快照缺少有效的父级 PDF 来源快照。");
+  return id;
+}
+
 async function pdfLineage(root: string, snapshot: RevisionTransition["source"]) {
+  const id = originalPdfSnapshotId(snapshot);
+  if (!id) return { pdf: null, parseSnapshotId: null };
   if (snapshot.kind === "pdf") return { pdf: snapshot, parseSnapshotId: null };
-  if (snapshot.kind === "pdf-parse") {
-    const parentId = snapshot.parentSourceSnapshotId;
-    if (typeof parentId !== "string" || !UUID.test(parentId)) throw new Error("解析快照缺少有效的父级 PDF 来源快照。");
-    const parent = await readSourceSnapshot(root, parentId);
-    if (parent.kind !== "pdf") throw new Error("解析快照的父级不是 PDF 来源快照。");
-    return { pdf: parent, parseSnapshotId: snapshot.sourceSnapshotId };
-  }
-  return { pdf: null, parseSnapshotId: null };
+  const parent = await readSourceSnapshot(root, id);
+  if (parent.kind !== "pdf") throw new Error("解析快照的父级不是 PDF 来源快照。");
+  return { pdf: parent, parseSnapshotId: snapshot.sourceSnapshotId };
 }
 
 export async function readVerificationRecords(root: string, revisionId: string): Promise<VerificationRecord[]> {
@@ -207,84 +217,73 @@ async function loadEvidence(
   return parsePdfSourceEvidence(value, { projectId, paperId });
 }
 
-/** 主进程 PDF 来源读取路径在实际提供页面字节后登记证据（SPEC-pdf-import §10.3）：
- * 绑定 PDF 快照、页、session/task 与实际提供内容的摘要；Agent 自述不能替代。
- * 仅供 read_pdf 真实渲染路径内部调用，不暴露给命令面。 */
-async function recordPdfSourceEvidence(input: {
+export async function recordReadPdfEvidence(input: {
   root: string;
   pdfSnapshotId: string;
-  pages: number[];
+  pdfSha256: string;
+  page: number;
+  png: Uint8Array;
   sessionId: string;
   taskId: string;
-  contentSha256: string;
-}): Promise<PdfSourceEvidenceRecord> {
+  fixedRead?: PdfSourceEvidenceRecord["fixedRead"];
+  check?: () => Promise<void>;
+}): Promise<PdfSourceEvidenceRecord | null> {
+  if (!SHA256.test(input.pdfSha256)) return null;
   const opened = await openProject(input.root);
   const root = opened.root;
   const snapshot = await readSourceSnapshot(root, input.pdfSnapshotId);
   if (snapshot.kind !== "pdf") throw new Error("只有 PDF 来源快照可以登记来源读取证据。");
+  const original = snapshot.files.find((file) => file.path === "paper.pdf");
+  if (!original || original.sha256 !== snapshot.sha256) throw new Error("原始 PDF 与来源快照摘要不符。");
+  if (input.pdfSha256 !== original.sha256) return null;
   const pageCount = snapshot.pageCount;
   if (typeof pageCount !== "number" || !Number.isSafeInteger(pageCount) || pageCount < 1)
     throw new Error("PDF 来源快照页数事实无效。");
-  if (!Array.isArray(input.pages) || input.pages.length === 0) throw new Error("来源读取证据必须至少包含一页。");
-  const pages = [...new Set(input.pages)];
-  for (const page of pages)
-    if (!Number.isSafeInteger(page) || page < 1 || page > pageCount)
-      throw new Error(`来源读取证据页码必须在 1 到 ${pageCount} 之间。`);
-  pages.sort((a, b) => a - b);
+  if (!Number.isSafeInteger(input.page) || input.page < 1 || input.page > pageCount)
+    throw new Error(`来源读取证据页码必须在 1 到 ${pageCount} 之间。`);
   if (!input.sessionId || !input.taskId || input.sessionId.length > 200 || input.taskId.length > 200)
     throw new Error("来源读取证据必须绑定有效的 session 与 task。");
-  if (!SHA256.test(input.contentSha256)) throw new Error("来源读取证据内容摘要无效。");
+  if (input.fixedRead) {
+    const { revisionId, sourceSnapshotId, coverage } = input.fixedRead;
+    const current = opened.currentRevision;
+    if (current?.revisionId !== revisionId || current.sourceSnapshotId !== sourceSnapshotId)
+      throw new Error("来源或正文版本已变化，请重新发起查证。");
+    const expected = originalPdfSnapshotId(await readSourceSnapshotMetadata(root, sourceSnapshotId));
+    if (
+      expected !== snapshot.sourceSnapshotId ||
+      coverage.pdfSnapshotId !== snapshot.sourceSnapshotId ||
+      coverage.fileSha256 !== snapshot.sha256 ||
+      coverage.path !== `${snapshot.path}/paper.pdf` ||
+      coverage.pageCount !== pageCount ||
+      input.page !== coverage.page
+    )
+      throw new Error("实际读取的 PDF 与固定来源或页范围不符。");
+  }
   const evidence: PdfSourceEvidenceRecord = {
     formatVersion: 1,
     evidenceId: randomUUID(),
     projectId: opened.manifest.id,
     paperId: opened.manifest.paper.id,
     pdfSnapshotId: snapshot.sourceSnapshotId,
-    pages,
+    pages: [input.page],
     sessionId: input.sessionId,
     taskId: input.taskId,
-    contentSha256: input.contentSha256,
+    contentSha256: sha256(input.png),
+    ...(input.fixedRead && { fixedRead: input.fixedRead }),
     consumeNonce: sha256(randomUUID()),
     createdAt: new Date().toISOString(),
   };
   const directory = await managedDirectory(root, ".paper30min/pdf-evidence", true);
   if (!directory) throw new Error("来源读取证据目录不可用。");
-  await atomicWriteJson(path.join(directory, `${evidence.evidenceId}.json`), evidence, EVIDENCE_BUDGET, "来源读取证据");
-  return evidence;
-}
-
-/** read_pdf 真实渲染并提供页面字节后，在同一调用内按实际 PNG 摘要签发来源读取证据：
- * 文件摘要必须对应已发布 PDF 来源快照（谱系 sha256）；找不到快照时不签发，读取仍成功。
- * session 由 Agent 会话权威注入，task 为本次工具调用 id，renderer 与 Agent 均不能伪造。 */
-export async function recordReadPdfEvidence(input: {
-  root: string;
-  pdfSha256: string;
-  page: number;
-  png: Uint8Array;
-  sessionId: string;
-  taskId: string;
-}): Promise<PdfSourceEvidenceRecord | null> {
-  if (!SHA256.test(input.pdfSha256)) return null;
-  const opened = await openProject(input.root);
-  let snapshotId: string | null = null;
-  for (const snapshot of await listSourceSnapshots(opened.root)) {
-    if (snapshot.kind !== "pdf" || snapshot.sha256 !== input.pdfSha256) continue;
-    // 同一字节可存在多个快照（不同谱系）：取最新发布的快照作为证据绑定。
-    if (snapshotId === null) snapshotId = snapshot.sourceSnapshotId;
-    else {
-      const previous = await readSourceSnapshot(opened.root, snapshotId);
-      if (snapshot.createdAt.localeCompare(previous.createdAt) > 0) snapshotId = snapshot.sourceSnapshotId;
-    }
+  const file = path.join(directory, `${evidence.evidenceId}.json`);
+  await atomicWriteJson(file, evidence, EVIDENCE_BUDGET, "来源读取证据", input.check);
+  try {
+    await input.check?.();
+  } catch (error) {
+    await fs.unlink(file);
+    throw error;
   }
-  if (snapshotId === null) return null;
-  return recordPdfSourceEvidence({
-    root: opened.root,
-    pdfSnapshotId: snapshotId,
-    pages: [input.page],
-    sessionId: input.sessionId,
-    taskId: input.taskId,
-    contentSha256: sha256(input.png),
-  });
+  return evidence;
 }
 
 interface VerificationTarget {
@@ -341,6 +340,12 @@ export async function createVerification(
         if (evidence.sessionId !== sessionId || evidence.taskId !== taskId)
           throw new Error("来源读取证据与核验任务的 session/task 不一致。");
         if (evidence.pdfSnapshotId !== scope.pdfSnapshotId) throw new Error("来源读取证据不属于当前 PDF 快照。");
+        if (
+          evidence.fixedRead &&
+          (evidence.fixedRead.revisionId !== revision.revisionId ||
+            evidence.fixedRead.sourceSnapshotId !== revision.sourceSnapshotId)
+        )
+          throw new Error("来源读取证据的正文或来源版本已变化。");
         // 一次性：已消费的证据不得重放建立新核验（renderer 可读 evidenceId）。
         if (evidence.consumedAt !== undefined) throw new Error(`来源读取证据已消费，不能重复用于核验：${evidenceId}。`);
         for (const page of evidence.pages) covered.add(page);

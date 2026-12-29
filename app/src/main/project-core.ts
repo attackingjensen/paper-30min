@@ -880,6 +880,19 @@ export async function readCurrentRevisionId(root: string) {
 
 export class RevisionChangedError extends Error {}
 
+export async function readCurrentRevisionMetadata(root: string, expectedRevisionId: string) {
+  root = await canonicalRoot(root);
+  const { manifest } = await readManifest(root);
+  if (manifest.paper.currentRevision !== expectedRevisionId)
+    throw new RevisionChangedError("正文版本已变化，请重新发起来源查证。");
+  const { value } = await readManagedJson(
+    root,
+    `.paper30min/revisions/${expectedRevisionId}/revision.json`,
+    "revision 元数据",
+  );
+  return parseRevision(value, manifest, expectedRevisionId);
+}
+
 export async function readCurrentContent(root: string, baseRevision: string) {
   const { snapshot, content } = await inspectProject(await canonicalRoot(root));
   if (!content || content.revision.revisionId !== baseRevision)
@@ -893,6 +906,40 @@ export async function readSourceSnapshot(root: string, sourceSnapshotId: string)
   root = await canonicalRoot(root);
   const { manifest } = await readManifest(root);
   return loadSourceSnapshot(root, manifest, sourceSnapshotId);
+}
+
+export async function readSourceSnapshotMetadata(root: string, sourceSnapshotId: string) {
+  root = await canonicalRoot(root);
+  const { manifest } = await readManifest(root);
+  return sourceMetadata(root, manifest, sourceSnapshotId);
+}
+
+export async function readSourceSnapshotFile(
+  root: string,
+  snapshot: SourceSnapshotRecord,
+  relative: string,
+  budget: number,
+  signal?: AbortSignal,
+) {
+  root = await canonicalRoot(root);
+  const latest = await readSourceSnapshotMetadata(root, snapshot.sourceSnapshotId);
+  if (!isDeepStrictEqual(latest, snapshot)) throw new Error("来源快照登记已变化，请重新检查来源。");
+  const record = snapshot.files.find((file) => file.path === relative);
+  if (!record) throw new Error(`来源快照未登记文件：${relative}。`);
+  if (record.size > budget) throw new Error("来源文件超过读取预算。");
+  const file = await managedPath(root, `${snapshot.path}/${relative}`);
+  const stat = await fs.stat(file);
+  if (!stat.isFile() || stat.size !== record.size) throw new Error(`来源文件大小或类型不符：${relative}。`);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of createReadStream(file, { signal })) {
+    size += chunk.length;
+    if (size > record.size) throw new Error(`来源文件实际大小超出登记：${relative}。`);
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks, size);
+  if (size !== record.size || digest(bytes) !== record.sha256) throw new Error(`来源文件摘要不符：${relative}。`);
+  return { record, bytes };
 }
 
 /** 列出全部已发布来源快照；每个快照均经清单与摘要校验，不按文件名猜测发布。 */

@@ -26,7 +26,8 @@ import {
 import { dispatchCoreCommand } from "../src/main/core-commands";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { createVerification, readVerificationRecords, recordReadPdfEvidence } from "../src/main/pdf/verification";
-import { createPdfTools } from "../src/main/pdf-tools";
+import { createPdfTools, createSourcePdfTool } from "../src/main/pdf-tools";
+import { SourceReadTask } from "../src/main/source-task";
 import { ProjectService } from "../src/main/project-service";
 import { createDocumentMergeCandidate, publishDocumentMergeCandidate } from "../src/main/document/merge";
 import type { ProjectRevisionRecord } from "../src/shared/contracts";
@@ -584,6 +585,7 @@ test("pdf-verification Agent 核验：主进程来源证据覆盖请求页时建
   const { root, pdf, revision } = await pdfProject("Agent 证据", base);
   const evidence = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 1,
     png: Buffer.from("rendered-page-1"),
@@ -613,6 +615,7 @@ test("pdf-verification 页码超出原件时拒绝整个范围，不能用部分
   const { root, pdf, revision } = await pdfProject("部分有效的页码", base);
   const evidence = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 1,
     png: Buffer.from("rendered-page-1"),
@@ -637,6 +640,7 @@ test("pdf-verification 证据一次性：核验成功后重放同一 evidenceId 
   const { root, pdf, revision } = await pdfProject("证据重放", base);
   const evidence = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 1,
     png: Buffer.from("rendered-page-1"),
@@ -695,6 +699,7 @@ test("pdf-verification Agent 核验：无证据、页不足、session/task 不�
 
   const insufficient = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 1,
     png: Buffer.from("page-1"),
@@ -706,6 +711,7 @@ test("pdf-verification Agent 核验：无证据、页不足、session/task 不�
 
   const wrongSessionPage1 = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 1,
     png: Buffer.from("pages-1"),
@@ -714,6 +720,7 @@ test("pdf-verification Agent 核验：无证据、页不足、session/task 不�
   });
   const wrongSessionPage2 = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 2,
     png: Buffer.from("pages-2"),
@@ -727,6 +734,7 @@ test("pdf-verification Agent 核验：无证据、页不足、session/task 不�
   if (!otherPdf.ok) throw new Error("second PDF snapshot failed");
   const wrongSource = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: otherPdf.snapshot.sourceSnapshotId,
     pdfSha256: otherPdf.snapshot.sha256,
     page: 1,
     png: Buffer.from("other-pdf"),
@@ -743,6 +751,7 @@ test("pdf-verification Agent 核验：范围没有页级来源事实时拒绝，
   const { root, pdf, revision } = await pdfProject("无页级来源", base);
   const evidencePage1 = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 1,
     png: Buffer.from("pages-1"),
@@ -751,6 +760,7 @@ test("pdf-verification Agent 核验：范围没有页级来源事实时拒绝，
   });
   const evidencePage2 = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 2,
     png: Buffer.from("pages-2"),
@@ -786,6 +796,7 @@ test("pdf-verification 证据签发：绑定快照/页/session/task 与实际 PN
   const png = PNG.sync.write(new PNG({ width: 2, height: 2 }));
   const evidence = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 2,
     png,
@@ -803,6 +814,7 @@ test("pdf-verification 证据签发：绑定快照/页/session/task 与实际 PN
   expect(
     await recordReadPdfEvidence({
       root,
+      pdfSnapshotId: pdf.sourceSnapshotId,
       pdfSha256: sha256("not-a-snapshot"),
       page: 1,
       png,
@@ -814,6 +826,7 @@ test("pdf-verification 证据签发：绑定快照/页/session/task 与实际 PN
   await expect(
     recordReadPdfEvidence({
       root,
+      pdfSnapshotId: pdf.sourceSnapshotId,
       pdfSha256: pdf.sha256,
       page: pdf.pageCount + 1,
       png,
@@ -830,8 +843,19 @@ test("pdf-verification read_pdf 真实渲染签发证据：摘要等于实际 PN
   await fs.copyFile(SAMPLE, path.join(root, "text", "paper.pdf"));
   const service = new ProjectService(path.join(sandbox, "readpdf-config.json"));
   try {
-    const tool = createPdfTools(root, service, true, () => true, { sessionId: "session-live" })[0];
-    const result = await tool.execute("call-1", { path: "text/paper.pdf", page: 1 }, undefined, undefined, {} as never);
+    const project = await service.agentProject(root);
+    const identity = {
+      projectId: revision.projectId,
+      paperId: revision.paperId,
+      revisionId: revision.revisionId,
+      sourceSnapshotId: revision.sourceSnapshotId,
+      sessionId: "session-live",
+      taskId: "call-1",
+    };
+    let active = true;
+    const task = new SourceReadTask(project, service, identity, () => active);
+    const tool = createSourcePdfTool(() => task, true, []);
+    const result = await tool.execute("provider-call-1", { page: 1 }, undefined, undefined, {} as never);
     const info = JSON.parse((result.content[0] as { text: string }).text);
     expect(info.evidenceId).toMatch(/^[0-9a-f-]{36}$/);
     const png = Buffer.from((result.content[1] as { data: string }).data, "base64");
@@ -842,6 +866,16 @@ test("pdf-verification read_pdf 真实渲染签发证据：摘要等于实际 PN
     expect(evidence.pdfSnapshotId).toBe(pdf.sourceSnapshotId);
     expect(evidence.sessionId).toBe("session-live");
     expect(evidence.taskId).toBe("call-1");
+    expect(evidence.fixedRead).toMatchObject({
+      revisionId: revision.revisionId,
+      sourceSnapshotId: revision.sourceSnapshotId,
+      coverage: { method: "pdf-page", pdfSnapshotId: pdf.sourceSnapshotId, fileSha256: pdf.sha256, page: 1 },
+    });
+    expect(await task.evidence(info.evidenceId)).toMatchObject({ ...identity, evidenceId: info.evidenceId });
+    const next = new SourceReadTask(project, service, { ...identity, taskId: "next" }, () => true);
+    expect(await next.evidence(info.evidenceId)).toBeUndefined();
+    active = false;
+    await expect(task.evidence(info.evidenceId)).rejects.toThrow("任务已停止");
     const record = await createVerification({
       root,
       expectedRevisionId: revision.revisionId,
@@ -857,10 +891,75 @@ test("pdf-verification read_pdf 真实渲染签发证据：摘要等于实际 PN
 
     // 未登记为来源快照的 PDF：读取仍成功，但不签发证据。
     await fs.copyFile(OTHER_PDF, path.join(root, "text", "other.pdf"));
-    const other = await tool.execute("call-2", { path: "text/other.pdf", page: 1 }, undefined, undefined, {} as never);
+    const other = await createPdfTools(root, service, true, () => true)[0].execute(
+      "call-2",
+      { path: "text/other.pdf", page: 1 },
+      undefined,
+      undefined,
+      {} as never,
+    );
     const otherInfo = JSON.parse((other.content[0] as { text: string }).text);
     expect(otherInfo.evidenceId).toBeUndefined();
     expect(other.content.some((item) => item.type === "image")).toBe(true);
+  } finally {
+    await service.close();
+  }
+});
+
+test("pdf-verification 固定原 PDF 谱系与真实页范围，取消、过期和重复字节快照不制造额外证据", async () => {
+  const tree = withAliases(testSelectionTree(randomUUID()));
+  const { root, pdf, revision } = await pdfProject("固定来源谱系", tree);
+  expect(pdf.pageCount).toBeGreaterThan(1);
+  const duplicate = await publishSourceSnapshot({
+    root,
+    files: { "paper.pdf": await fs.readFile(SAMPLE) },
+    metadata: { kind: "pdf", originalName: "duplicate.pdf", sha256: pdf.sha256, pageCount: pdf.pageCount },
+  });
+  const parse = await publishSourceSnapshot({
+    root,
+    files: { "result.jsonl": Buffer.from("{}\n") },
+    metadata: { kind: "pdf-parse", parentSourceSnapshotId: pdf.sourceSnapshotId },
+  });
+  const current = await commitTree(root, revision.revisionId, parse.sourceSnapshotId, tree, tree);
+  const service = new ProjectService(path.join(sandbox, "source-lineage-config.json"));
+  try {
+    const project = await service.agentProject(root);
+    const identity = {
+      projectId: current.projectId,
+      paperId: current.paperId,
+      revisionId: current.revisionId,
+      sourceSnapshotId: parse.sourceSnapshotId,
+      sessionId: "live-session",
+      taskId: randomUUID(),
+    };
+    const task = new SourceReadTask(project, service, identity, () => true);
+    const tool = createSourcePdfTool(() => task, true, []);
+    const execute = (signal?: AbortSignal) =>
+      tool.execute("provider-tool-id", { page: 1 }, signal, undefined, {} as never);
+    const result = await execute();
+    const info = JSON.parse((result.content[0] as { text: string }).text);
+    expect(info.evidence).toMatchObject({
+      ...identity,
+      coverage: { method: "pdf-page", pdfSnapshotId: pdf.sourceSnapshotId, fileSha256: pdf.sha256, page: 1 },
+    });
+    expect(info.evidence.coverage.pdfSnapshotId).not.toBe(duplicate.sourceSnapshotId);
+    expect(info.unchecked).toContain(`第 2–${pdf.pageCount} 页`);
+    const directory = path.join(root, ".paper30min", "pdf-evidence");
+    const files = await fs.readdir(directory);
+    expect(files).toEqual([`${info.evidenceId}.json`]);
+    const controller = new AbortController();
+    const stopping = execute(controller.signal);
+    controller.abort();
+    const canceled = await stopping;
+    expect(canceled.details).toMatchObject({ failed: true, sourceReport: { checked: [] } });
+    expect(canceled.content.some((part) => part.type === "image")).toBe(false);
+    expect(await fs.readdir(directory)).toEqual(files);
+    const newer = await commitTree(root, current.revisionId, parse.sourceSnapshotId, tree, tree);
+    expect(newer.revisionId).not.toBe(current.revisionId);
+    await expect(task.evidence(info.evidenceId)).rejects.toThrow("正文版本已变化");
+    const stale = await execute();
+    expect(stale.details).toMatchObject({ failed: true, sourceReport: { checked: [] } });
+    expect(await fs.readdir(directory)).toEqual(files);
   } finally {
     await service.close();
   }
@@ -1106,6 +1205,7 @@ test("pdf-verification 预算：超 64 MiB 侧车与超 1 MiB 证据拒绝读取
   const { root, pdf, revision } = await pdfProject("预算", base);
   const evidence = await recordReadPdfEvidence({
     root,
+    pdfSnapshotId: pdf.sourceSnapshotId,
     pdfSha256: pdf.sha256,
     page: 1,
     png: Buffer.from("page-1"),

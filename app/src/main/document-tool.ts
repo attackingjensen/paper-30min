@@ -59,7 +59,7 @@ export function createDocumentTool(
     name: "read_document",
     label: "读取当前正文",
     description:
-      "按发送时的 revisionId 读取当前工程正文。省略 targetId 可查章节目录，指定章节 ID 可读该节及子节，指定块、单元或句子 ID 可阅读局部内容。含公式表示、表格跨度和图注，不含图片。按返回的 nextOffset 继续。正文可能含本地修正，不能作为来源核验。",
+      "按发送时的 revisionId 读取当前工程正文。省略 targetId 可查章节目录，指定章节 ID 可读该节及子节，指定块、单元或句子 ID 可阅读局部内容。含公式表示、表格跨度和图注，不含图片。按返回的 nextOffset 继续。sourceAliases 仅是来源定位线索（page-N 为 PDF 页码），正文可能含本地修正，不能作为来源核验。",
     parameters: Type.Object(
       {
         revisionId: IdSchema,
@@ -75,7 +75,7 @@ export function createDocumentTool(
       };
       check();
       await projects.agentProject(project.root, project.sessionId);
-      const { documents } = await readCurrentContent(project.root, revisionId);
+      const { documents, revision } = await readCurrentContent(project.root, revisionId);
       check();
       let skip = offset;
       let text = "";
@@ -93,7 +93,23 @@ export function createDocumentTool(
       if (skip) throw new Error("读取位置超出正文范围。");
       const end = text.length > limit && /[\ud800-\udbff]/.test(text[limit - 1]) ? limit - 1 : limit;
       const nextOffset = text.length > end ? offset + end : null;
-      const details = { revisionId, targetId, offset, nextOffset };
+      const tree = documents.document;
+      const node = targetId
+        ? (tree.sentences[targetId] ??
+          tree.units[targetId] ??
+          tree.sections[targetId] ??
+          tree.blocks.find((block) => block.id === targetId))
+        : undefined;
+      const sourceAliases =
+        node?.sourceAliases ?? (node && "unitId" in node ? tree.units[node.unitId]?.sourceAliases : undefined) ?? [];
+      const details = {
+        revisionId,
+        sourceSnapshotId: revision.sourceSnapshotId,
+        targetId,
+        offset,
+        nextOffset,
+        sourceAliases: sourceAliases.map((alias) => redact(alias, secrets)),
+      };
       return {
         content: [{ type: "text", text: JSON.stringify({ ...details, text: text.slice(0, end) }) }],
         details,
