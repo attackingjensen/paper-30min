@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:49Z'
-updated_date: '2026-12-29T17:43:39Z'
+updated_date: '2026-12-29T17:55:37Z'
 field_updated_at:
   status: '2026-12-29T17:13:27.279Z'
   assignee: '2026-12-29T17:13:27.279Z'
-  content: '2026-12-29T17:43:39.227Z'
+  content: '2026-12-29T17:55:37.416Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -20,6 +20,7 @@ references:
   - app/src/main/agent-service.ts
   - app/src/main/agent-tools.ts
   - app/tests/pdf-verification.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/239
 documentation:
   - doc-5
   - doc-10
@@ -63,4 +64,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 同一会话、同条多项操作和重开待审批三类复验。原构建并列写入丢后项确认、旧请求被接受；修复后逐项批准第一项，拒绝第二项后磁盘仅第一项且只发生最初一次模型请求，重开旧请求被拒。55 项非桌面及 27 项隐藏 Electron 通过。560×500 长预览会挤掉停止按钮，分离预览滚动区域后同例通过。继续复核已批准动作在工程关闭时的终止和脚本实际读取字节。未使用真实服务。
+
+PR #239（751bf106，基于 #238）已完成独立主干对照。普通讨论下基准被模型直接写两文件，此版先逐项确认，拒绝零落盘且仅1次模型请求。获批后工程关闭会停止仍在运行的动作，立即重开等旧动作结束；两种关闭场景两轮4/4。脚本执行按首次批准输入哈希复核，普通文本新建输出不超过2 MiB。最终快速、架构、类型感知 lint、依赖、生产构建和本地 81 非桌面、29 Agent 桌面、5 工作区桌面全过。限制为 Windows x64 可信本地计算，未提供文件系统沙箱；内联命令/参数受系统长度上限，原页证据逐份消费后若侧车提交中断需重新读取。等待双平台 CI。
 <!-- SECTION:NOTES:END -->
