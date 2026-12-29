@@ -12,7 +12,14 @@ import type { DocumentTree } from "./document/tree.js";
 import type { DocumentMergeResult } from "./document/merge.js";
 import type { VerificationActorInput, VerificationPreview } from "./verification.js";
 import type { DocumentChangeset, Tombstone } from "./document/changeset.js";
-import type { ResultCard, ResultLocation, ResultOccurrence, ResultScan } from "./results.js";
+import type {
+  ResultCard,
+  ResultLocation,
+  ResultOccurrence,
+  ResultOpenKind,
+  ResultOpenPosition,
+  ResultScan,
+} from "./results.js";
 import type { ReadingPosition } from "./reader/position.js";
 import type { TranslationLanguage, TranslationProjection } from "./translation/contracts.js";
 
@@ -627,6 +634,7 @@ export interface PdfSource {
 export interface Preferences {
   defaultFolder: string | null;
   recent: { root: string; name: string }[];
+  resultOpen?: Partial<Record<ResultOpenKind, ResultOpenPosition>>;
 }
 export interface CreateInput {
   source: string;
@@ -638,12 +646,13 @@ export interface CreateInput {
 export type Command =
   | { type: "preferences" }
   | { type: "setDefault"; folder: string | null }
+  | { type: "setResultOpen"; kind: ResultOpenKind; position: ResultOpenPosition }
   | { type: "create"; input: CreateInput }
   | { type: "cancelCreate"; operationId: string }
   | { type: "open"; root: string }
   | { type: "closeProject"; root: string }
   | { type: "refresh"; root: string }
-  | { type: "projectHead"; root: string }
+  | { type: "projectHead"; root: string; expectedMarkdown?: { path: string; version: string } }
   | { type: "move"; root: string; path: string; destination: string }
   | { type: "read"; root: string; path: string }
   | { type: "readMarkdown"; root: string; path: string }
@@ -729,6 +738,7 @@ export function isCoreCommand(command: { type: string }): command is CoreCommand
 const projectOperations = {
   preferences: "query",
   setDefault: "command",
+  setResultOpen: "command",
   create: "command",
   cancelCreate: "command",
   open: "command",

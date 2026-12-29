@@ -40,3 +40,15 @@ export function matchingPaperLink(
   }
   return count === occurrence.sequence.length ? found : -1;
 }
+
+export function hasMarkdownOccurrence(source: string, occurrence: ResultOccurrence) {
+  const links = parseMarkdownPreview(source).flatMap((token) =>
+    (token.children ?? [])
+      .filter((child) => child.attrGet("data-paper-block") !== null)
+      .map((child) => ({
+        block: String(child.attrGet("data-paper-block")),
+        href: String(child.attrGet("href")),
+      })),
+  );
+  return matchingPaperLink(links, occurrence) >= 0;
+}

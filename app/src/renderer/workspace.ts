@@ -1,10 +1,11 @@
 import type { DocumentTab, ReadingState } from "../shared/contracts";
-import type { ResultLocation } from "../shared/results";
+import type { ResultOccurrence } from "../shared/results";
 import type { ResultTarget } from "./reader/ResultMarks";
 
 export type DocumentAddress = { kind: "file"; path: string } | { kind: "paper" | "notes"; path?: undefined };
 export type WorkspaceTab = DocumentTab & DocumentAddress;
-export type Destination = { result: ResultTarget } | { location: ResultLocation } | { page: number };
+export type ResultDestination = { location: ResultOccurrence; text: string };
+export type Destination = { result: ResultTarget } | ResultDestination | { page: number };
 export type PaneId = "a" | "b";
 export type Side = "left" | "right";
 export type TabPlacement =

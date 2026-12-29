@@ -144,6 +144,7 @@ export function useMarkdownDocuments(
           draft.error = "";
           scheduleSave(draft, save);
         }
+        return true;
       } catch (error) {
         if (!latest() || draft.file !== baseline || draft.pendingSave) return;
         draft.error = (error as Error).message;
@@ -232,12 +233,6 @@ export function useMarkdownDocuments(
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
     open(path: string, file: MarkdownFile) {
       if (!drafts.has(path)) drafts.set(path, createDraft(path, file));
-    },
-    refreshForResult(path: string) {
-      const draft = drafts.get(path);
-      if (!draft || draft.loading || isDirty(draft) || composing(draft)) return;
-      draft.loading = true;
-      void sync(draft);
     },
     reload: (paths?: ReadonlySet<string>) => {
       for (const draft of drafts.values()) {

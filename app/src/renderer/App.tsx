@@ -29,6 +29,7 @@ import type {
   Project,
   ProjectChange,
   OpenedProject,
+  MarkdownFile,
   PdfSource,
   PdfPosition,
   ReadingState,
@@ -61,7 +62,9 @@ import type { ReadingPosition } from "../shared/reader/position";
 import { AgentSettingsForm } from "./AgentSettingsForm";
 import { ProductSkillsForm } from "./ProductSkillsForm";
 import { ParsingSettingsForm } from "./ParsingSettingsForm";
-import { useMarkdownDocuments, isMarkdown } from "./useMarkdownDocuments";
+import { useMarkdownDocuments, isMarkdown, type MarkdownDraft } from "./useMarkdownDocuments";
+import type { ResultCard, ResultLocation, ResultOpenPosition } from "../shared/results";
+import { hasMarkdownOccurrence } from "../shared/markdown-references";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog as Modal } from "./ui/Dialog";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -76,6 +79,7 @@ import "./home.css";
 const desktop = window.desktop;
 const settingsPages = [
   { id: "projects", title: "工程文件夹", icon: Folder },
+  { id: "results", title: "成果打开位置", icon: BookOpen },
   { id: "agent", title: "Agent 模型", icon: Sparkles },
   { id: "search", title: "Agent 网络搜索", icon: Search },
   { id: "skills", title: "产品 Skill", icon: FileText },
@@ -157,8 +161,10 @@ export function App() {
   const [settings, setSettingsState] = useState<SettingsPage | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const navigationRequest = useRef(0);
+  const pendingResult = useRef<((change: ProjectChange) => void) | null>(null);
   const [loading, setLoading] = useState<{ id: PaneId; pdf?: OpeningPdf } | null>(null);
   function nextRequest() {
+    pendingResult.current = null;
     setLoading(null);
     return ++navigationRequest.current;
   }
@@ -344,6 +350,7 @@ export function App() {
     let recover = false;
     let listing = false;
     for (const change of changes) {
+      pendingResult.current?.(change);
       switch (change.kind) {
         case "error":
           setError(change.message);
@@ -426,7 +433,10 @@ export function App() {
     address: DocumentAddress,
     source: PaneId,
     side: boolean | "new" = false,
-    destination?: Destination | { url: string },
+    destination?:
+      | { location: ResultLocation }
+      | { page: number }
+      | { url: string; source?: { draft: MarkdownDraft; text: string } },
   ) {
     if (!root || root !== activeRoot.current) return;
     const request = nextRequest();
@@ -438,11 +448,55 @@ export function App() {
     const origin = panes.find((pane) => pane.id === source)!.active;
     const ready: Opening = { key: tab.key, request };
     try {
-      const target =
-        destination && "url" in destination
-          ? { result: await desktop.query({ type: "coreResolveAnchorLink", root, url: destination.url }) }
-          : destination;
-      if (!valid()) return;
+      let target: Destination | undefined = destination && "page" in destination ? destination : undefined;
+      const sourceLink = destination && "url" in destination ? destination.source : undefined;
+      const sourceDraft = sourceLink?.draft;
+      const sourceText = sourceLink?.text;
+      const sourcePath = sourceDraft?.path;
+      const checkSource = async () => {
+        if (!sourceDraft) return;
+        if (!(await documents.sync(sourceDraft)) || sourceDraft.path !== sourcePath || sourceDraft.text !== sourceText)
+          throw new Error("成果内容已变化，无法确认该处引用。");
+        return sourceDraft.external ?? sourceDraft.file;
+      };
+      const confirmResult = async <T extends MarkdownFile | undefined>(
+        url: string,
+        result: Pick<ResultCard, "view"> & { revisionId: string },
+        path: string | undefined,
+        read: () => Promise<T>,
+      ) => {
+        let documentChanged = false;
+        let revisionChanged = false;
+        pendingResult.current = (change) => {
+          if (
+            change.kind === "recover" ||
+            (change.kind === "document" && path === change.path) ||
+            (change.kind === "directory" && change.paths.some((item) => path?.startsWith(item + "/")))
+          )
+            documentChanged = true;
+          if (
+            (change.kind === "current" && change.revisionId !== result.revisionId) ||
+            (change.kind === "translation" &&
+              change.revisionId === result.revisionId &&
+              change.language === result.view?.language)
+          )
+            revisionChanged = true;
+        };
+        const file = await read();
+        if (!valid()) return file;
+        if (result.view) {
+          const current = await desktop.query({ type: "coreResolveAnchorLink", root, url });
+          if (current.revisionId !== result.revisionId) throw new Error("正文已更新，请重新定位。");
+        }
+        const { currentRevision } = await desktop.query({
+          type: "projectHead",
+          root,
+          expectedMarkdown: path && file ? { path, version: file.version } : undefined,
+        });
+        if (revisionChanged || currentRevision !== result.revisionId) throw new Error("正文已更新，请重新定位。");
+        if (documentChanged) throw new Error("成果内容已变化，无法确认该处引用。");
+        return file;
+      };
       const finish = (error?: string) => {
         if (!valid()) return;
         setLoading(null);
@@ -456,7 +510,39 @@ export function App() {
         dispatch({ type: "activate", id, tab, target });
       };
       const visible = panes.some((pane) => pane.active === tab.key);
-      if (!visible && tab.kind === "paper") {
+      if (destination && "location" in destination && tab.kind === "file") {
+        const path = tab.path;
+        const draft = documents.drafts.get(path);
+        const read = async (): Promise<MarkdownFile> => {
+          if (!draft) return desktop.query({ type: "readMarkdown", root, path });
+          if (
+            !(await documents.sync(draft)) ||
+            documents.drafts.get(path) !== draft ||
+            !draft.file ||
+            [...draft.views.values()].some((view) => view.composition)
+          )
+            throw new Error("无法确认当前成果内容，请完成编辑后重试。");
+          return { version: (draft.external ?? draft.file).version, text: draft.text };
+        };
+        const { text } = await read();
+        if (!valid()) return;
+        const { location } = destination;
+        const resolved = await desktop.query({
+          type: "coreResolveAnchorLink",
+          root,
+          url: location.url,
+          occurrence: { text, location },
+        });
+        if (!valid()) return;
+        const { occurrence } = resolved;
+        if (!occurrence || !hasMarkdownOccurrence(text, occurrence)) throw new Error("无法确认该处引用。");
+        const latest = await confirmResult(location.url, resolved, path, read);
+        if (!valid()) return;
+        if (latest.text !== text || (draft && draft.text !== text) || documents.drafts.get(path) !== draft)
+          throw new Error("成果内容已变化，无法确认该处引用。");
+        if (!draft) documents.open(path, latest);
+        target = { location: occurrence, text };
+      } else if (!visible && tab.kind === "paper") {
         const { currentRevision } = await desktop.query({ type: "coreOpen", root });
         if (!valid()) return;
         if (!currentRevision) throw new Error("尚未发布正文。");
@@ -480,9 +566,26 @@ export function App() {
         } else ready.text = await desktop.query({ type: "read", root, path });
       }
       if (!valid()) return;
-      if (target && "result" in target) correctionTabs.current.get(JSON.stringify([root, tab.key]))?.select(null);
+      if (destination && "url" in destination) {
+        await checkSource();
+        if (!valid()) return;
+        const result = await desktop.query({ type: "coreResolveAnchorLink", root, url: destination.url });
+        if (!valid()) return;
+        await confirmResult(destination.url, result, sourcePath, checkSource);
+        if (!valid()) return;
+        if (ready.paper && ready.paper.revisionId !== result.revisionId) throw new Error("正文已更新，请重新定位。");
+        if (
+          sourceDraft &&
+          (sourceDraft.text !== sourceText ||
+            sourceDraft.path !== sourcePath ||
+            sourceDraft.external === null ||
+            documents.drafts.get(sourceDraft.path) !== sourceDraft)
+        )
+          throw new Error("成果内容已变化，无法确认该处引用。");
+        target = { result };
+        correctionTabs.current.get(JSON.stringify([root, tab.key]))?.select(null);
+      }
       if (target && "location" in target && tab.path && existing) {
-        documents.refreshForResult(tab.path);
         const view = documents.drafts.get(tab.path)?.views.get(tab.key);
         if (view?.mode === "edit") view.mode = "read";
       }
@@ -493,6 +596,8 @@ export function App() {
       if (destination && "url" in destination) throw error;
       const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
       setError(`无法打开${tab.title}。${message}`);
+    } finally {
+      if (valid()) pendingResult.current = null;
     }
   }
   function openPath(path: string, side = false, source = focused) {
@@ -709,6 +814,7 @@ export function App() {
     });
   }
   function retargetTabs(from: string, to: string) {
+    nextRequest();
     documents.retarget(from, to);
     const saved = positions.current.get(root!)!.pdf;
     if (saved?.[from]) {
@@ -801,7 +907,13 @@ export function App() {
                 : undefined
             }
             unsavedDrafts={documents.unsavedDrafts}
-            onOpenResult={(path, location) => void openDocument({ kind: "file", path }, pane.id, false, { location })}
+            onOpenResult={(card, location, position) => {
+              const preferred =
+                card.kind === "note" || card.kind === "explanation" ? preferences.resultOpen?.[card.kind] : undefined;
+              void openDocument({ kind: "file", path: card.path }, pane.id, (position ?? preferred) === "side", {
+                location,
+              });
+            }}
             resultTarget={pane.target && "result" in pane.target ? pane.target.result : undefined}
             onLocateResult={(card) =>
               void openDocument({ kind: "paper" }, pane.id, false, { url: card.occurrences[0].url }).catch(
@@ -861,8 +973,10 @@ export function App() {
             }}
             onClose={() => void closeTab(current.key)}
             onOpen={(path) => void openPath(path, false, pane.id)}
-            onPaperLink={(url) => openDocument({ kind: "paper" }, pane.id, false, { url })}
-            target={destination && "location" in destination ? destination.location : undefined}
+            onPaperLink={(url, text) =>
+              openDocument({ kind: "paper" }, pane.id, false, { url, source: { draft, text } })
+            }
+            target={destination && "location" in destination ? destination : undefined}
             onPosition={(position) => {
               if (activeRoot.current !== root) {
                 const snapshot = workspaceSnapshot(workspace);
@@ -1098,6 +1212,36 @@ export function App() {
                     )}
                   </div>
                 </>
+              ) : settings === "results" ? (
+                <div className="tw:grid tw:gap-4">
+                  {(
+                    [
+                      ["note", "笔记默认打开位置"],
+                      ["explanation", "精解默认打开位置"],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <Field.Root key={kind}>
+                      <Field.Label htmlFor={`result-open-${kind}`}>{label}</Field.Label>
+                      <select
+                        className="ui-input"
+                        id={`result-open-${kind}`}
+                        disabled={busy}
+                        value={preferences.resultOpen?.[kind] ?? "current"}
+                        onChange={(event) => {
+                          const position = event.currentTarget.value as ResultOpenPosition;
+                          void run(async () =>
+                            setPreferences(
+                              await desktop.invoke<Preferences>({ type: "setResultOpen", kind, position }),
+                            ),
+                          );
+                        }}
+                      >
+                        <option value="current">当前栏</option>
+                        <option value="side">侧栏</option>
+                      </select>
+                    </Field.Root>
+                  ))}
+                </div>
               ) : settings === "skills" ? (
                 <ProductSkillsForm onDirty={setSettingsDirty} />
               ) : settings === "parsing" ? (

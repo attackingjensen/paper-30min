@@ -1,12 +1,18 @@
 import { useEffect, useId, useState, useMemo } from "react";
 import type { ReaderProjection } from "../../shared/reader/projection";
 import type { ReadingPositionAnchor } from "../../shared/reader/position";
-import { resultIssues, type ResultCard, type ResultLocation, type ResultScan } from "../../shared/results";
+import {
+  resultIssues,
+  type ResultCard,
+  type ResultLocation,
+  type ResultOpenPosition,
+  type ResultScan,
+} from "../../shared/results";
 import type { ResultDrafts } from "../useMarkdownDocuments";
 import { Button } from "../ui/Button";
 import { InlineMessage } from "../ui/Feedback";
 
-export type OpenResult = (path: string, location: ResultLocation) => void;
+export type OpenResult = (card: ResultCard, location: ResultLocation, position?: ResultOpenPosition) => void;
 
 export function resultAnchor({ anchor, view }: Pick<ResultCard, "anchor" | "view">): ReadingPositionAnchor {
   const location = view ?? anchor;
@@ -128,11 +134,21 @@ export function ReaderResults({
             <span>{card.excerpt}</span>
           </button>
           <div className="tw:mt-2 tw:flex tw:flex-wrap tw:gap-1">
-            {card.occurrences.map((location) => (
-              <Button key={location.offset} onClick={() => onOpen(card.path, location)}>
-                打开成果{card.occurrences.length > 1 ? ` ${location.ordinal}/${card.occurrences.length}` : ""}
-              </Button>
-            ))}
+            {card.occurrences.map((location) => {
+              const label = card.occurrences.length > 1 ? ` ${location.ordinal}/${card.occurrences.length}` : "";
+              return (
+                <div
+                  key={location.offset}
+                  role="group"
+                  aria-label={`打开引用${label}`}
+                  className="tw:flex tw:flex-wrap tw:gap-1"
+                >
+                  <Button onClick={() => onOpen(card, location)}>打开成果{label}</Button>
+                  <Button onClick={() => onOpen(card, location, "current")}>当前栏打开{label}</Button>
+                  <Button onClick={() => onOpen(card, location, "side")}>侧栏打开{label}</Button>
+                </div>
+              );
+            })}
           </div>
         </div>
       ))}
