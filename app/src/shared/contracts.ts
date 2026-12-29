@@ -249,7 +249,7 @@ export type CoreCommand =
       operationId?: string;
       root: string;
       parseBatchId: string;
-      /** 发布前复核的基线；重解析任务必须等于任务记录的 baseRevision。 */
+      revisionId: string;
       baseRevision: string;
       resolutions?: Array<{ conflictId: string; choice: "current" | "candidate" }>;
     }
@@ -772,7 +772,7 @@ interface QueryResults {
   coreReadRevisionContext: ProjectRevisionContext;
   coreReadDocument: DocumentTree;
   coreCorrectionPreview: import("./document/correction.js").CorrectionPreview;
-  coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string };
+  coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string; warnings: ImportDiagnostic[] };
   corePdfTasks: PdfParseTaskRecord[];
   corePdfPreviewVerification: VerificationPreview;
   corePdfReadVerification: import("./verification.js").VerificationRecord[];

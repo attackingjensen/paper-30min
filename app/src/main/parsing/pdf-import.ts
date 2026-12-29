@@ -82,13 +82,16 @@ async function continueToCandidate(
         await saveTask(root, task);
         return { outcome: "stopped", task };
       }
-      return { outcome: "incomplete", task: sanitized.task, diagnostic: sanitized.diagnostic };
+      task.phase = "failed";
+      await saveTask(root, task);
+      return { outcome: "incomplete", task, diagnostic: sanitized.diagnostic };
     }
     task = sanitized.task;
     snapshot = sanitized.snapshot;
   } else {
     snapshot = source.snapshot;
   }
+  task.candidateRevisionId ??= candidateIdentity(`${task.parseBatchId}:${baseRevision}`);
   task.phase = "converting";
   delete task.diagnostic;
   await saveTask(root, task);
@@ -99,7 +102,7 @@ async function continueToCandidate(
       task,
       snapshot,
       baseRevision,
-      ...(task.candidateRevisionId === undefined ? {} : { revisionId: task.candidateRevisionId }),
+      revisionId: task.candidateRevisionId,
       signal: options.signal,
     });
   } catch (error) {
@@ -168,11 +171,6 @@ export async function reparsePdfToCandidate(input: {
     if (started.outcome === "cancelled") return { outcome: "cancelled" };
     if (started.outcome === "incomplete")
       return { outcome: "incomplete", task: started.task, diagnostic: started.task.diagnostic! };
-    // 候选身份在任务受理后固定；恢复沿用同一候选，不重新分配。
-    if (started.task.candidateRevisionId === undefined) {
-      started.task.candidateRevisionId = candidateIdentity(`${started.task.parseBatchId}:${input.baseRevision}`);
-      await saveTask(opened.root, started.task);
-    }
     const options: ReparseContinueOptions = {
       signal,
       ...(input.config.dispatcher === undefined ? {} : { dispatcher: input.config.dispatcher }),
@@ -444,22 +442,38 @@ export async function reconvertParseCandidate(input: {
   baseRevision: string;
   signal?: AbortSignal;
 }): Promise<DocumentMergeCandidate> {
-  const opened = await openProject(input.root);
-  const tasks = await listBaiduPdfParseTasks(input.root);
-  const task = tasks.find((entry) => entry.parseBatchId === input.parseBatchId);
-  if (!task) throw new Error("PDF 云端任务不存在。");
-  const snapshot = await findBatchParseSnapshot(opened.root, task);
-  if (!snapshot) throw new Error("解析快照缺失，不能离线重新转换；不自动重新上传。");
-  const revisionId = reconvertIdentity(task.parseBatchId, input.baseRevision);
-  const { candidate } = await createParseMergeCandidate({
-    root: opened.root,
-    task,
-    snapshot,
-    baseRevision: input.baseRevision,
-    revisionId,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  return withActive(input.root, input.signal, async ({ signal, setBatch }) => {
+    const opened = await openProject(input.root);
+    const tasks = await listBaiduPdfParseTasks(opened.root);
+    const task = tasks.find((entry) => entry.parseBatchId === input.parseBatchId);
+    if (!task) throw new Error("PDF 云端任务不存在。");
+    setBatch(task.parseBatchId);
+    const snapshot = await findBatchParseSnapshot(opened.root, task);
+    if (!snapshot) throw new Error("解析快照缺失，不能离线重新转换；不自动重新上传。");
+    task.parseSourceSnapshotId = snapshot.sourceSnapshotId;
+    task.sanitizedSha256 = snapshot.sanitizedSha256;
+    const resuming = task.baseRevision && task.phase !== "candidate-complete";
+    const revisionId =
+      resuming && task.baseRevision === input.baseRevision && task.candidateRevisionId
+        ? task.candidateRevisionId
+        : reconvertIdentity(task.parseBatchId, input.baseRevision);
+    const { candidate } = await createParseMergeCandidate({
+      root: opened.root,
+      task,
+      snapshot,
+      baseRevision: input.baseRevision,
+      revisionId,
+      signal,
+    });
+    if (resuming) {
+      task.candidateRevisionId = candidate.revisionId;
+      task.baseRevision = candidate.baseRevision;
+      task.phase = "candidate-complete";
+      delete task.diagnostic;
+      await saveTask(opened.root, task);
+    }
+    return candidate;
   });
-  return candidate;
 }
 
 /** 恢复重解析／更新任务到合并候选（SPEC §8）：已发布快照纯离线重建候选，
@@ -513,10 +527,8 @@ export async function resumePdfReparse(input: {
   });
 }
 
-/** 发布重解析／离线重转换候选（SPEC §8）：优先重载构建时落盘的同一候选
- * （含已落盘的冲突解决），不重新转换；无存储时按同一确定性身份重建。
- * 显式 resolutions 覆盖存储状态；发布前复核 baseRevision 与任务记录一致。 */
 export async function publishParseCandidate(input: {
+  revisionId: string;
   root: string;
   parseBatchId: string;
   baseRevision: string;
@@ -527,39 +539,24 @@ export async function publishParseCandidate(input: {
   const tasks = await listBaiduPdfParseTasks(input.root);
   const task = tasks.find((entry) => entry.parseBatchId === input.parseBatchId);
   if (!task) throw new Error("PDF 云端任务不存在。");
-  if (task.baseRevision !== undefined && task.baseRevision !== input.baseRevision)
-    throw new Error(`baseRevision 与任务记录不一致：候选基线为 ${task.baseRevision}，请求为 ${input.baseRevision}。`);
-  const candidateRevisionId =
-    task.baseRevision === undefined
-      ? reconvertIdentity(task.parseBatchId, input.baseRevision)
-      : (task.candidateRevisionId ?? reconvertIdentity(task.parseBatchId, input.baseRevision));
-  let candidate: DocumentMergeCandidate;
-  let stored: DocumentMergeCandidate | null = null;
-  try {
-    stored = await loadUpdateCandidate({ root: opened.root, revisionId: candidateRevisionId });
-  } catch (error) {
-    // 仅存储缺失（ENOENT）才重建；损坏、身份不符等错误原样抛出，不掩盖故障。
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  if (stored) {
-    if (stored.baseRevision !== input.baseRevision)
-      throw new Error(`候选存储基线为 ${stored.baseRevision}，请求为 ${input.baseRevision}。`);
-    candidate = stored;
-  } else {
-    const snapshot = await findBatchParseSnapshot(opened.root, task);
-    if (!snapshot) throw new Error("解析快照缺失，不能发布候选；不自动重新上传。");
-    const rebuilt = await createParseMergeCandidate({
-      root: opened.root,
-      task,
-      snapshot,
-      baseRevision: input.baseRevision,
-      revisionId: candidateRevisionId,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    });
-    candidate = rebuilt.candidate;
-  }
+  if (opened.manifest.paper.currentRevision !== input.baseRevision)
+    throw new Error("baseRevision 已变化，请基于当前正文重新预览。");
+  const reparse = task.baseRevision === input.baseRevision && task.candidateRevisionId === input.revisionId;
+  if (!input.revisionId || (!reparse && input.revisionId !== reconvertIdentity(task.parseBatchId, input.baseRevision)))
+    throw new Error("候选身份与本次解析或重转不符，请重新预览。");
+  const candidate = await loadUpdateCandidate({ root: opened.root, revisionId: input.revisionId });
+  if (candidate.baseRevision !== input.baseRevision) throw new Error("候选 baseRevision 不符，请重新预览。");
+  const snapshot = await findBatchParseSnapshot(opened.root, task);
+  if (!snapshot || candidate.sourceSnapshotId !== snapshot.sourceSnapshotId)
+    throw new Error("候选与解析来源快照不匹配，请核对原件与解析记录。");
+  input.signal?.throwIfAborted();
   let resolved = candidate;
   for (const resolution of input.resolutions ?? []) {
+    if (
+      resolved.resolutions[resolution.conflictId] &&
+      resolved.resolutions[resolution.conflictId] === resolution.choice
+    )
+      continue;
     resolved = resolveDocumentMergeCandidateConflict(resolved, resolution.conflictId, resolution.choice);
   }
   return publishDocumentMergeCandidate(resolved);

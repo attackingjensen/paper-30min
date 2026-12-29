@@ -78,11 +78,13 @@ export function PdfTaskStatus({
   busy,
   onResume,
   arxiv = false,
+  actionLabel,
 }: {
   task: PdfParseTaskRecord;
   busy: boolean;
   onResume: (jobId?: string) => void;
   arxiv?: boolean;
+  actionLabel?: string;
 }) {
   const [jobId, setJobId] = useState("");
   const action = pdfRecoveryAction(task);
@@ -121,13 +123,14 @@ export function PdfTaskStatus({
         disabled={busy || (action === "link" && !jobId.trim())}
         onClick={resume}
       >
-        {arxiv
-          ? action === "retry"
-            ? "重试 PDF 解析"
-            : "恢复 PDF 任务"
-          : action === "retry"
-            ? "重试导入"
-            : "恢复导入"}
+        {actionLabel ??
+          (arxiv
+            ? action === "retry"
+              ? "重试 PDF 解析"
+              : "恢复 PDF 任务"
+            : action === "retry"
+              ? "重试导入"
+              : "恢复导入")}
       </Button>
     </>
   );

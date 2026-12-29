@@ -47,7 +47,7 @@ import { summarizeVerification, type VerificationRecord } from "../../shared/ver
 import { SourcePanel, sourcePanelFacts, type SourcePanelFacts } from "./SourcePanel";
 import { ReaderVerification } from "./ReaderVerification";
 import { CorrectionPage } from "./CorrectionPage";
-import { ConflictHost } from "./ConflictHost";
+import { ConflictHost, type SourcePreview } from "./ConflictHost";
 import { ReadingLanguage, TranslationControls } from "./TranslationControls";
 import { TranslationSession, type TranslationRequest } from "./translation-session";
 import { StaleExpansionProvider, UnitBody, type StaleExpansionStore } from "./ReaderSentence";
@@ -56,7 +56,8 @@ import { Dialog } from "../ui/Dialog";
 import { ReaderAnnotations, selectionExcerpt } from "./ReaderAnnotations";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
-import { useArxivUpdate, type ArxivPreview } from "./ArxivUpdates";
+import { useArxivUpdate } from "./ArxivUpdates";
+import { usePdfUpdate } from "./PdfUpdates";
 import type { TranslationProjection, TranslationRawProjection } from "../../shared/translation/contracts";
 import type { TranslationUnitView } from "../../shared/reader/translation-view";
 import type { TranslationStartCommandResult } from "../../shared/contracts";
@@ -497,6 +498,21 @@ interface SelectionToolbarState {
   selection: ReaderSelection | null;
 }
 
+async function readSourceFacts(root: string, snapshot: ReaderState["snapshot"], context: ProjectRevisionContext) {
+  let pdf = snapshot.kind === "pdf" ? snapshot : null;
+  if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
+    const parent = await desktop
+      .query({
+        type: "coreReadSource",
+        root,
+        sourceSnapshotId: snapshot.parentSourceSnapshotId,
+      })
+      .catch(() => null);
+    if (parent?.kind === "pdf") pdf = parent;
+  }
+  return sourcePanelFacts(snapshot, context.revision, pdf);
+}
+
 export async function readPaper(root: string, revision: ProjectRevisionContext["revision"]): Promise<ReaderState> {
   const [tree, snapshot, context] = await Promise.all([
     desktop.query({
@@ -516,17 +532,6 @@ export async function readPaper(root: string, revision: ProjectRevisionContext["
       revisionId: revision.revisionId,
     }),
   ]);
-  let pdf = snapshot.kind === "pdf" ? snapshot : null;
-  if (snapshot.kind === "pdf-parse" && typeof snapshot.parentSourceSnapshotId === "string") {
-    const parent = await desktop
-      .query({
-        type: "coreReadSource",
-        root,
-        sourceSnapshotId: snapshot.parentSourceSnapshotId,
-      })
-      .catch(() => null);
-    if (parent?.kind === "pdf") pdf = parent;
-  }
   const projection = buildReaderProjection(tree);
   return {
     root,
@@ -535,7 +540,7 @@ export async function readPaper(root: string, revision: ProjectRevisionContext["
     projection,
     blocks: prepareBlocks(projection),
     index: buildSelectionIndex(projection),
-    facts: sourcePanelFacts(snapshot, context.revision, pdf),
+    facts: await readSourceFacts(root, snapshot, context),
     context,
     snapshot,
   };
@@ -610,8 +615,9 @@ export function FullReader({
   const correctingUnit = useSyncExternalStore(drafts.subscribe, drafts.selectedTarget);
   const correctionFocus = useRef(false);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
-  const [preview, setPreview] = useState<ArxivPreview | null>(null);
+  const [preview, setPreview] = useState<SourcePreview | null>(null);
   const update = useArxivUpdate(state, setPreview);
+  const pdfUpdate = usePdfUpdate(state, setPreview);
   const [localEpoch, setLocalEpoch] = useState(0);
   const [translations] = useState(() => {
     const session = new TranslationSession();
@@ -762,8 +768,17 @@ export function FullReader({
       prepared.current = undefined;
       const revision = first?.context.revision ?? (await desktop.query({ type: "coreOpen", root })).currentRevision;
       if (disposed) return;
-      if (revision && stateRef.current?.root === root && stateRef.current.revisionId === revision.revisionId) {
+      const current = stateRef.current;
+      if (revision && current?.root === root && current.revisionId === revision.revisionId) {
         refreshSidecars();
+        if (current.snapshot.kind === "pdf-parse") {
+          const facts = await readSourceFacts(root, current.snapshot, current.context);
+          if (
+            !disposed &&
+            (facts.pdfMissing !== current.facts.pdfMissing || facts.pdfSha256 !== current.facts.pdfSha256)
+          )
+            setState({ ...current, facts });
+        }
         return;
       }
       setState(null);
@@ -1293,6 +1308,7 @@ export function FullReader({
           <FileSearch /> 来源与诊断
         </Menu.Item>
         {update.menu}
+        {pdfUpdate.menu}
       </DocumentActions>
     </>
   );
@@ -1454,14 +1470,17 @@ export function FullReader({
         </Dialog>
       )}
       {update.picker}
+      {pdfUpdate.dialog}
       {preview && (
         <ConflictHost
           root={root}
-          candidate={preview.candidate}
-          sourceLabel={"arXiv " + preview.canonicalId}
-          warnings={preview.warnings}
+          {...preview}
           currentTree={state.tree}
-          onCandidateChange={(candidate) => setPreview({ ...preview, candidate })}
+          onChange={(change) =>
+            setPreview((active) =>
+              active?.candidate.revisionId === preview.candidate.revisionId ? { ...active, ...change } : active,
+            )
+          }
           onClose={() => setPreview(null)}
           onPublished={() => {
             setPreview(null);
@@ -1489,6 +1508,7 @@ export function FullReader({
       />
       <footer className="reader-feedback">
         {update.feedback}
+        {pdfUpdate.feedback}
         {language && (translationState.status || translationBusy) && (
           <InlineMessage className="reader-translation-status">
             {translationState.status}

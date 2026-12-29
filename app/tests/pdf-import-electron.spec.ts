@@ -845,6 +845,317 @@ test("pdf-import 真实 Electron 重解析提交结果不明：人工关联任�
   expect(JSON.stringify(resumed)).not.toContain(TOKEN);
 });
 
+async function publishedPdf() {
+  const root = await createFromHome();
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+  await expect(page.locator(".full-reader")).toContainText("First page paragraph");
+  const current = async () => {
+    const { currentRevision } = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
+    if (!currentRevision) throw new Error("未发布 PDF 正文");
+    return currentRevision;
+  };
+  const tasks = () => query<PdfParseTaskRecord[]>({ type: "corePdfTasks", root });
+  const [initial] = await tasks();
+  expect(counts).toEqual({ posts: 1, queries: 1, downloads: 1 });
+  return { root, tasks, current, initial, revision: await current() };
+}
+
+const pdfHistory = () => page.getByRole("dialog", { name: "PDF 解析记录" });
+const pdfPreview = () => page.getByRole("dialog", { name: "预览来源更新" });
+const publishPdf = () => pdfPreview().getByRole("button", { name: "发布候选为新 current" });
+
+async function confirmReparse() {
+  await readerAction(page, "重新上传 PDF 解析");
+  await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
+}
+
+test("pdf-import 读者重解析先确认文件与费用，拒绝零上传，离线重转不请求服务", async () => {
+  const { root, initial, tasks, current, revision } = await publishedPdf();
+  await readerAction(page, "重新上传 PDF 解析");
+  for (const fact of ["sample_paper.pdf", "2 页", "百度 AI Studio", initial.model, endpoint, "可能产生费用"])
+    await expect(confirmDialog()).toContainText(fact);
+  expect(counts.posts).toBe(1);
+  await confirmDialog().getByRole("button", { name: "取消", exact: true }).click();
+  await expect(page.locator(".reader-update-status")).toContainText("已取消上传");
+  expect(await tasks()).toHaveLength(1);
+  expect(await current()).toEqual(revision);
+  await readerAction(page, "PDF 解析记录与离线重转");
+  await expect(pdfHistory()).toContainText("当前来源");
+  await expect(pdfHistory()).toContainText("job-electron-0");
+  await pdfHistory().getByRole("button", { name: "离线重转此批次" }).click();
+  await expect(pdfPreview()).toContainText("离线重转");
+  expect(await current()).toEqual(revision);
+  await pdfPreview().getByRole("button", { name: "返回阅读" }).click();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  expect(counts).toEqual({ posts: 1, queries: 1, downloads: 1 });
+  await stopServer();
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("First page paragraph");
+  await readerAction(page, "PDF 解析记录与离线重转");
+  await pdfHistory().getByRole("button", { name: "离线重转此批次" }).click();
+  await publishPdf().click();
+  await expect(pdfPreview()).toHaveCount(0);
+  await expect.poll(async () => (await current()).baseRevision).toBe(revision.revisionId);
+  expect(await tasks()).toHaveLength(1);
+  const files = (await listProjectFiles(root)).filter((file) => file.endsWith("/paper.pdf"));
+  expect(files).toEqual([`sources/${initial.parentSourceSnapshotId}/paper.pdf`]);
+  expect(await fs.readFile(path.join(root, files[0]))).toEqual(await fs.readFile(SAMPLE));
+});
+
+test("pdf-import 读者重解析结果不明且原件丢失时仍可查记录，找回原件才可继续", async () => {
+  const { root, initial, current, revision, tasks } = await publishedPdf();
+  failReceipt = true;
+  await confirmReparse();
+  await expect(pdfHistory()).toContainText("提交结果不明");
+  const file = path.join(root, "sources", initial.parentSourceSnapshotId, "paper.pdf");
+  const bytes = await fs.readFile(file);
+  await fs.unlink(file);
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  await expect(page.locator(".reader-update-status")).toContainText("重开不会重新上传");
+  await page.getByRole("toolbar", { name: "内容操作" }).getByRole("button", { name: "更多操作" }).click();
+  await expect(page.getByRole("menuitem", { name: "重新上传 PDF 解析" })).toBeDisabled();
+  await page.getByRole("menuitem", { name: "PDF 解析记录与离线重转" }).click();
+  await expect(pdfHistory()).toContainText("提交结果不明");
+  await expect(pdfHistory()).toContainText("避免重复付费");
+  await expect(pdfHistory()).toContainText("恢复原始 PDF");
+  await expect(pdfHistory().getByLabel("原任务号")).toBeDisabled();
+  await expect(pdfHistory().getByRole("button", { name: "离线重转此批次" })).toBeDisabled();
+  await expect(pdfHistory().getByRole("button", { name: "继续查询原任务" })).toBeDisabled();
+  expect((await tasks()).find((task) => task.baseRevision)).toMatchObject({ phase: "unknown" });
+  await page.keyboard.press("Escape");
+  await expect(pdfHistory()).toHaveCount(0);
+  await fs.writeFile(file, bytes);
+  await page.getByRole("button", { name: "刷新工程", exact: true }).click();
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await expect(pdfHistory().getByLabel("原任务号")).toBeEnabled();
+  await expect(pdfHistory()).not.toContainText("恢复原始 PDF");
+  await page.keyboard.press("Escape");
+  await expect(pdfHistory()).toHaveCount(0);
+  const changed = Buffer.from(bytes);
+  changed[changed.length - 1] ^= 1;
+  await fs.writeFile(file, changed);
+  await page.getByRole("button", { name: "刷新工程", exact: true }).click();
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await expect(pdfHistory().getByLabel("原任务号")).toBeDisabled();
+  await expect(pdfHistory()).toContainText("恢复原始 PDF");
+  await fs.writeFile(file, bytes);
+  await reopenFromHome();
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await pdfHistory().getByLabel("原任务号").fill("job-electron-1");
+  await expect(pdfHistory().getByRole("button", { name: "继续查询原任务" })).toBeEnabled();
+  await expect(pdfHistory().getByRole("button", { name: "离线重转此批次" })).toBeEnabled();
+  expect(await current()).toEqual(revision);
+  expect(counts).toEqual({ posts: 2, queries: 1, downloads: 1 });
+});
+
+test("pdf-import 读者重解析提交不明，重开关联原任务号，停止等待后只查询原任务", async () => {
+  const { revision, current, tasks } = await publishedPdf();
+  failReceipt = true;
+  results.push(() => parseResponse("Updated after reconnect"));
+  await confirmReparse();
+  await expect(pdfHistory()).toContainText("提交结果不明");
+  await expect(pdfHistory()).toContainText("避免重复付费");
+  expect(counts).toEqual({ posts: 2, queries: 1, downloads: 1 });
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  await expect(page.locator(".reader-update-status")).toContainText("重开不会重新上传");
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await expect(pdfHistory().getByRole("button", { name: "继续查询原任务" })).toBeDisabled();
+  failReceipt = false;
+  holdQueries = true;
+  await pdfHistory().getByLabel("原任务号").fill("job-electron-1");
+  await pdfHistory().getByRole("button", { name: "继续查询原任务" }).click();
+  await expect.poll(() => heldQueries.length).toBe(1);
+  await page.getByRole("button", { name: "停止本机等待" }).click();
+  await expect(page.locator(".reader-update-status")).toContainText("云端可能仍在处理");
+  expect((await tasks()).find((task) => task.baseRevision)).toMatchObject({
+    phase: "stopped",
+    jobId: "job-electron-1",
+  });
+  expect(await current()).toEqual(revision);
+  holdQueries = false;
+  for (const release of heldQueries.splice(0)) release();
+  await reopenFromHome();
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await expect(pdfHistory()).toContainText("任务号 job-electron-1");
+  await expect(pdfHistory()).toContainText("本机已停止");
+  expect(counts).toEqual({ posts: 2, queries: 2, downloads: 1 });
+  await pdfHistory().getByRole("button", { name: "继续查询原任务" }).click();
+  await expect(pdfPreview()).toContainText("Updated after reconnect");
+  expect(counts).toEqual({ posts: 2, queries: 3, downloads: 2 });
+  expect(await current()).toEqual(revision);
+  await publishPdf().click();
+  await expect(pdfPreview()).toHaveCount(0);
+  await expect(page.locator(".full-reader")).not.toHaveAttribute("data-revision-id", revision.revisionId);
+  await expect(page.locator(".full-reader")).toContainText("Updated after reconnect");
+  expect((await current()).baseRevision).toBe(revision.revisionId);
+});
+
+test("pdf-import 读者重解析冲突保留选择，断网重开后确认，能再重转本次批次", async () => {
+  const { root, revision, current, tasks, initial } = await publishedPdf();
+  const local = "First page paragraph corrected locally";
+  const corrected = await commitLocalCorrection(root, revision, local);
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText(local);
+  results.push(() =>
+    parseResponse("Second page text v2", {
+      pages: [
+        vendorPage([block(0, "First page paragraph cloud rewrite"), block(1, "Figure 1: caption")]),
+        vendorPage([block(0, "Second page text v2")]),
+      ],
+    }),
+  );
+  await confirmReparse();
+  await expect(pdfPreview()).toContainText(local);
+  await expect(pdfPreview()).toContainText("First page paragraph cloud rewrite");
+  await expect(publishPdf()).toBeDisabled();
+  await pdfPreview().getByRole("button", { name: "保留 current" }).first().click();
+  await expect(pdfPreview().locator(".conflict-state").first()).toContainText("已选择");
+  expect(await current()).toEqual(corrected);
+  const reparse = (await tasks()).find((task) => task.baseRevision)!;
+  expect(reparse).toMatchObject({
+    phase: "candidate-complete",
+    jobId: "job-electron-1",
+    parentSourceSnapshotId: initial.parentSourceSnapshotId,
+  });
+  expect(counts).toEqual({ posts: 2, queries: 2, downloads: 2 });
+  await stopServer();
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText(local);
+  await readerAction(page, "PDF 解析记录与离线重转");
+  await pdfHistory().getByRole("button", { name: "继续处理候选" }).click();
+  await expect(pdfPreview().locator(".conflict-state").first()).toContainText("保留 current");
+  await expect(pdfPreview()).toContainText(reparse.candidateRevisionId!.slice(0, 8));
+  const conflictId = await pdfPreview().locator(".conflict-item").first().getAttribute("data-conflict-id");
+  await invoke({
+    type: "coreCandidateResolve",
+    root,
+    revisionId: reparse.candidateRevisionId!,
+    conflictId: conflictId!,
+    choice: "candidate",
+  });
+  await publishPdf().click();
+  await expect(pdfPreview()).toHaveCount(0);
+  await expect(page.locator(".full-reader")).toContainText(local);
+  await expect(page.locator(".full-reader")).toContainText("Second page text v2");
+  expect((await current()).revisionId).toBe(reparse.candidateRevisionId);
+  await readerAction(page, "PDF 解析记录与离线重转");
+  const batch = pdfHistory().getByRole("region", { name: "解析批次 " + reparse.parseBatchId.slice(0, 8) });
+  await expect(batch).toContainText("当前来源");
+  await batch.getByRole("button", { name: "离线重转此批次" }).click();
+  await expect(pdfPreview()).toContainText("离线重转");
+  await publishPdf().click();
+  await expect(pdfPreview()).toHaveCount(0);
+  expect((await current()).baseRevision).toBe(reparse.candidateRevisionId);
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText(local);
+  await expect(page.locator(".full-reader")).toContainText("Second page text v2");
+  expect(await tasks()).toHaveLength(2);
+  expect(await fs.readFile(path.join(root, "sources", initial.parentSourceSnapshotId, "paper.pdf"))).toEqual(
+    await fs.readFile(SAMPLE),
+  );
+});
+
+test("pdf-import 读者重解析预览后另一修订先发布，旧候选不得覆盖", async () => {
+  const { root, revision, current } = await publishedPdf();
+  results.push(() => parseResponse("Second page updated remotely"));
+  await confirmReparse();
+  await expect(pdfPreview()).toContainText("Second page updated remotely");
+  const corrected = await commitLocalCorrection(root, revision, "First page newer local text");
+  await publishPdf().click();
+  await expect(pdfPreview()).toContainText("不能套用到新基线");
+  await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", corrected.revisionId);
+  await expect(publishPdf()).toBeDisabled();
+  expect(await current()).toEqual(corrected);
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("First page newer local text");
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  expect(counts).toEqual({ posts: 2, queries: 2, downloads: 2 });
+});
+
+test("pdf-import 读者快照关联中断且基线推进，清除配置后离线恢复候选及选择", async () => {
+  const { root, revision, current, tasks } = await publishedPdf();
+  results.push(() =>
+    parseResponse("Second page text v2", {
+      pages: [
+        vendorPage([block(0, "First page paragraph cloud rewrite"), block(1, "Figure 1: caption")]),
+        vendorPage([block(0, "Second page text v2")]),
+      ],
+    }),
+  );
+  await confirmReparse();
+  await expect(pdfPreview()).toContainText("First page paragraph cloud rewrite");
+  const reparse = (await tasks()).find((task) => task.baseRevision)!;
+  const local = "First page paragraph corrected locally";
+  const corrected = await commitLocalCorrection(root, revision, local);
+  const interrupted: PdfParseTaskRecord = { ...reparse, phase: "downloaded" };
+  delete interrupted.parseSourceSnapshotId;
+  delete interrupted.sanitizedSha256;
+  delete interrupted.candidateRevisionId;
+  await fs.writeFile(
+    path.join(root, ".paper30min", "parsing", reparse.parseBatchId, "task.json"),
+    JSON.stringify(interrupted),
+  );
+  await page.evaluate(async () => {
+    const settings = await window.desktop.parsing<{ endpoint: string; model: string; hasKey: boolean }>({
+      type: "settings",
+    });
+    await window.desktop.parsing({ type: "saveSettings", settings, clearKey: true });
+  });
+  expect(await page.evaluate(() => window.desktop.parsing({ type: "settings" }))).toMatchObject({ hasKey: false });
+  expect(counts).toEqual({ posts: 2, queries: 2, downloads: 2 });
+  await stopServer();
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText(local);
+  await page.getByRole("button", { name: "查看解析记录" }).click();
+  await expect(pdfHistory()).toContainText("可复用已保存的解析结果");
+  await pdfHistory().getByRole("button", { name: "继续本地转换" }).click();
+  await expect(pdfPreview()).toContainText(local);
+  await expect(pdfPreview()).toContainText("First page paragraph cloud rewrite");
+  await pdfPreview().getByRole("button", { name: "保留 current" }).first().click();
+  await expect(pdfPreview().locator(".conflict-state").first()).toContainText("已选择");
+  expect(await current()).toEqual(corrected);
+  const restored = (await tasks()).find((task) => task.parseBatchId === reparse.parseBatchId)!;
+  expect(restored).toMatchObject({
+    phase: "candidate-complete",
+    baseRevision: corrected.revisionId,
+    parseSourceSnapshotId: reparse.parseSourceSnapshotId,
+  });
+  await reopenFromHome();
+  await readerAction(page, "PDF 解析记录与离线重转");
+  await pdfHistory().getByRole("button", { name: "继续处理候选" }).click();
+  await expect(pdfPreview().locator(".conflict-state").first()).toContainText("保留 current");
+  await expect(pdfPreview()).toContainText(restored.candidateRevisionId!.slice(0, 8));
+  await publishPdf().click();
+  await expect(pdfPreview()).toHaveCount(0);
+  await expect(page.locator(".full-reader")).toContainText(local);
+  await expect(page.locator(".full-reader")).toContainText("Second page text v2");
+  expect((await current()).revisionId).toBe(restored.candidateRevisionId);
+});
+
+test("pdf-import 读者重解析缺页时保留可读记录，重开后重试仍须确认且可拒绝", async () => {
+  const { current, tasks, revision } = await publishedPdf();
+  results.push(() => parseResponse("", { pages: [vendorPage([block(0, "Incomplete")])] }));
+  await confirmReparse();
+  await expect(pdfHistory()).toContainText("解析页数与原件不符");
+  const failed = (await tasks()).find((task) => task.baseRevision)!;
+  expect(failed).toMatchObject({ phase: "failed", jobId: "job-electron-1" });
+  expect(failed.parseSourceSnapshotId).toBeUndefined();
+  expect(failed.candidateRevisionId).toBeUndefined();
+  await reopenFromHome();
+  await expect(page.locator(".full-reader")).toContainText("Second page text");
+  await readerAction(page, "PDF 解析记录与离线重转");
+  await expect(pdfHistory()).toContainText("解析页数与原件不符");
+  await pdfHistory().getByRole("button", { name: "再次确认上传" }).click();
+  await expect(confirmDialog()).toContainText("可能产生费用");
+  await confirmDialog().getByRole("button", { name: "取消", exact: true }).click();
+  await expect(page.locator(".reader-update-status")).toContainText("已取消上传");
+  expect(counts).toEqual({ posts: 2, queries: 2, downloads: 2 });
+  expect(await current()).toEqual(revision);
+  expect(await tasks()).toHaveLength(2);
+});
+
 test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢复发布后离线重开", { tag: "@good" }, async () => {
   const root = await createFromHome();
   await confirmDialog().getByRole("button", { name: "确认上传并解析" }).click();
@@ -896,6 +1207,7 @@ test("pdf-import 首页工程修正后更新来源，发布失败仍可读，恢
       type: "corePdfPublishCandidate",
       root,
       parseBatchId: result.task.parseBatchId,
+      revisionId: result.candidate.revisionId,
       baseRevision: corrected.revisionId,
     });
   const source = path.join(root, "sources", result.candidate.sourceSnapshotId);
@@ -971,6 +1283,7 @@ test("pdf-import 真实 Electron 同 PDF 重解析形成候选，发布保留本
     type: "corePdfPublishCandidate",
     root,
     parseBatchId: candidate.task.parseBatchId,
+    revisionId: candidate.candidate.revisionId,
     baseRevision: corrected.revisionId,
   });
   expect(merged.revisionId).toBe(candidate.candidate.revisionId);
@@ -1025,6 +1338,7 @@ test("pdf-import 真实 Electron 本地修正与候选冲突：未选择拒绝�
       type: "corePdfPublishCandidate",
       root,
       parseBatchId: candidate.task.parseBatchId,
+      revisionId: candidate.candidate.revisionId,
       baseRevision: corrected.revisionId,
     }),
   ).rejects.toThrow(/冲突/);
@@ -1037,6 +1351,7 @@ test("pdf-import 真实 Electron 本地修正与候选冲突：未选择拒绝�
     type: "corePdfPublishCandidate",
     root,
     parseBatchId: candidate.task.parseBatchId,
+    revisionId: candidate.candidate.revisionId,
     baseRevision: corrected.revisionId,
     resolutions: [{ conflictId, choice: "candidate" }],
   });
@@ -1079,6 +1394,7 @@ test("pdf-import 真实 Electron 发布前基线变化：候选发布拒绝，cu
       type: "corePdfPublishCandidate",
       root,
       parseBatchId: candidate.task.parseBatchId,
+      revisionId: candidate.candidate.revisionId,
       baseRevision: published.revision.revisionId,
     }),
   ).rejects.toThrow(/baseRevision/);
