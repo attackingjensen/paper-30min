@@ -96,6 +96,9 @@ function resolveEndpoint(node: Node, offset: number, index: SelectionIndex, side
         return { kind: "atom", sentenceId, offset: side === "start" ? start : end };
     }
     const startAttr = element.getAttribute("data-start");
+    const blockId = element.getAttribute("data-block-id");
+    if (!sentenceId && blockId && index.blocks.get(blockId)?.sentenceIds.length === 0)
+      return { kind: "block", blockId };
     if (startAttr !== null && sentenceId && element.hasAttribute("data-end")) {
       const start = Number(startAttr);
       const length = node instanceof Text ? node.data.length : 0;
@@ -105,7 +108,6 @@ function resolveEndpoint(node: Node, offset: number, index: SelectionIndex, side
       const sentenceAttr = element.getAttribute("data-sentence-id");
       if (sentenceAttr && index.sentences.has(sentenceAttr))
         return { kind: "sentence", sentenceId: sentenceAttr, edge: offset <= 0 ? "start" : "end" };
-      const blockId = element.getAttribute("data-block-id");
       if (blockId && index.blocks.has(blockId)) {
         if (sentenceId) return { kind: "sentence", sentenceId, edge: offset <= 0 ? "start" : "end" };
         return { kind: "block", blockId };

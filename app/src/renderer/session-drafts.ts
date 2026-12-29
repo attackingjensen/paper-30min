@@ -1,8 +1,10 @@
 import type { ChatAttachment } from "../shared/chat-input";
+import type { ChatSelection, SelectionQuestion } from "../shared/chat-selection";
 
 export interface SelectionRange {
   from: number;
   to: number;
+  reference: ChatSelection;
 }
 
 interface Composer {
@@ -19,7 +21,7 @@ function emptyDraft(active: string): Composer {
 export class SessionDrafts {
   private readonly drafts = new Map<string, Composer>();
   private readonly listeners = new Set<() => void>();
-  private readonly consumed = new WeakSet<{ text: string }>();
+  private readonly consumed = new WeakSet<SelectionQuestion>();
   private current = emptyDraft("");
 
   subscribe = (listener: () => void) => {
@@ -47,7 +49,7 @@ export class SessionDrafts {
     this.show(view);
   }
 
-  edit(change: Partial<Pick<Composer, "text" | "attachments">>, replaced?: SelectionRange) {
+  edit(change: Partial<Pick<Composer, "text" | "attachments">>, replaced?: Pick<SelectionRange, "from" | "to">) {
     const view = { ...this.current, ...change };
     const { text, selections } = this.current;
     if (selections.length && view.text !== text) {
@@ -61,19 +63,23 @@ export class SessionDrafts {
       view.selections = selections.flatMap((selection) => {
         const { from, to } = selection;
         if (to <= start) return [selection];
-        if (from >= end) return [{ from: from + delta, to: to + delta }];
+        if (from >= end) return [{ ...selection, from: from + delta, to: to + delta }];
         return [];
       });
     }
     this.save(view);
   }
 
-  ask(action: { text: string }) {
+  ask(action: SelectionQuestion) {
     if (this.consumed.has(action)) return;
     this.consumed.add(action);
     const { text, selections } = this.current;
     const next = text ? text + "\n" + action.text : action.text;
-    this.save({ ...this.current, text: next, selections: [...selections, { from: text.length, to: next.length }] });
+    this.save({
+      ...this.current,
+      text: next,
+      selections: [...selections, { from: text.length, to: next.length, reference: action.reference }],
+    });
   }
 
   removeSelection(selection: SelectionRange) {

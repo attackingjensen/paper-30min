@@ -17,8 +17,16 @@ async function readPdfSource(
   root: string,
   relative: string,
   projects: ProjectService,
+  attachments?: ReadonlyMap<string, string>,
 ): Promise<PdfSource & { managed?: boolean }> {
   if (relative.includes("\\") || path.posix.isAbsolute(relative)) throw new Error("需要工程内相对路径。");
+  if (attachments) {
+    const version = attachments.get(relative);
+    if (!version) throw new Error("只能读取本条消息指定的 PDF 附件。");
+    const pdf = (await projects.dispatch({ type: "readPdf", root, path: relative })) as PdfSource;
+    if (pdf.sha256 !== version) throw new Error("PDF 附件版本已变化，请重新指定。");
+    return pdf;
+  }
   const manifestPath = path.join(root, "paper30min.json");
   if ((await fs.lstat(manifestPath)).isSymbolicLink()) throw new Error("工程清单不能是符号链接。");
   const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as { formatVersion?: unknown };
@@ -56,17 +64,19 @@ export function createPdfTools(
   vision: boolean,
   active: () => boolean,
   /** Agent 会话权威身份：证据绑定该 session 与工具调用 id；缺省时不签发证据。 */
-  session?: { sessionId: string },
+  session?: { sessionId: string } | { attachments: ReadonlyMap<string, string> },
 ) {
+  const attachments = session && "attachments" in session ? session.attachments : undefined;
   return [
     defineTool({
       name: "read_pdf",
       label: "查看 PDF 图像",
-      description:
-        "Visually inspect a complete PDF page in the current project, independently of the viewer and parsing. Requires a vision-enabled model. Returns a real full-page PNG, project-relative path and document ID, PDF version, page number and count, width and height in PDF points, and actual rendering scale. When the PDF matches a published source snapshot, also returns evidenceId issued by the main process for this exact rendered page; cite it when recording agent verification. Pages are 1-based. Omit page to inspect page 1. No region cropping, PDF text extraction or OCR. Read the parsed manuscript for document text.",
+      description: attachments
+        ? "Inspect one full page of a PDF explicitly attached to this user message. Use its exact project-relative path and a 1-based page number. Requires vision. Attachments do not provide verification evidence."
+        : "Visually inspect a complete PDF page in the current project, independently of the viewer and parsing. Requires a vision-enabled model. Returns a real full-page PNG, project-relative path and document ID, PDF version, page number and count, width and height in PDF points, and actual rendering scale. When the PDF matches a published source snapshot, also returns evidenceId issued by the main process for this exact rendered page; cite it when recording agent verification. Pages are 1-based. Omit page to inspect page 1. No region cropping, PDF text extraction or OCR.",
       parameters: Type.Object({
         path: Type.String({
-          description: "Project-relative PDF path; normally text/paper.pdf",
+          description: "Project-relative path of the requested PDF",
         }),
         page: Type.Optional(Type.Integer({ minimum: 1 })),
         scale: Type.Optional(
@@ -97,7 +107,7 @@ export function createPdfTools(
         };
         check();
         if (!vision) throw new Error("read_pdf 需要支持视觉输入的模型，请切换模型并启用视觉输入；不提供文本层降级。");
-        const source = await readPdfSource(root, args.path, projects);
+        const source = await readPdfSource(root, args.path, projects, attachments);
         const record = source.document;
         check();
         const pageNumber = args.page ?? 1;
@@ -151,7 +161,7 @@ export function createPdfTools(
           check();
           // 证据与实际提供的页面字节同调用签发：摘要取本次渲染的真实 PNG。
           const evidence =
-            session && source.managed
+            session && "sessionId" in session && source.managed
               ? await recordReadPdfEvidence({
                   root,
                   pdfSha256: source.sha256,
@@ -170,7 +180,9 @@ export function createPdfTools(
             pageCount: doc.pages.length,
             width: size.width,
             height: size.height,
-            source: "PDF 原文件；PDFium 渲染，未提取文本层，未使用解析稿或 OCR",
+            source: attachments
+              ? "本次指定的 PDF 附件，未核验论文来源"
+              : "PDF 原文件；PDFium 渲染，未提取文本层，未使用解析稿或 OCR",
             granularity: "页面",
             scale: actualScale,
             image: "实际 PNG 整页图，非原生 PDF 输入",

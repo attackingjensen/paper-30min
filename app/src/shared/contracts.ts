@@ -7,6 +7,7 @@ import type {
 import type { ArxivReference, ImportDiagnostic, PdfFallbackRequest } from "./arxiv.js";
 
 import type { ChatAttachment } from "./chat-input.js";
+import type { ChatSelection } from "./chat-selection.js";
 import type { DocumentTree } from "./document/tree.js";
 import type { DocumentMergeResult } from "./document/merge.js";
 import type { VerificationActorInput, VerificationPreview } from "./verification.js";
@@ -881,6 +882,7 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  preview?: string;
   thinking?: string;
   status?: "error" | "aborted" | "unsent";
   tools?: ChatTool[];
@@ -900,7 +902,7 @@ export interface ChatSession {
   messages: ChatMessage[];
   busy: boolean;
   stopping: boolean;
-  queued: string[];
+  queued: (string | { text: string; preview: string })[];
   error?: string;
   revision: number;
   compacting?: boolean;
@@ -936,6 +938,8 @@ export type AgentCommand =
       root: string;
       id: string;
       text: string;
+      tab?: string;
+      selections?: ChatSelection[];
       attachments?: ChatAttachment[];
     }
   | { type: "stop"; root: string; id: string };

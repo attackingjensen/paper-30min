@@ -65,6 +65,9 @@ export function createProjectTools(
   };
   const read = async (file: string) => {
     check();
+    const relative = path.relative(root, file).split(path.sep).join("/");
+    if (/^(?:paper\/revisions|sources)\//i.test(relative))
+      throw new Error("read 只支持普通文件。请用正文或来源工具读取受管内容。");
     const value = await service.readAgentFile(root, file, sessionId);
     check();
     try {
