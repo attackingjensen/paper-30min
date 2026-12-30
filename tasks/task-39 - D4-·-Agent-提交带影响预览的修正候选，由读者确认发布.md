@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:53Z'
-updated_date: '2026-12-30T08:02:28Z'
+updated_date: '2026-12-30T08:14:37Z'
 field_updated_at:
   status: '2026-12-30T07:53:08.018Z'
   assignee: '2026-12-30T07:53:46.014Z'
-  content: '2026-12-30T08:02:28.313Z'
+  content: '2026-12-30T08:14:37.666Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -62,4 +62,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 基线 main 5a2f133。Windows 生产 Electron 回归逐项授权、核验、旧讨论会话、成果双向跳转和迟到引用 5/5。独立受控模型对普通讨论强行返回 propose_correction，未改变正文或笔记，但首次回复后模型再次收到请求，实际 2 次、预期 1 次。将本轮意图、受限参数预检、超限与未授权的停止行为纳入回归。
+
+1886cd1、13b5779 已按暂存内容隔离检查。范围与发布回归 29/29，含连续 HTML 范围拼接、错误对象拒绝、换图、影响在确认前变化后重新核对、重复发布保护。初轮生产 Windows Electron 3/3，包括本轮 PDF 实读、拒绝及停止、重开文字候选与结构合并、其他候选随版本推进失效。继续检查独立版本推进和发布失败恢复。
 <!-- SECTION:NOTES:END -->
