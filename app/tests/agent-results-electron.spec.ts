@@ -1,0 +1,339 @@
+import { expect, test } from "@playwright/test";
+import * as fs from "node:fs/promises";
+import path from "node:path";
+import { createProject, publishSourceSnapshot } from "../src/main/project-core";
+import { choose, desktop, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
+import { model, publish, type Reply, type Request } from "./agent-fixture";
+import { selectionIds as ids, testSelectionTree } from "./fixtures/document-selection";
+
+registerDesktopFixture();
+
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+const approval = () => page.getByRole("region", { name: "确认本次操作" });
+const intent = () => page.getByLabel("本轮操作");
+const note = "notes/发现.md";
+const save = (content: string, target = note, replaceText?: string) => ({
+  tool: "save_result",
+  args: { path: target, content, replaceText },
+});
+const card = (name = "save_result") => page.locator(`[data-tool="${name}"]`).last();
+
+async function open(root: string) {
+  await choose(root);
+  await button("打开工程文件夹").click();
+  await expect(page.locator(".full-reader")).toBeVisible();
+}
+
+async function setup() {
+  const { root, manifest } = await createProject({ parent: sandbox, name: "授权成果" });
+  const tree = testSelectionTree(manifest.paper.id);
+  tree.atoms = {};
+  tree.sections[ids.section].title = "Findings";
+  tree.sentences[ids.sentence].content = [{ kind: "text", text: "The first result." }];
+  tree.sentences[ids.secondSentence].content = [{ kind: "text", text: "Second finding." }];
+  const { sourceSnapshotId } = await publishSourceSnapshot({
+    root,
+    files: { "document.html": Buffer.from("<p>Findings</p>") },
+  });
+  const revisionId = await publish(root, sourceSnapshotId, tree);
+  await open(root);
+  return { root, revisionId, file: path.join(root, note) };
+}
+
+async function select(start = 4, end = 9) {
+  const sentence = page.locator(`.full-reader [data-sentence-id="${ids.sentence}"] [data-start="0"]`);
+  await sentence.evaluate(
+    (el, [from, to]) => {
+      const node = el.firstChild!;
+      getSelection()!.setBaseAndExtent(node, from, node, to);
+    },
+    [start, end],
+  );
+  await page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "提问" }).click();
+  await expect(intent()).toHaveValue("discussion");
+}
+
+async function send(target = note, format = "note") {
+  await intent().selectOption("result");
+  await page.getByLabel("成果类型").selectOption(format);
+  await page.getByLabel("成果路径").fill(target);
+  await button("发送消息").click();
+}
+
+async function done(requests: Request[], count: number) {
+  await expect.poll(() => requests.length, { timeout: 30000 }).toBe(count);
+  await expect(button("停止回复")).toHaveCount(0, { timeout: 30000 });
+  await expect(approval()).toHaveCount(0);
+  expect(requests).toHaveLength(count);
+}
+
+test("Agent 保存原译文多选区笔记，重开后从成果卡与 Markdown 精确往返", async () => {
+  test.setTimeout(90000);
+  const { requests, close } = await model([save("# 新发现\n\n对照记录")]);
+  try {
+    const { root, revisionId, file } = await setup();
+    await select();
+    await button("中文").click();
+    await expect(page.locator(`.full-reader [data-sentence-id="${ids.sentence}"]`)).toContainText("受控译文The first", {
+      timeout: 30000,
+    });
+    await expect
+      .poll(async () =>
+        page.evaluate(
+          async ({ root, revisionId }) =>
+            (await window.desktop.query({ type: "coreTranslationRead", root, revisionId, language: "zh" })).running,
+          { root, revisionId },
+        ),
+      )
+      .toBe(false);
+    await select(0, 4);
+    await send();
+    await expect(approval()).toContainText(note, { timeout: 30000 });
+    await expect(approval()).toContainText("受控译文");
+    await expect(approval()).toContainText("新建");
+    await expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    await button("仅允许这一次").click();
+    await done(requests, 1);
+    const names = requests[0].tools.map((item) => item.function.name);
+    expect(names).toContain("save_result");
+    for (const name of ["write", "edit", "create_annotation"]) expect(names).not.toContain(name);
+    await expect(card()).toHaveAttribute("data-status", "done");
+    const text = await fs.readFile(file, "utf8");
+    expect(text.match(/paper:\/\/anchor\/v1\//g)).toHaveLength(2);
+    await desktop.close();
+    await launch();
+    await open(root);
+    await expect(card().locator(".tool-diff")).toContainText("对照记录");
+    await expect(card().locator(".tool-file")).toHaveText(note);
+    for (const [language, index, excerpt] of [
+      ["原文", 1, "first"],
+      ["中文译文", 2, "受控译文"],
+    ] as const) {
+      const result = page
+        .locator(".full-reader")
+        .getByRole("button", { name: new RegExp(`新发现 笔记 · ${language} ·`) });
+      await result.locator("..").getByRole("button", { name: "打开成果", exact: true }).click();
+      const link = page.getByRole("link", { name: "查看" + language.slice(-2) + " " + index });
+      await expect(link).toBeFocused();
+      await link.click();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Array.from(CSS.highlights.get("reader-result-target") ?? [], (range) => range.toString()),
+          ),
+        )
+        .toEqual([excerpt]);
+    }
+    expect(requests).toHaveLength(1);
+  } finally {
+    close();
+  }
+});
+
+test("Agent 读后局部替换，确认期间外改保留三方，拒绝和停止均不追加请求", async () => {
+  test.setTimeout(90000);
+  const read = { path: note };
+  const replies: Reply[] = [
+    read,
+    save("新段", note, "原段"),
+    read,
+    save("追加"),
+    save("拒绝", "notes/no.md"),
+    save("停止", "notes/no.md"),
+  ];
+  const { requests, close } = await model(replies);
+  try {
+    const { root, file } = await setup();
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "# 标题\r\n\r\n原段\r\n\r\n结尾");
+    await select();
+    await send();
+    await expect(approval()).toContainText("替换", { timeout: 30000 });
+    await expect(approval()).toContainText("-原段");
+    await button("仅允许这一次").click();
+    await done(requests, 2);
+    const updated = await fs.readFile(file, "utf8");
+    expect(updated).toMatch(/^# 标题\r\n\r\n新段/);
+    expect(updated).toContain("结尾");
+    await select();
+    await send();
+    await expect(approval()).toContainText("追加");
+    await fs.writeFile(file, "外部修改");
+    await button("仅允许这一次").click();
+    await done(requests, 4);
+    await expect(card()).toHaveAttribute("data-status", "error");
+    const conflict = card().locator(".tool-conflict");
+    for (const piece of ["新段", "外部修改", "追加"]) await expect(conflict).toContainText(piece);
+    expect(await fs.readFile(file, "utf8")).toBe("外部修改");
+    for (const [label, count] of [
+      ["拒绝并停止", 5],
+      ["停止回复", 6],
+    ] as const) {
+      await select();
+      await send("notes/no.md");
+      await expect(approval()).toBeVisible();
+      await button(label).click();
+      await done(requests, count);
+      await expect(fs.stat(path.join(root, "notes/no.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  } finally {
+    close();
+  }
+});
+
+test("Agent 讨论与分支不继承授权，越权、空参数及重复请求均终止", async () => {
+  test.setTimeout(90000);
+  const attempts: Reply[] = [
+    save("有授权"),
+    { tool: "save_result", args: {} },
+    { tool: "create_annotation", args: {} },
+    save("错路径", "notes/wrong.md"),
+    [save("首项"), save("重复")],
+  ];
+  const { requests, close } = await model(attempts);
+  try {
+    const { root, file } = await setup();
+    await select();
+    await send();
+    await expect(approval()).toContainText(note, { timeout: 30000 });
+    await button("仅允许这一次").click();
+    await done(requests, 1);
+    const before = await fs.readFile(file);
+    const session = page.getByLabel("会话", { exact: true });
+    const first = await session.inputValue();
+    await button("从此消息分支").last().click();
+    await expect(session).not.toHaveValue(first);
+    for (let i = 2; i <= 5; i++) {
+      await select();
+      if (i <= 3) await button("发送消息").click();
+      else await send();
+      await done(requests, i);
+      if (i <= 3)
+        expect(requests[i - 1].tools.map((item) => item.function.name)).not.toEqual(
+          expect.arrayContaining([i === 2 ? "save_result" : "create_annotation"]),
+        );
+      await expect(card(i === 3 ? "create_annotation" : "save_result")).toHaveAttribute("data-status", "error");
+      expect(await fs.readFile(file)).toEqual(before);
+      await expect(fs.stat(path.join(root, "notes/wrong.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  } finally {
+    close();
+  }
+});
+
+test("Agent 精解、记忆卡片与临时文件按实际路径入卡，无法定位的链接不落盘", async () => {
+  test.setTimeout(90000);
+  const entries = [
+    ["explanations/精解.md", "explanation"],
+    ["memories/回忆.markdown", "memory"],
+    ["tmp/候选.md", "note"],
+  ] as const;
+  const replies: Reply[] = [
+    ...entries.map(([target, format]) => save("# " + format, target)),
+    save("~~~代码块"),
+    save("[伪造](paper://anchor/v1/invalid)"),
+  ];
+  const { requests, close } = await model(replies);
+  try {
+    const { root, revisionId, file } = await setup();
+    let count = 0;
+    for (const [target, format] of entries) {
+      await select();
+      await send(target, format);
+      await expect(approval()).toContainText(target, { timeout: 30000 });
+      await button("仅允许这一次").click();
+      await done(requests, ++count);
+      const disk = await fs.readFile(path.join(root, target), "utf8");
+      expect(disk).toContain("# " + format);
+      expect(disk).toContain("paper://anchor/");
+      await expect(card().locator(".tool-output")).toContainText(target);
+    }
+    const result = await page.evaluate(
+      ({ root, revisionId }) => window.desktop.query({ type: "coreResultCards", root, revisionId, drafts: [] }),
+      { root, revisionId },
+    );
+    expect(result.cards.map((item) => [item.path, item.kind])).toEqual(entries.slice(0, 2));
+    for (const reason of ["代码块", "回链"]) {
+      await select();
+      await send();
+      await done(requests, ++count);
+      await expect(card()).toHaveAttribute("data-status", "error");
+      await expect(card().locator(".tool-output")).toContainText(reason);
+      await expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  } finally {
+    close();
+  }
+});
+
+test("Agent 更新时保护同一文件的未保存输入，禁止绕过本轮读取", async () => {
+  test.setTimeout(90000);
+  const { requests, close } = await model([save("已有内容"), save("跳过读取"), { path: note }, save("Agent 新段")]);
+  try {
+    const { file } = await setup();
+    await select();
+    await send();
+    await expect(approval()).toContainText(note, { timeout: 30000 });
+    await button("仅允许这一次").click();
+    await done(requests, 1);
+    const before = await fs.readFile(file, "utf8");
+    await select();
+    await send();
+    await done(requests, 2);
+    await expect(card().locator(".tool-output")).toContainText("read");
+    await select();
+    await send();
+    await expect(approval()).toContainText("Agent 新段");
+    const first = page.locator('[data-tool="save_result"]').first();
+    await first.locator("summary").click();
+    await first.locator(".tool-file").click();
+    await button("编辑").click();
+    const editor = page.locator(".markdown-editor .cm-content");
+    await editor.click();
+    await editor.press("Control+Home");
+    await editor.pressSequentially("draft");
+    await editor.dispatchEvent("compositionstart", { data: "正在输入" });
+    await button("仅允许这一次").click();
+    await done(requests, 4);
+    await expect(editor).toContainText("draft");
+    await expect(card().locator(".tool-output")).toContainText("草稿");
+    await expect(card().locator(".tool-conflict")).toContainText("Agent 新段");
+    expect(await fs.readFile(file, "utf8")).toBe(before);
+    await editor.dispatchEvent("compositionend");
+  } finally {
+    close();
+  }
+});
+
+test("Agent 提示目标路径实际归类，受管、越界和无效路径不发请求", async () => {
+  const { requests, close } = await model();
+  try {
+    const { root } = await setup();
+    await select();
+    await intent().selectOption("result");
+    await page.getByLabel("成果类型").selectOption("memory");
+    const field = page.getByLabel("成果路径");
+    await field.fill(note);
+    await expect(page.locator(".turn-action")).toContainText("按路径归为笔记");
+    await field.fill("tmp/a.md");
+    await expect(page.locator(".turn-action")).toContainText("不生成成果卡");
+    for (const value of [
+      ".paper30min/a.md",
+      "sources/a.md",
+      "paper/revisions/a.md",
+      "../outside.md",
+      "node_modules/a.md",
+      "bad.txt",
+      "",
+    ]) {
+      await field.fill(value);
+      await button("发送消息").click();
+      await expect(page.locator(".agent-error")).toBeVisible();
+      await expect(field).toHaveValue(value);
+    }
+    expect(requests).toHaveLength(0);
+    await expect(fs.stat(path.join(root, ".paper30min/a.md"))).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    close();
+  }
+});

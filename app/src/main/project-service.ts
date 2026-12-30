@@ -410,6 +410,7 @@ export class ProjectService {
     version: string | null,
     signal: AbortSignal,
     sessionId?: string,
+    beforeCommit?: () => Promise<void>,
   ): Promise<MarkdownSave> {
     return this.serialize(async () => {
       signal.throwIfAborted();
@@ -419,7 +420,7 @@ export class ProjectService {
         root,
         async (manifest) => {
           this.writablePath(manifest, relative);
-          return this.saveText(root, relative, text, version, signal);
+          return this.saveText(root, relative, text, version, signal, undefined, beforeCommit);
         },
         sessionId,
       );
@@ -610,6 +611,7 @@ export class ProjectService {
     version: string | null,
     signal?: AbortSignal,
     budget = 2 * 1024 * 1024,
+    beforeCommit?: () => Promise<void>,
   ): Promise<MarkdownSave> {
     if (
       typeof text !== "string" ||
@@ -647,6 +649,7 @@ export class ProjectService {
         try {
           await renameManaged(temporary, file, {
             beforeReplace: async () => {
+              await beforeCommit?.();
               const latest = await readCurrent();
               if (latest?.version !== version) throw new EditConflict(latest);
               signal?.throwIfAborted();
@@ -657,6 +660,7 @@ export class ProjectService {
           throw error;
         }
       } else {
+        await beforeCommit?.();
         signal?.throwIfAborted();
         try {
           await fs.link(temporary, file);

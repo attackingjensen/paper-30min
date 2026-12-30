@@ -106,6 +106,7 @@ export function MarkdownDocument({
   root,
   draft,
   pane,
+  savingResult,
   onChange,
   onSave,
   onResolve,
@@ -121,6 +122,7 @@ export function MarkdownDocument({
   root: string;
   draft: MarkdownDraft;
   pane: MarkdownView;
+  savingResult: boolean;
   onChange: () => void;
   onSave: () => void;
   onResolve: (action: "save" | "discard") => void;
@@ -147,7 +149,7 @@ export function MarkdownDocument({
     clearTimeout(positionTimer.current);
     positionTimer.current = setTimeout(flushPosition, 180);
   }, [flushPosition]);
-  const readOnly = /^sources\//i.test(draft.path);
+  const readOnly = savingResult || /^sources\//i.test(draft.path);
   const editing = !readOnly && pane.mode !== "read";
   const ready = !draft.loading && !!draft.file;
   useLayoutEffect(() => {
@@ -335,7 +337,7 @@ export function MarkdownDocument({
     <section className="markdown-document">
       <div className="markdown-actions">
         {readOnly ? (
-          <span className="tw:text-muted">只读出处字典</span>
+          <span className="tw:text-muted">{savingResult ? "Agent 正在保存…" : "只读出处字典"}</span>
         ) : (
           <div className="switch" role="group" aria-label="Markdown 视图">
             {(

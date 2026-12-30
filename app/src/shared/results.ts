@@ -37,6 +37,18 @@ export interface ResultCard {
   occurrences: (ResultLocation & { ordinal: number })[];
 }
 
+export function resultKind(relativePath: string): ResultCard["kind"] {
+  // 工程内相对路径使用正斜杠；只按首级目录归类。
+  const folder = relativePath.split("/")[0];
+  return folder === "notes"
+    ? "note"
+    : folder === "explanations"
+      ? "explanation"
+      : folder === "memories"
+        ? "memory"
+        : "markdown";
+}
+
 export const resultIssues = {
   invalid: "链接格式或版本无效",
   "wrong-paper": "链接属于另一篇论文",

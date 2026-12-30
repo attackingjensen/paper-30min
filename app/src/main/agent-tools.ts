@@ -60,7 +60,7 @@ export function createProjectTools(
   current: CurrentAgentTurn,
 ): ToolDefinition[] {
   const { root, sessionId } = project;
-  const reads = new WeakMap<AgentTurn, Map<string, AgentFile>>();
+
   const key = (file: string) => path.resolve(file).toLowerCase();
   const check = (signal?: AbortSignal) => {
     signal?.throwIfAborted();
@@ -76,9 +76,8 @@ export function createProjectTools(
     } catch {
       throw new Error("read 当前支持 UTF-8 文本，二进制材料请在阅读器中查看。");
     }
-    const baselines = reads.get(turn) ?? new Map<string, AgentFile>();
-    baselines.set(key(file), value);
-    reads.set(turn, baselines);
+    turn.reads ??= new Map();
+    turn.reads.set(key(file), value);
     return value.bytes;
   };
   const write = async (
@@ -113,7 +112,7 @@ export function createProjectTools(
     if (turn !== current()) throw new Error("本轮请求已结束。");
     const saved = await service.writeAgentFile(root, file, content, version, signal, sessionId);
     if (!saved.saved) return conflict(saved.file);
-    reads.get(turn)?.delete(key(file));
+    turn.reads?.delete(key(file));
     return { path: target, patch: patch.slice(0, 50000) };
   };
   const reader = createReadToolDefinition(root, {
@@ -159,7 +158,7 @@ export function createProjectTools(
                     check(signal);
                   },
                   readFile: async (file: string) => {
-                    baseline = reads.get(turn)?.get(key(file));
+                    baseline = turn.reads?.get(key(file));
                     if (!baseline) throw new Error("edit 前必须先 read 文件。");
                     return baseline.bytes;
                   },
@@ -168,7 +167,7 @@ export function createProjectTools(
         const result = await native.execute(id, args, signal, update, context);
         if (!prepared) throw new Error("未生成文件变更。");
         const kind = definition.name === "write" ? "write" : "edit";
-        baseline ??= reads.get(turn)?.get(key(prepared.file));
+        baseline ??= turn.reads?.get(key(prepared.file));
         change = await write(turn, kind, prepared.file, prepared.content, baseline, controller);
         return redactData({ ...result, details: { ...result.details, change } }, secrets);
       } catch (error) {
