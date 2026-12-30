@@ -623,6 +623,10 @@ export class ProjectService {
     const current = await readCurrent();
     if ((current?.version ?? null) !== version) return { saved: false, file: current };
     if (current && text === current.text) return { saved: true, file: current };
+    if (!current) {
+      await beforeCommit?.();
+      signal?.throwIfAborted();
+    }
     let parent = root;
     for (const part of path.posix.dirname(relative).split("/")) {
       if (part === ".") continue;

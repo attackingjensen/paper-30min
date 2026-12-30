@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { writeFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { desktop, launch, page, registerDesktopFixture } from "./desktop-fixture";
@@ -334,6 +335,101 @@ test("Agent 追加后已打开的干净编辑视图刷新并可继续输入", as
     await editor.press("Control+Home");
     await editor.pressSequentially("edit");
     await expect.poll(() => fs.readFile(file, "utf8")).toBe("edit" + after);
+  } finally {
+    close();
+  }
+});
+
+for (const [name, args] of [
+  ["越界偏移", { offset: 9999 }],
+  ["零行读取", { limit: 0 }],
+] as const) {
+  test(`Agent ${name}后无法更新未读的已有文件`, async () => {
+    const { requests, close } = await model([{ tool: "read", args: { path: note, ...args } }, save("未读提案")]);
+    try {
+      const { file } = await setup();
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, "原始笔记");
+      await select();
+      await send();
+      await expect(card()).toHaveAttribute("data-status", "error", { timeout: 30000 });
+      await done(requests, 2);
+      await expect(card("read")).toHaveAttribute("data-status", "error");
+      await expect(card().locator(".tool-output")).toContainText("read");
+      expect(await fs.readFile(file, "utf8")).toBe("原始笔记");
+    } finally {
+      close();
+    }
+  });
+}
+
+test("Agent 确认新建嵌套成果时正文已更新，不留下目录或文件", async () => {
+  const target = "notes/new-result/nested/发现.md";
+  const { requests, close } = await model([save("旧版嵌套提案", target)]);
+  try {
+    const { root, revisionId } = await setup();
+    const directory = path.join(root, "notes/new-result");
+    await select();
+    await send(target);
+    await expect(approval()).toContainText("旧版嵌套提案", { timeout: 30000 });
+    await expect(fs.stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    await openCorrection(page, ids.unit);
+    const editor = page.locator(".correction-host .correction-text");
+    await editor.fill((await editor.inputValue()).replace("first", "changed"));
+    await button("预览修正").click();
+    await button("确认发布").click();
+    await expect(page.locator(".full-reader")).not.toHaveAttribute("data-revision-id", revisionId);
+    await button("仅允许这一次").click();
+    await done(requests, 1);
+    await expect(card()).toHaveAttribute("data-status", "error");
+    await expect(card().locator(".tool-output")).toContainText("变化");
+    await expect(card().locator(".tool-conflict")).toContainText("旧版嵌套提案");
+    await expect(fs.stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    close();
+  }
+});
+
+test("Agent 可读取空文件、按行读取并在后续读取失败时沿用有效基线", async () => {
+  let file: string;
+  let before: string;
+  const { requests, close } = await model([
+    { path: note },
+    save("首条观察"),
+    { tool: "read", args: { path: note, offset: 3, limit: 1 } },
+    () => {
+      writeFileSync(file, "外部临时修改");
+      return { tool: "read", args: { path: note, offset: 9999 } };
+    },
+    () => {
+      writeFileSync(file, before);
+      return save("第二条观察");
+    },
+  ]);
+  try {
+    file = (await setup()).file;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "");
+    await select();
+    await send();
+    await expect(approval()).toContainText("首条观察", { timeout: 30000 });
+    await button("仅允许这一次").click();
+    await done(requests, 2);
+    await expect(card("read")).toHaveAttribute("data-status", "done");
+    before = await fs.readFile(file, "utf8");
+    expect(before).toContain("首条观察");
+    await select();
+    await send();
+    await expect(approval()).toContainText("第二条观察", { timeout: 30000 });
+    await expect(card("read")).toHaveAttribute("data-status", "error");
+    const validRead = page.locator('[data-tool="read"]').nth(1);
+    await expect(validRead).toHaveAttribute("data-status", "done");
+    await expect(validRead.locator(".tool-output")).toContainText("paper://anchor/");
+    await button("仅允许这一次").click();
+    await done(requests, 5);
+    const after = await fs.readFile(file, "utf8");
+    expect(after.startsWith(before)).toBe(true);
+    expect(after).toContain("第二条观察");
   } finally {
     close();
   }
