@@ -48,7 +48,9 @@ export async function prepareDocumentCorrections(input: CorrectionRequest) {
   return { root, revision, base, sourceBase, result, assets };
 }
 
-export async function publishDocumentCorrections(input: CorrectionRequest & { hooks?: ProjectCommitHooks }) {
+export async function publishDocumentCorrections(
+  input: CorrectionRequest & { hooks?: ProjectCommitHooks; candidateId?: string },
+) {
   const { root, revision, sourceBase, result, assets } = await prepareDocumentCorrections(input);
   const files: Record<string, Uint8Array | { bytes: Uint8Array; mime?: string }> = {
     "document.json": json(result.document),
@@ -66,7 +68,11 @@ export async function publishDocumentCorrections(input: CorrectionRequest & { ho
       sourceSnapshotId: revision.sourceSnapshotId,
       revisionId: input.revisionId,
       files,
-      metadata: { normalizationVersion: 1, operation: "local-correction" },
+      metadata: {
+        normalizationVersion: 1,
+        operation: "local-correction",
+        ...(input.candidateId && { candidateId: input.candidateId }),
+      },
     },
     input.hooks,
   );

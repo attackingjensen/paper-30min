@@ -299,7 +299,7 @@ interface VerificationTarget {
   anchor: unknown;
 }
 
-async function resolveVerification(input: VerificationTarget) {
+export async function resolveVerification(input: VerificationTarget) {
   const { root, revision, documents } = await readCurrentContent(input.root, input.expectedRevisionId);
   const tree = documents.document;
   const anchor = parseDocumentAnchor(tree, input.anchor);

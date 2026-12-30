@@ -962,6 +962,20 @@ export async function listSourceSnapshots(root: string): Promise<SourceSnapshotR
   return snapshots.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+export async function publishedCorrection(root: string, revisionId: string, candidateId: string) {
+  const { manifest } = await readManifest(root);
+  const visited = new Set<string>();
+  let current = manifest.paper.currentRevision;
+  while (current) {
+    if (visited.has(current)) throw new Error("正文版本链存在循环。");
+    visited.add(current);
+    if (current === revisionId) return (await loadRevision(root, manifest, current)).candidateId === candidateId;
+    const { value } = await readManagedJson(root, `.paper30min/revisions/${current}/revision.json`, "revision 元数据");
+    current = parseRevision(value, manifest, current).baseRevision;
+  }
+  return false;
+}
+
 export async function readRevision(root: string, revisionId: string) {
   root = await canonicalRoot(root);
   const { manifest } = await readManifest(root);

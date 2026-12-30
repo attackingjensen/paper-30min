@@ -213,6 +213,15 @@ export type CoreCommand =
       revisionId: string;
       tree: "document" | "source-base";
     }
+  | { type: "coreCorrectionReview"; root: string; candidateId: string; refresh?: boolean }
+  | ({ type: "coreCorrectionDecide"; root: string; candidateId: string } & (
+      | { action: "reject" }
+      | {
+          action: "publish";
+          expectedImpact: import("./document/correction.js").CorrectionPreview["impact"];
+          confirmed: string[];
+        }
+    ))
   | {
       type: "coreCorrectionPreview";
       root: string;
@@ -700,6 +709,8 @@ const coreOperations = {
   coreReadRevision: "query",
   coreReadRevisionContext: "query",
   coreReadDocument: "query",
+  coreCorrectionReview: "query",
+  coreCorrectionDecide: "command",
   coreCorrectionPreview: "query",
   coreCorrectionPublish: "command",
   coreMergePublish: "command",
@@ -791,6 +802,7 @@ interface QueryResults {
   coreReadRevision: ProjectRevisionRecord;
   coreReadRevisionContext: ProjectRevisionContext;
   coreReadDocument: DocumentTree;
+  coreCorrectionReview: import("./correction-review.js").CorrectionReview;
   coreCorrectionPreview: import("./document/correction.js").CorrectionPreview;
   coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string; warnings: ImportDiagnostic[] };
   corePdfTasks: PdfParseTaskRecord[];

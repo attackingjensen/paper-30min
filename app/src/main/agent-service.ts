@@ -40,6 +40,7 @@ import { createPdfTools, createSourcePdfTool } from "./pdf-tools.js";
 import { createDocumentTool } from "./document-tool.js";
 import { createSourceTools } from "./source-tools.js";
 import { SourceReadTask } from "./source-task.js";
+import { createCorrectionTool, proposalSchema } from "./agent-correction.js";
 import { createVerificationTool, verificationAnchor } from "./agent-verification.js";
 import type { AgentTurn, CurrentAgentTurn } from "./agent-turn.js";
 import { chatMaterials, prepareChatInput } from "./chat-materials.js";
@@ -143,6 +144,7 @@ function failure(message?: string) {
 }
 
 // Bound cancellation independently of provider stream progress, and sanitize failures before Pi persists them.
+const correctionBlocked = "未提交修正候选。请先授权本轮原文选区，单独提交一项有效修正。";
 function guardedStream(
   stream: StreamFunction,
   config: {
@@ -213,6 +215,7 @@ function guardedStream(
               ...message,
               toolsAdded: message.toolsAdded.filter((tool) => {
                 if (tool.name === "read_pdf") return config.attachments?.size !== 0;
+                if (tool.name === "propose_correction") return turn?.intent?.kind === "correction";
                 if (tool.name === "verify_source_pdf") return !!verificationAnchor(turn);
                 return true;
               }),
@@ -251,7 +254,29 @@ function guardedStream(
               ? "context_length_exceeded：上下文超过模型窗口，请压缩后继续。"
               : failure(event.error.errorMessage);
             terminal = true;
-          } else if (event.type === "done") terminal = true;
+          } else if (event.type === "done") {
+            terminal = true;
+            const calls = event.message.content.filter((block) => block.type === "toolCall");
+            const proposal = calls.find((call) => call.name === "propose_correction");
+            if (
+              proposal &&
+              (config.current()?.intent?.kind !== "correction" ||
+                calls.length !== 1 ||
+                event.reason === "length" ||
+                !proposalSchema.Check(proposal.arguments))
+            ) {
+              output.push({
+                type: "error",
+                reason: "error",
+                error: {
+                  ...redactData(event.message, config.secrets),
+                  stopReason: "error",
+                  errorMessage: correctionBlocked,
+                },
+              });
+              break;
+            }
+          }
           output.push(redactData(event, config.secrets));
         }
       } catch {
@@ -366,8 +391,8 @@ export class AgentService {
                   id: block.id,
                   name: block.name,
                   arguments: block.arguments,
-                  status: "aborted",
-                  output: "工具未完成",
+                  status: m.errorMessage === correctionBlocked ? "error" : "aborted",
+                  output: m.errorMessage === correctionBlocked ? correctionBlocked : "工具未完成",
                 };
                 pending.set(block.id, tool);
                 return [tool];
@@ -540,6 +565,7 @@ export class AgentService {
           ...createSourceTools(() => c.turn?.source, selected.vision === true, secrets),
           createSourcePdfTool(() => c.turn?.source, selected.vision === true, secrets),
           createVerificationTool(current, secrets),
+          createCorrectionTool(current, secrets),
           ...files.filter((tool) => tool.name === "read"),
         ]
       : files;
@@ -696,7 +722,8 @@ export class AgentService {
         }
       }
       if (event.type === "message_end" && event.message.role === "assistant" && event.message.stopReason === "error")
-        c.state.error = failure(event.message.errorMessage);
+        c.state.error =
+          event.message.errorMessage === correctionBlocked ? correctionBlocked : failure(event.message.errorMessage);
     });
   }
   async dispatch(command: SessionCommand, readSettings: ReadSettings) {
