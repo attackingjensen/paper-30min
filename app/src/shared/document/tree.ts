@@ -130,7 +130,7 @@ export const AtomNodeSchema = Type.Union([
     { additionalProperties: false },
   ),
 ]);
-const AssetReferenceSchema = Type.Object(
+export const AssetReferenceSchema = Type.Object(
   {
     path: Type.String(),
     sha256: Type.String({ pattern: "^[a-f0-9]{64}$" }),
@@ -143,6 +143,16 @@ const blockFields = {
   sectionId: IdSchema,
   sourceAliases: SourceAliasesSchema,
 };
+export const FigureBlockSchema = Type.Object(
+  {
+    ...blockFields,
+    kind: Type.Literal("figure"),
+    asset: Type.Union([AssetReferenceSchema, Type.Null()]),
+    captionUnitId: Type.Union([IdSchema, Type.Null()]),
+    warning: Type.Optional(Type.String({ minLength: 1 })),
+  },
+  { additionalProperties: false },
+);
 const BlockNodeSchema = Type.Union([
   Type.Object(
     {
@@ -152,16 +162,7 @@ const BlockNodeSchema = Type.Union([
     },
     { additionalProperties: false },
   ),
-  Type.Object(
-    {
-      ...blockFields,
-      kind: Type.Literal("figure"),
-      asset: Type.Union([AssetReferenceSchema, Type.Null()]),
-      captionUnitId: Type.Union([IdSchema, Type.Null()]),
-      warning: Type.Optional(Type.String({ minLength: 1 })),
-    },
-    { additionalProperties: false },
-  ),
+  FigureBlockSchema,
   Type.Object(
     {
       ...blockFields,

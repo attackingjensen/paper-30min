@@ -42,7 +42,7 @@ import { createSourceTools } from "./source-tools.js";
 import { SourceReadTask } from "./source-task.js";
 import { createCorrectionTool, proposalSchema } from "./agent-correction.js";
 import { createVerificationTool, verificationAnchor } from "./agent-verification.js";
-import type { AgentTurn, CurrentAgentTurn } from "./agent-turn.js";
+import { ActionRejected, type AgentTurn, type CurrentAgentTurn } from "./agent-turn.js";
 import { chatMaterials, prepareChatInput } from "./chat-materials.js";
 import { splitDocumentContext, type ChatAttachment } from "../shared/chat-input.js";
 import { ProductSkills } from "./product-skills.js";
@@ -135,10 +135,14 @@ function thinkingOf(message: { content: unknown }) {
     : "";
 }
 
+const deniedAction = "paper30min.action-denied";
 const denied = "未提交本次操作。请仅使用本轮授权的工具与选区，单独提交一项有效修改。";
 
+function actionDenied(message: AssistantMessage) {
+  return message.diagnostics?.some((diagnostic) => diagnostic.type === deniedAction);
+}
+
 function failure(message?: string) {
-  if (message === denied) return denied;
   if (/context.{0,30}(length|window|limit)|too many tokens|maximum context/i.test(message ?? ""))
     return "context_length_exceeded：上下文超过模型窗口，请压缩后继续。";
   if (/401|403|authentication|api.key|模型认证失败/i.test(message ?? ""))
@@ -283,6 +287,7 @@ function guardedStream(
                   ...redactData(event.message, config.secrets),
                   stopReason: "error",
                   errorMessage: denied,
+                  diagnostics: [{ type: deniedAction, timestamp: Date.now() }],
                 },
               });
               break;
@@ -384,6 +389,7 @@ export class AgentService {
       if (m.role !== "user" && m.role !== "assistant") continue;
       // Provider IDs may repeat in later turns; results belong to preceding calls.
       pending.clear();
+      const blocked = m.role === "assistant" && actionDenied(m);
       const status =
         m.role === "assistant" && ["error", "aborted"].includes(m.stopReason)
           ? (m.stopReason as "error" | "aborted")
@@ -402,8 +408,8 @@ export class AgentService {
                   id: block.id,
                   name: block.name,
                   arguments: block.arguments,
-                  status: m.errorMessage === denied ? "error" : "aborted",
-                  output: m.errorMessage === denied ? denied : "工具未完成",
+                  status: blocked ? "error" : "aborted",
+                  output: blocked ? denied : "工具未完成",
                 };
                 pending.set(block.id, tool);
                 return [tool];
@@ -733,7 +739,7 @@ export class AgentService {
         }
       }
       if (event.type === "message_end" && event.message.role === "assistant" && event.message.stopReason === "error")
-        c.state.error = failure(event.message.errorMessage);
+        c.state.error = actionDenied(event.message) ? denied : failure(event.message.errorMessage);
     });
   }
   async dispatch(command: SessionCommand, readSettings: ReadSettings) {
@@ -829,7 +835,7 @@ export class AgentService {
     this.emit(c);
     try {
       const allowed = await answer.promise;
-      if (allowed === false) throw new Error("读者已拒绝本次操作。");
+      if (allowed === false) throw new ActionRejected();
       if (!allowed || lifetime.aborted || c.state.stopping || this.closing) throw new Error("任务已停止。");
       await checkProject();
     } finally {

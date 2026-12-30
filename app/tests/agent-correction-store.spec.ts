@@ -156,6 +156,31 @@ test("Agent 原文候选核对本轮 HTML 连续覆盖，关联变化阻止旧�
   await expect(decideCandidate(publish)).rejects.toThrow();
 });
 
+test("Agent 重新计算编号的损坏候选也不能越过命令、影响和证据校验", async () => {
+  const { root, turn, propose, revisionId } = await setup(test.info().outputPath("project"));
+  turn.intent = { kind: "correction", basis: "local" };
+  const result = await propose({
+    edit: { type: "unit-text", unitId: ids.secondUnit, start: 0, expected: "Next unit.", text: "Long unit." },
+  });
+  if (result.failed) throw new Error("未生成候选");
+  const directory = path.join(root, ".paper30min/corrections");
+  const { candidate } = JSON.parse(await fs.readFile(path.join(directory, result.candidateId + ".json"), "utf8"));
+  for (const invalid of [
+    { edit: { type: "unit-delete", unitId: ids.secondUnit, expected: "Next unit." } },
+    { impact: { ...candidate.impact, annotations: -1 } },
+    { evidence: [{ coverage: null }] },
+    { identity: { ...candidate.identity, sessionId: null } },
+  ]) {
+    const changed = { ...candidate, ...invalid };
+    const candidateId = createHash("sha256").update(JSON.stringify(changed)).digest("hex");
+    await fs.writeFile(path.join(directory, candidateId + ".json"), JSON.stringify({ candidate: changed }), {
+      flag: "wx",
+    });
+    await expect(reviewCandidate({ root, candidateId }, false)).rejects.toThrow("候选记录已损坏");
+  }
+  expect(await readCurrentRevisionId(root)).toBe(revisionId);
+});
+
 test("Agent 换图只接受与目标匹配的实际资产，拒绝后不能发布，其他候选独立", async () => {
   const { root, turn, propose, revisionId, figure, reads } = await setup(test.info().outputPath("project"));
   const edit = { type: "figure-asset" as const, blockId: figure, sha256: asset.sha256 };

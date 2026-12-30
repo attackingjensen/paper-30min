@@ -18,6 +18,7 @@ import {
 } from "./project-core.js";
 import { previewDocumentCorrections, verifyCorrectionImpact } from "./correction-preview.js";
 import { publishDocumentCorrections } from "./document/correction.js";
+import { correctionRecord, correctionReceipt } from "./correction-record.js";
 import { verifyEvidenceFiles } from "./correction-evidence.js";
 import type { StoredEdit } from "./correction-scope.js";
 
@@ -125,24 +126,21 @@ export function saveCandidate(root: string, candidate: Candidate, active: () => 
 async function load({ root, candidateId }: Address) {
   if (typeof candidateId !== "string" || !/^[a-f0-9]{64}$/.test(candidateId)) throw new Error("修正候选编号无效。");
   const { value } = await readManagedJson(root, `${folder}/${candidateId}.json`, "修正候选");
-  const record = value as RecordFile;
+  if (!correctionRecord.Check(value)) throw new Error("修正候选记录已损坏。");
+  const record: RecordFile = value;
+  const { candidate } = record;
+  const { edit, identity, change } = candidate;
   if (
-    !record?.candidate ||
-    correctionDigest(record.candidate) !== candidateId ||
-    !record.candidate.identity ||
-    !record.candidate.change ||
-    typeof record.candidate.change.title !== "string" ||
-    typeof record.candidate.change.before !== "string" ||
-    typeof record.candidate.change.after !== "string" ||
-    !Array.isArray(record.candidate.evidence) ||
-    !record.candidate.impact ||
-    !record.candidate.edit ||
-    record.candidate.identity.revisionId !== record.candidate.baseRevision ||
-    (record.decision !== undefined &&
-      (!record.decision ||
-        !["failed", "rejected"].includes(record.decision.status) ||
-        typeof record.decision.reason !== "string" ||
-        !record.decision.reason))
+    correctionDigest(candidate) !== candidateId ||
+    identity.revisionId !== candidate.baseRevision ||
+    candidate.revisionId === candidate.baseRevision ||
+    candidate.evidence.some(
+      ({ evidenceId: _id, contentSha256: _hash, coverage: _coverage, ...owner }) => !isDeepStrictEqual(owner, identity),
+    ) ||
+    (edit.type === "unit-merge" && edit.unitIds.length !== edit.expected.length) ||
+    (edit.type === "figure-asset"
+      ? change.images?.figure.id !== edit.blockId || !isDeepStrictEqual(change.images.replacement, edit.asset)
+      : !!change.images)
   )
     throw new Error("修正候选记录已损坏。");
   const { projectId, paperId, sourceSnapshotId } = record.candidate.identity;
@@ -167,7 +165,10 @@ export async function reviewCandidate(address: Address, refresh: boolean): Promi
   if (decision?.status === "rejected") return { ...review, ...decision };
   if ((await readCurrentRevisionId(root)) !== baseRevision) {
     const receipt = (await readPublishedRevision(root, revisionId))?.agentCorrection;
-    if (receipt?.candidateId === candidateId) return { ...review, impact: receipt.impact, status: "published" };
+    if (receipt?.candidateId === candidateId) {
+      if (!correctionReceipt.Check(receipt)) throw new Error("修正发布记录已损坏。");
+      return { ...review, impact: receipt.impact, status: "published" };
+    }
     return { ...review, status: "stale", reason: "正文版本已变化，请重新选取原文并发起修正。" };
   }
   if (refresh) {

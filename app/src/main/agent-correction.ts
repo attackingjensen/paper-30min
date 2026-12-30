@@ -1,7 +1,7 @@
 import { defineTool, type AgentToolResult } from "@earendil-works/pi-coding-agent";
 import Schema from "typebox/schema";
 import { isDeepStrictEqual } from "node:util";
-import { requireTurn, type CurrentAgentTurn } from "./agent-turn.js";
+import { actionFailure, requireTurn, type CurrentAgentTurn } from "./agent-turn.js";
 import { requireSourceTask } from "./source-task.js";
 import { redact, redactData } from "./agent-tools.js";
 import { readCurrentContent } from "./project-core.js";
@@ -93,16 +93,11 @@ export function createCorrectionTool(current: CurrentAgentTurn, secrets: string[
           details: { failed: false, candidateId },
         };
       } catch (error) {
-        const reason =
-          error instanceof Error && error.name !== "AbortError"
-            ? error.message
-            : signal?.aborted
-              ? "任务已停止。"
-              : String(error);
+        const { aborted, reason } = actionFailure(error, signal);
         return {
           terminate: true,
           content: [{ type: "text" as const, text: redact("未提交修正候选。" + reason, secrets) }],
-          details: { failed: true, aborted: reason === "任务已停止。" },
+          details: { failed: true, aborted },
         };
       }
     },
