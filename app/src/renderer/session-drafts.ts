@@ -1,3 +1,4 @@
+import type { AgentIntent } from "../shared/contracts";
 import type { ChatAttachment } from "../shared/chat-input";
 import type { ChatSelection, SelectionQuestion } from "../shared/chat-selection";
 
@@ -8,6 +9,7 @@ export interface SelectionRange {
 }
 
 interface Composer {
+  intent?: AgentIntent;
   active: string;
   text: string;
   attachments: ChatAttachment[];
@@ -36,7 +38,7 @@ export class SessionDrafts {
   }
 
   select(active: string) {
-    this.show(this.drafts.get(active) ?? emptyDraft(active));
+    this.save({ ...(this.drafts.get(active) ?? emptyDraft(active)), intent: undefined });
   }
 
   detached(sessions: readonly { id: string }[]) {
@@ -49,7 +51,10 @@ export class SessionDrafts {
     this.show(view);
   }
 
-  edit(change: Partial<Pick<Composer, "text" | "attachments">>, replaced?: Pick<SelectionRange, "from" | "to">) {
+  edit(
+    change: Partial<Pick<Composer, "text" | "attachments" | "intent">>,
+    replaced?: Pick<SelectionRange, "from" | "to">,
+  ) {
     const view = { ...this.current, ...change };
     const { text, selections } = this.current;
     if (selections.length && view.text !== text) {
@@ -67,6 +72,7 @@ export class SessionDrafts {
         return [];
       });
     }
+    if (view.selections.length !== selections.length) view.intent = undefined;
     this.save(view);
   }
 
@@ -78,6 +84,7 @@ export class SessionDrafts {
     this.save({
       ...this.current,
       text: next,
+      intent: undefined,
       selections: [...selections, { from: text.length, to: next.length, reference: action.reference }],
     });
   }
@@ -102,6 +109,6 @@ export class SessionDrafts {
   sent(submitted: Composer) {
     if (this.drafts.get(submitted.active) !== submitted) return;
     this.drafts.delete(submitted.active);
-    if (this.current === submitted) this.select(submitted.active);
+    if (this.current === submitted) this.show(emptyDraft(submitted.active));
   }
 }
