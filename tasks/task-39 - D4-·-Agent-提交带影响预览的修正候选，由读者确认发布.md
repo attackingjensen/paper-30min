@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:53Z'
-updated_date: '2026-12-30T08:30:26Z'
+updated_date: '2026-12-30T09:59:10Z'
 field_updated_at:
   status: '2026-12-30T07:53:08.018Z'
   assignee: '2026-12-30T07:53:46.014Z'
-  content: '2026-12-30T08:30:26.543Z'
+  content: '2026-12-30T09:59:10.512Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -66,4 +66,6 @@ workflow_history:
 1886cd1、13b5779 已按暂存内容隔离检查。范围与发布回归 29/29，含连续 HTML 范围拼接、错误对象拒绝、换图、影响在确认前变化后重新核对、重复发布保护。初轮生产 Windows Electron 3/3，包括本轮 PDF 实读、拒绝及停止、重开文字候选与结构合并、其他候选随版本推进失效。继续检查独立版本推进和发布失败恢复。
 
 独立复核发现发布时新批注计数、解析 PDF 的父原件和图像页需补验。受控版本目录被占用时，发布失败不改 current，重开后用原候选重新确认成功。非本轮的核验、写文件、编辑、脚本原各续问一次，修复后 4/4 只发起一次请求。870eb71 将已确认影响绑定至发布版本，实测额外批注从 0 到 1 后历史计数仍为 1。生产 Electron 对照 PDF 实际原页恢复图片，移走父级原始 PDF 后旧候选失效，恢复后重新核对可发布。
+
+PR #241，独立验收通过。Windows 生产构建对照基线 5a2f133 与候选 1e77584。独立探针基线 1/1、候选 3/3，普通讨论遭越权工具请求时从两次模型调用降为一次。跨轮 PDF 证据、相同摘录错误位置被拒。占用版本目录导致发布失败后，重开可查看原因和候选，重新逐项确认后发布新版本，批注、核验和译文呈预期状态，PDF 摘要不变。移动段落保留节点与有效关联。npm run test:electron -- agent-correction-electron.spec.ts --workers=1 通过 7/7；npm run test:fast -- agent-correction.spec.ts agent-correction-store.spec.ts --workers=1 通过 5/5。使用本地受控服务和夹具。托管 Windows 已通过。Ubuntu 首次 project-changes.spec.ts:78 通知合并计数异常，同项本机连续复跑 10/10，已原提交重跑失败作业。
 <!-- SECTION:NOTES:END -->
