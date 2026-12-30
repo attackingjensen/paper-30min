@@ -1,10 +1,36 @@
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import type { DocumentTree } from "../shared/document/tree.js";
-import type { SourceReadEvidence } from "../shared/source-evidence.js";
+import type { SourceSnapshotRecord } from "../shared/contracts.js";
+import type { PdfReadCoverage, SourceReadEvidence } from "../shared/source-evidence.js";
 import type { StoredEdit } from "./correction-scope.js";
-import { readSourceSnapshotFile } from "./project-core.js";
-import { resolveVerification } from "./pdf/verification.js";
+import { readSourceSnapshot, readSourceSnapshotFile } from "./project-core.js";
+import { originalPdfSnapshotId, resolveVerification } from "./pdf/verification.js";
 import type { SourceReadTask } from "./source-task.js";
+
+function matchesPdfPage(coverage: PdfReadCoverage, pdf: SourceSnapshotRecord) {
+  return (
+    pdf.kind === "pdf" &&
+    coverage.pdfSnapshotId === pdf.sourceSnapshotId &&
+    coverage.path === pdf.path + "/paper.pdf" &&
+    coverage.pageCount === pdf.pageCount &&
+    coverage.fileSha256 === pdf.sha256 &&
+    pdf.files.some((file) => file.path === "paper.pdf" && file.sha256 === coverage.fileSha256)
+  );
+}
+
+export async function verifyEvidenceFiles(root: string, source: SourceSnapshotRecord, evidence: SourceReadEvidence[]) {
+  if (!evidence.length) return;
+  const snapshot = await readSourceSnapshot(root, originalPdfSnapshotId(source) ?? source.sourceSnapshotId);
+  const files = new Map(snapshot.files.map((file) => [snapshot.path + "/" + file.path, file.sha256]));
+  for (const { coverage } of evidence) {
+    if (
+      coverage.method === "pdf-page"
+        ? !matchesPdfPage(coverage, snapshot)
+        : files.get(coverage.path) !== coverage.fileSha256
+    )
+      throw new Error("本轮证据对应的原始文件已变化，请重新查阅固定来源。");
+  }
+}
 
 function htmlTargets(html: string, aliases: Set<string>) {
   const locations = new Map<string, { startOffset: number; endOffset: number } | null>();
@@ -36,33 +62,34 @@ export async function correctionEvidence(
   const mismatch = new Error("本轮证据没有覆盖指定对象，或包含无关范围。请核对固定来源。");
   if (edit.type === "figure-asset") {
     const block = sourceBase.blocks.find((block) => block.id === edit.blockId);
+    if (block?.kind !== "figure" || block.asset?.sha256 !== edit.asset.sha256) throw mismatch;
     if (
-      block?.kind !== "figure" ||
-      block.asset?.sha256 !== edit.asset.sha256 ||
-      !evidence.every(({ coverage }) => coverage.method === "asset-visual" && coverage.fileSha256 === edit.asset.sha256)
+      evidence.every(({ coverage }) => coverage.method === "asset-visual" && coverage.fileSha256 === edit.asset.sha256)
     )
-      throw mismatch;
-    return evidence;
+      return evidence;
   }
   const units =
     edit.type === "unit-merge"
       ? edit.unitIds
       : edit.type === "unit-move"
         ? [edit.unitId, edit.beforeUnitId ?? edit.afterUnitId!]
-        : [edit.unitId];
+        : edit.type === "unit-text"
+          ? [edit.unitId]
+          : [];
   const covered = evidence.map((item) => item.coverage);
   if (covered.every((item) => item.method === "pdf-page")) {
     const pages = new Set<number>();
-    for (const unitId of units) {
-      const { scope, pageFacts } = await resolveVerification({
+    const anchors =
+      edit.type === "figure-asset"
+        ? [{ kind: "block", blockId: edit.blockId }]
+        : units.map((unitId) => ({ kind: "unit", unitId }));
+    for (const anchor of anchors) {
+      const { scope, pageFacts, pdf } = await resolveVerification({
         root: task.root,
         expectedRevisionId: task.identity.revisionId,
-        anchor: { kind: "unit", unitId },
+        anchor,
       });
-      if (
-        pageFacts.some((range) => !range.length) ||
-        covered.some((item) => item.pdfSnapshotId !== scope.pdfSnapshotId)
-      )
+      if (pageFacts.some((range) => !range.length) || covered.some((item) => !matchesPdfPage(item, pdf)))
         throw mismatch;
       for (const page of scope.pages) pages.add(page);
     }
@@ -71,7 +98,7 @@ export async function correctionEvidence(
       [...pages].some((page) => !covered.some((item) => item.page === page))
     )
       throw mismatch;
-  } else if (covered.every((item) => item.method === "html-text")) {
+  } else if (units.length && covered.every((item) => item.method === "html-text")) {
     const snapshot = await task.snapshot(signal);
     const { bytes, record } = await readSourceSnapshotFile(
       task.root,

@@ -18,6 +18,7 @@ import {
 } from "./project-core.js";
 import { previewDocumentCorrections, verifyCorrectionImpact } from "./correction-preview.js";
 import { publishDocumentCorrections } from "./document/correction.js";
+import { verifyEvidenceFiles } from "./correction-evidence.js";
 import type { StoredEdit } from "./correction-scope.js";
 
 const folder = ".paper30min/corrections";
@@ -92,10 +93,11 @@ export async function commandFor(root: string, baseRevision: string, edit: Store
   return { type: edit.type, blockId: edit.blockId, bytes, mime: edit.asset.mime };
 }
 
-async function checkBaseline(root: string, { baseline, baseRevision, snapshot }: Candidate) {
+async function checkBaseline(root: string, { baseline, baseRevision, snapshot, evidence }: Candidate) {
   const current = await readCurrentRevisionMetadata(root, baseRevision);
-  if (correctionDigest(await readSourceSnapshotMetadata(root, current.sourceSnapshotId)) !== snapshot)
-    throw new Error("来源快照已变化。");
+  const source = await readSourceSnapshotMetadata(root, current.sourceSnapshotId);
+  if (correctionDigest(source) !== snapshot) throw new Error("来源快照已变化。");
+  await verifyEvidenceFiles(root, source, evidence);
   if (correctionDigest(current) !== baseline) throw new Error("修正基线已变化，请重新选取原文。");
 }
 
@@ -220,6 +222,11 @@ export async function decideCandidate(
           async verifyTransition(transition) {
             await assertPending();
             await verifyCorrectionImpact(expectedImpact)(transition);
+          },
+          async onCommitPoint(point) {
+            if (point !== "before-current-replace" || !candidate.evidence.length) return;
+            const source = await readSourceSnapshotMetadata(root, candidate.identity.sourceSnapshotId);
+            if (source.kind === "pdf-parse") await verifyEvidenceFiles(root, source, candidate.evidence);
           },
         },
       });

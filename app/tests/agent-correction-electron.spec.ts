@@ -1,9 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rename, stat } from "node:fs/promises";
 import path from "node:path";
 import { PNG } from "pngjs";
 import { randomUUID, createHash } from "node:crypto";
-import { createProject, commitRevision, readRevisionDocument, readRevisionTombstones } from "../src/main/project-core";
+import {
+  createProject,
+  commitRevision,
+  publishSourceSnapshot,
+  readRevisionDocument,
+  readRevisionTombstones,
+} from "../src/main/project-core";
 import { releaseProjectWriter } from "../src/main/project-writer";
 import { snapshotLocalPdf } from "../src/main/pdf/snapshot";
 import { createVerification, readVerificationRecords } from "../src/main/pdf/verification";
@@ -324,7 +330,10 @@ test("Agent 手工草稿和修正候选分开保存，独立发布使旧候选�
   }
 });
 
-test("Agent 图片候选展示真实原图与替换图，发布仅改当前版本", async () => {
+test("Agent 图片候选展示真实原图与替换图，发布仅改当前版本", () => reviewImage(false));
+test("Agent 通过 PDF 原页核对图片，解析来源的原件失效后阻止发布", () => reviewImage(true));
+
+async function reviewImage(verify: boolean) {
   test.setTimeout(90000);
   const blockId = randomUUID();
   function png(width: number) {
@@ -334,20 +343,45 @@ test("Agent 图片候选展示真实原图与替换图，发布仅改当前版�
   }
   const before = png(48),
     after = png(96);
-  const { requests, close } = await model([propose({ type: "figure-asset", blockId, sha256: after.asset.sha256 })]);
+  const edit = { type: "figure-asset", blockId, sha256: after.asset.sha256 };
+  const { requests, close } = await model(
+    verify
+      ? [
+          { tool: "read_source_pdf", args: { page: 1 } },
+          (request) => {
+            const result = request.messages.findLast((message) => message.role === "tool")!;
+            const receipt = JSON.parse(messageText(result).split("\n")[0]).evidence;
+            return propose(edit, [receipt.evidenceId]);
+          },
+        ]
+      : [propose(edit)],
+  );
   try {
     const { root, manifest } = await createProject({ parent: sandbox, name });
     const source = await snapshotLocalPdf({ root, source: fixture });
     if (!source.ok) throw new Error(source.diagnostic.code);
     const tree = testSelectionTree(manifest.paper.id);
-    const figure = { kind: "figure" as const, id: blockId, sectionId: ids.section, captionUnitId: null };
+    const snapshot = verify
+      ? await publishSourceSnapshot({
+          root,
+          files: { "result.jsonl": Buffer.from("{}\n") },
+          metadata: { kind: "pdf-parse", parentSourceSnapshotId: source.snapshot.sourceSnapshotId },
+        })
+      : source.snapshot;
+    const figure = {
+      kind: "figure" as const,
+      id: blockId,
+      sectionId: ids.section,
+      captionUnitId: null,
+      sourceAliases: ["page-1/b2"],
+    };
     tree.blocks.push({ ...figure, asset: before.asset });
     const baseline = structuredClone(tree);
     baseline.blocks[2] = { ...figure, asset: after.asset };
     const { revisionId } = await commitRevision({
       root,
       baseRevision: null,
-      sourceSnapshotId: source.snapshot.sourceSnapshotId,
+      sourceSnapshotId: snapshot.sourceSnapshotId,
       files: {
         "document.json": Buffer.from(JSON.stringify(tree)),
         "source-base.json": Buffer.from(JSON.stringify(baseline)),
@@ -368,13 +402,13 @@ test("Agent 图片候选展示真实原图与替换图，发布仅改当前版�
       window.getSelection()!.addRange(range);
     });
     await page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "提问" }).click();
-    await intent().selectOption("correction");
+    await intent().selectOption(verify ? "source-correction" : "correction");
     const composer = page.getByLabel("Agent 消息");
     await composer.fill((await composer.inputValue()) + "恢复原图");
     await button("发送消息").click();
     await expect(approval()).toContainText(after.asset.sha256, { timeout: 30000 });
     await button("仅允许这一次").click();
-    await finish(requests, 1);
+    await finish(requests, verify ? 2 : 1);
     expect(JSON.stringify(requests)).not.toContain(after.bytes.toString("base64"));
     await button("查看修正").click();
     await expect
@@ -385,6 +419,21 @@ test("Agent 图片候选展示真实原图与替换图，发布仅改当前版�
       )
       .toEqual([48, 96]);
     expect(await current(root)).toBe(revisionId);
+    if (verify) {
+      await expect(dialog()).toContainText("PDF 第 1 页");
+      const pdf = path.join(root, source.snapshot.path, "paper.pdf");
+      const aside = path.join(sandbox, "original.pdf");
+      await rename(pdf, aside);
+      try {
+        await button("重新核对").click();
+        await expect(dialog()).toContainText("版本失效");
+        await expect(button("确认发布")).toHaveCount(0);
+        expect(await current(root)).toBe(revisionId);
+      } finally {
+        await rename(aside, pdf);
+      }
+      await button("重新核对").click();
+    }
     await dialog().getByRole("checkbox").check();
     await button("确认发布").click();
     await expect(dialog()).toContainText("已发布");
@@ -395,4 +444,4 @@ test("Agent 图片候选展示真实原图与替换图，发布仅改当前版�
   } finally {
     close();
   }
-});
+}

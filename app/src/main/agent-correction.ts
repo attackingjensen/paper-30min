@@ -17,7 +17,7 @@ export function createCorrectionTool(current: CurrentAgentTurn, secrets: string[
     label: "提交修正候选",
     executionMode: "sequential",
     description:
-      "仅按本轮 correction 与读者要求，单独发起一项候选，不能直接发布。unit-text 原样复制 units 中的 unitId、start、expected，仅把该选区替换为 text，保留公式占位。unit-merge 按阅读顺序传 unitIds；unit-move 指明 unitId、参照 anchorId 和 position，所有段落须 whole。figure-asset 用所选 blockId 和原图 original 或另一个所选 current 的 sha256。local 仅本地建议，不能声称对照来源。source 必须先读取覆盖对应单元的完整 HTML 元素、所有相关 PDF 页或恢复原图时查看原始资产，传入本轮 evidenceIds。证据不足时说明限制。",
+      "仅按本轮 correction 与读者要求，单独发起一项候选，不能直接发布。unit-text 原样复制 units 中的 unitId、start、expected，仅把该选区替换为 text，保留公式占位。unit-merge 按阅读顺序传 unitIds；unit-move 指明 unitId、参照 anchorId 和 position，所有段落须 whole。figure-asset 用所选 blockId 和原图 original 或另一个所选 current 的 sha256。local 仅本地建议，不能声称对照来源。source 必须先读取覆盖对应单元的完整 HTML 元素、所有相关 PDF 原页。恢复原图须查看相应 PDF 原页或原始图片资产，传入本轮 evidenceIds。证据不足时说明限制。",
     parameters: proposalParameters,
     async execute(
       _id,
