@@ -107,8 +107,16 @@ export class SessionDrafts {
   }
 
   sent(submitted: Composer) {
-    if (this.drafts.get(submitted.active) !== submitted) return;
+    const current = this.drafts.get(submitted.active);
+    if (current !== submitted) {
+      if (current && submitted.intent && current.intent === submitted.intent) {
+        const next = { ...current, intent: undefined };
+        this.drafts.set(current.active, next);
+        if (this.current === current) this.show(next);
+      }
+      return;
+    }
     this.drafts.delete(submitted.active);
-    if (this.current === submitted) this.show(emptyDraft(submitted.active));
+    if (this.current === submitted) this.select(submitted.active);
   }
 }

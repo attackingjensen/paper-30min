@@ -140,7 +140,9 @@ export async function prepareChatInput(
       sourceSnapshotId: current.revision.sourceSnapshotId,
       ...documentOutline(current.documents.document),
       selections: verified,
-      ...(intent && { correction: { basis: intent.basis, ...correctionScope(current.documents, checked) } }),
+      ...(intent?.kind === "correction" && {
+        correction: { basis: intent.basis, ...correctionScope(current.documents, checked) },
+      }),
     };
     return {
       prompt: prompt + documentContextLabel + JSON.stringify(context),
