@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:53Z'
-updated_date: '2026-12-30T07:53:46Z'
+updated_date: '2026-12-30T08:02:28Z'
 field_updated_at:
   status: '2026-12-30T07:53:08.018Z'
   assignee: '2026-12-30T07:53:46.014Z'
-  content: '2026-12-30T07:53:46.014Z'
+  content: '2026-12-30T08:02:28.313Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -57,3 +57,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 以已合入的 TASK-34、38 为基线，复用当轮授权、正文修正预览与读者确认发布。验证文字和结构候选、证据、版本冲突、拒绝、停止、重试、发布关联影响及重开。通过独立验收与完整 CI 后合入本任务 PR。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+基线 main 5a2f133。Windows 生产 Electron 回归逐项授权、核验、旧讨论会话、成果双向跳转和迟到引用 5/5。独立受控模型对普通讨论强行返回 propose_correction，未改变正文或笔记，但首次回复后模型再次收到请求，实际 2 次、预期 1 次。将本轮意图、受限参数预检、超限与未授权的停止行为纳入回归。
+<!-- SECTION:NOTES:END -->
