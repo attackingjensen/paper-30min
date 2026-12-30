@@ -754,8 +754,8 @@ export class AgentService {
       )
         throw new Error("这项操作已结束或不属于当前会话。");
       c.state.approval = undefined;
-      if (command.allow) c.decision(true);
-      else {
+      c.decision(command.allow);
+      if (!command.allow) {
         c.state.error = "已拒绝本次操作，回复已停止。";
         await this.stop(c);
       }
@@ -811,15 +811,16 @@ export class AgentService {
     };
     await checkProject();
     if (c.decision) throw new Error("请先完成上一项操作的确认。");
-    const answer = Promise.withResolvers<boolean>();
-    const cancel = () => answer.resolve(false);
+    const answer = Promise.withResolvers<boolean | null>();
+    const cancel = () => answer.resolve(null);
     lifetime.addEventListener("abort", cancel, { once: true });
     c.decision = answer.resolve;
     c.state.approval = { ...action, id: randomUUID() };
     this.emit(c);
     try {
-      if (!(await answer.promise) || lifetime.aborted || c.state.stopping || this.closing)
-        throw new Error("任务已停止。");
+      const allowed = await answer.promise;
+      if (allowed === false) throw new Error("读者已拒绝本次操作。");
+      if (!allowed || lifetime.aborted || c.state.stopping || this.closing) throw new Error("任务已停止。");
       await checkProject();
     } finally {
       lifetime.removeEventListener("abort", cancel);
@@ -868,7 +869,23 @@ export class AgentService {
       const entry = c.manager.getEntry(command.messageId);
       if (!entry || entry.type !== "message") throw new Error("无法从此消息创建分支。");
       const original = c.manager.getSessionFile()!;
-      const branched = c.manager.createBranchedSession(entry.id);
+      const proposal =
+        entry.message.role === "assistant" &&
+        entry.message.content.find((block) => block.type === "toolCall" && block.name === "propose_correction");
+      const result =
+        proposal && proposal.type === "toolCall"
+          ? c.manager
+              .getBranch()
+              .find(
+                (item) =>
+                  item.parentId === entry.id &&
+                  item.type === "message" &&
+                  item.message.role === "toolResult" &&
+                  item.message.toolName === proposal.name &&
+                  item.message.toolCallId === proposal.id,
+              )
+          : undefined;
+      const branched = c.manager.createBranchedSession(result?.id ?? entry.id);
       if (!branched) throw new Error("请先发送消息再分支。");
       const next = this.add(project, SessionManager.open(branched, dir, root));
       // Pi changes the manager to the branch file; preserve the original conversation's event revision.

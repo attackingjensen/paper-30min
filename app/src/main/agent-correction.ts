@@ -93,7 +93,12 @@ export function createCorrectionTool(current: CurrentAgentTurn, secrets: string[
           details: { failed: false, candidateId },
         };
       } catch (error) {
-        const reason = signal?.aborted ? "任务已停止。" : error instanceof Error ? error.message : String(error);
+        const reason =
+          error instanceof Error && error.name !== "AbortError"
+            ? error.message
+            : signal?.aborted
+              ? "任务已停止。"
+              : String(error);
         return {
           terminate: true,
           content: [{ type: "text" as const, text: redact("未提交修正候选。" + reason, secrets) }],

@@ -160,6 +160,8 @@ test("Agent 修正默认讨论与越权无后续请求，拒绝、停止不会�
     await expect(stat(path.join(root, ".paper30min", "corrections"))).rejects.toMatchObject({ code: "ENOENT" });
     await reopen();
     await expect(cards().first()).toContainText("未提交");
+    await expect(cards().nth(3)).toContainText("读者已拒绝");
+    await expect(cards().nth(4)).toContainText("任务已停止");
     expect(requests).toHaveLength(5);
   } finally {
     close();
@@ -282,6 +284,8 @@ test("Agent 手工草稿和修正候选分开保存，独立发布使旧候选�
     await button("从此消息分支").last().click();
     await expect(session).not.toHaveValue(id);
     await expect(intent()).toHaveCount(0);
+    await expect(cards().first()).toContainText("版本失效");
+    await expect(cards()).toHaveCount(1);
     await session.selectOption(id);
     await expect(intent()).toHaveValue("discussion");
     await button("发送消息").click();
