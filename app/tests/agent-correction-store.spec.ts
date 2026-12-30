@@ -141,9 +141,14 @@ test("Agent 原文候选核对本轮 HTML 连续覆盖，关联变化阻止旧�
   expect(failed.impact.annotations).toBe(1);
   expect(await readCurrentRevisionId(root)).toBe(revisionId);
   expect((await reviewCandidate(address, false)).reason).toContain("关联");
-  expect(
-    (await decideCandidate({ ...publish, expectedImpact: failed.impact, confirmed: reviewItems(failed) })).status,
-  ).toBe("published");
+  const published = await decideCandidate({
+    ...publish,
+    expectedImpact: failed.impact,
+    confirmed: reviewItems(failed),
+  });
+  expect(published.status).toBe("published");
+  expect(published.impact).toEqual(failed.impact);
+  expect((await reviewCandidate(address, false)).impact).toEqual(failed.impact);
   expect(await readCurrentRevisionId(root)).toBe(preview.revisionId);
   expect(
     (await readRevisionDocument(root, preview.revisionId, "document")).sentences[ids.thirdSentence].content,

@@ -8,7 +8,7 @@ import type { DocumentTree } from "../shared/document/tree.js";
 import {
   atomicJson,
   ensureManagedDirectory,
-  publishedCorrection,
+  readPublishedRevision,
   readCurrentRevisionId,
   readCurrentRevisionMetadata,
   readManagedJson,
@@ -164,7 +164,8 @@ export async function reviewCandidate(address: Address, refresh: boolean): Promi
   const review = { baseRevision, revisionId, evidence, change, impact };
   if (decision?.status === "rejected") return { ...review, ...decision };
   if ((await readCurrentRevisionId(root)) !== baseRevision) {
-    if (await publishedCorrection(root, revisionId, candidateId)) return { ...review, status: "published" };
+    const receipt = (await readPublishedRevision(root, revisionId))?.agentCorrection;
+    if (receipt?.candidateId === candidateId) return { ...review, impact: receipt.impact, status: "published" };
     return { ...review, status: "stale", reason: "正文版本已变化，请重新选取原文并发起修正。" };
   }
   if (refresh) {
@@ -214,7 +215,7 @@ export async function decideCandidate(
         baseRevision,
         revisionId,
         corrections,
-        candidateId,
+        agentCorrection: { candidateId, impact: expectedImpact },
         hooks: {
           async verifyTransition(transition) {
             await assertPending();

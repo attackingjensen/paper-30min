@@ -117,6 +117,7 @@ interface PdfParseSourceFacts {
 export type PdfParseSourceSnapshotRecord = SourceSnapshotRecord & PdfParseSourceFacts;
 
 export type ProjectRevisionRecord = Record<string, unknown> & {
+  agentCorrection?: { candidateId: string; impact: import("./document/correction.js").CorrectionPreview["impact"] };
   formatVersion: 1;
   revisionId: string;
   projectId: string;
