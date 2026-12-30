@@ -40,6 +40,7 @@ const actionLabels = {
   search: "向 Exa 发送搜索请求",
   fetch: "通过 Exa 读取外部网页",
   verify: "登记 Agent 的 PDF 核验",
+  correction: "提交修正候选（不会发布）",
 };
 
 export function AgentPanel({

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { correctionScope } from "./correction-scope.js";
 import { documentContextLabel, type ChatAttachment } from "../shared/chat-input.js";
 import type { AgentCommand, Project, PdfSource, ProjectHead } from "../shared/contracts.js";
 import { selectionContext, type ChatSelection } from "../shared/chat-selection.js";
@@ -41,7 +42,7 @@ async function checkedSelections(current: Awaited<ReturnType<typeof readCurrentC
     verified.push({
       selection,
       excerpt,
-      ...(translated && {
+      ...(translated?.translationRevision && {
         blockTranslation: { language: translated.language, translationRevision: translated.translationRevision },
       }),
     });
@@ -65,12 +66,21 @@ export async function chatMaterials(
 export async function prepareChatInput(
   projects: ProjectService,
   root: string,
-  { text, tab, attachments = [], selections = [] }: Extract<AgentCommand, { type: "send" }>,
+  { text, tab, intent, attachments = [], selections = [] }: Extract<AgentCommand, { type: "send" }>,
   skills = new ProductSkills(),
 ) {
   if (tab !== undefined && (typeof tab !== "string" || tab.length > 4096)) throw new Error("当前页签无效。");
   if (!Array.isArray(attachments) || !Array.isArray(selections) || attachments.length + selections.length > 50)
     throw new Error("每条消息最多包含 50 个附件。");
+  if (
+    intent !== undefined &&
+    (!intent ||
+      intent.kind !== "correction" ||
+      !["local", "source"].includes(intent.basis) ||
+      !selections.length ||
+      selections.some((item) => item?.selection?.view?.kind !== "source" || item.blockTranslation))
+  )
+    throw new Error("修正原文需要本轮明确选择原文对象。");
   const sections = [text];
   const pdfs = new Map<string, string>();
   const seen = new Set<string>();
@@ -108,6 +118,7 @@ export async function prepareChatInput(
       pdfs,
       contextStart: undefined,
       selections: [],
+      intent: undefined,
       sourceRevision: currentRevision
         ? sourceRevision(await readCurrentRevisionMetadata(root, currentRevision))
         : undefined,
@@ -115,6 +126,12 @@ export async function prepareChatInput(
   async function prepare() {
     if (!currentRevision) throw new Error("正文未发布。");
     const current = await readCurrentContent(root, currentRevision);
+    const verified = await checkedSelections(current, selections);
+    const checked = verified.map((item) => ({
+      ...item,
+      projectId: current.revision.projectId,
+      paperId: current.revision.paperId,
+    }));
     const context = {
       tab: tab ?? "未打开页签",
       projectId: current.revision.projectId,
@@ -122,14 +139,16 @@ export async function prepareChatInput(
       revisionId: currentRevision,
       sourceSnapshotId: current.revision.sourceSnapshotId,
       ...documentOutline(current.documents.document),
-      selections: await checkedSelections(current, selections),
+      selections: verified,
+      ...(intent && { correction: { basis: intent.basis, ...correctionScope(current.documents, checked) } }),
     };
     return {
       prompt: prompt + documentContextLabel + JSON.stringify(context),
       hasDocument: true,
       pdfs,
       contextStart: prompt.length,
-      selections,
+      selections: checked,
+      intent,
       sourceRevision: sourceRevision(current.revision),
     };
   }

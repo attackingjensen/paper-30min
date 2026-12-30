@@ -588,6 +588,7 @@ export class AgentService {
         if (active() && input?.prompt === userText) {
           const live = (): boolean => active() && c.turn === turn;
           const turn: AgentTurn = {
+            intent: input.intent,
             selections: input.selections,
             approve: async (action, signal) => {
               if (!live()) throw new Error("任务已停止。");

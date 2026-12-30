@@ -923,8 +923,9 @@ export interface ChatTool {
   output: string;
   details?: unknown;
 }
+export type AgentIntent = { kind: "correction"; basis: "local" | "source" };
 export interface AgentAction {
-  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify";
+  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify" | "correction";
   target: string;
   preview: string;
 }
@@ -973,6 +974,7 @@ export type AgentCommand =
       id: string;
       text: string;
       tab?: string;
+      intent?: AgentIntent;
       selections?: ChatSelection[];
       attachments?: ChatAttachment[];
     }

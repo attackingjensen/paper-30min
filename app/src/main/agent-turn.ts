@@ -1,8 +1,9 @@
-import type { AgentAction } from "../shared/contracts.js";
+import type { AgentAction, AgentIntent } from "../shared/contracts.js";
 import type { ChatSelection } from "../shared/chat-selection.js";
 import type { SourceReadTask } from "./source-task.js";
 
 export interface AgentTurn {
+  intent?: AgentIntent;
   source?: SourceReadTask;
   selections: readonly ChatSelection[];
   approve(action: AgentAction, signal?: AbortSignal): Promise<void>;
