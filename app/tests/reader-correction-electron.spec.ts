@@ -689,6 +689,13 @@ test("reader 外部推进发生在预览之前：草稿仍保留，基线变化�
   await expect(host.locator(".correction-text")).toHaveValue("Edited before any preview.");
   await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
   await expect(host.locator(".correction-error").filter({ hasText: "基线已变化" })).toBeVisible();
+  await desktop.close();
+  await launch();
+  await openFolder(created.root);
+  await expect(page.locator(".correction-text")).toHaveValue("Edited before any preview.");
+  await expect(page.getByLabel("当前正文")).toHaveValue(unitEditText(tree, ids.unitB));
+  await expect(page.getByRole("button", { name: "预览修正" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "确认发布" })).toBeDisabled();
 });
 
 async function returnToDraft(action: "仅切换" | "编辑" | "取消") {
@@ -796,3 +803,187 @@ test("目标消失后可找回修正草稿，明确放弃后关闭页签回收�
   await expect(input).toHaveValue(unitEditText(tree, ids.unitA));
   await expect(page.getByRole("button", { name: /找回已删除段落的草稿/ })).toHaveCount(0);
 });
+
+test("B7 关闭修正默认保留，重开工程和原生窗口退出保留最后输入与换图，预览须重做", async () => {
+  const image = new PNG({ width: 8, height: 8 });
+  image.data.fill(188);
+  const {
+    created: { root },
+    ids,
+    revision,
+  } = await correctionProject("恢复修正", { image: PNG.sync.write(image) });
+  await openFolder(root);
+  await openCorrection(page, ids.unitB);
+  const input = () => page.getByRole("textbox", { name: /段落文字/ });
+  await input().fill("draft for recovery");
+  await page.getByRole("button", { name: "关闭 原始论文" }).click();
+  await expect(page.getByRole("button", { name: "保留并关闭" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(input()).toHaveCount(0);
+  await page.getByRole("button", { name: "所有工程" }).click();
+  await openFolder(root);
+  await page.getByRole("button", { name: /找回原文草稿/ }).click();
+  await expect(input()).toHaveValue("draft for recovery");
+  await page.getByRole("button", { name: /图片 1.*无图注/ }).click();
+  image.data.fill(127);
+  await page
+    .getByLabel("选择替换图片")
+    .setInputFiles({ name: "恢复.png", mimeType: "image/png", buffer: PNG.sync.write(image) });
+  await page.getByRole("button", { name: "预览修正" }).click();
+  await expect(page.getByRole("button", { name: "确认发布" })).toBeEnabled();
+  await desktop.close();
+  await launch();
+  await openFolder(root);
+  await expect(page.locator(".correction-host")).toContainText("恢复.png");
+  await expect(page.getByRole("button", { name: "确认发布" })).toBeDisabled();
+  await page.getByRole("button", { name: "预览修正" }).click();
+  await expect(page.getByRole("button", { name: "确认发布" })).toBeEnabled();
+  await selectCorrectionUnit(page, ids.unitB);
+  await input().fill("last input before close");
+  await desktop.close();
+  await launch();
+  await openFolder(root);
+  await expect(input()).toHaveValue("last input before close");
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+    revision.revisionId,
+  );
+});
+
+for (const change of ["删除", "改图", "伪装", "JPEG"] as const) {
+  test(`B7 ${change === "伪装" ? "伪装图片草稿" : change === "JPEG" ? "JPEG 换图后删除原图" : change + "原图"}后重开可取回换图草稿，保持新版正文`, async () => {
+    function image(width: number, value: number) {
+      const png = new PNG({ width, height: 8 });
+      png.data.fill(value);
+      return PNG.sync.write(png);
+    }
+    const original = image(16, 188);
+    const replacement =
+      change === "JPEG"
+        ? Buffer.from(
+            await page.evaluate(() => {
+              const canvas = document.createElement("canvas");
+              canvas.width = 32;
+              canvas.height = 8;
+              return canvas.toDataURL("image/jpeg").split(",")[1];
+            }),
+            "base64",
+          )
+        : change === "伪装"
+          ? Buffer.from("<svg><script>alert(1)</script></svg>")
+          : image(32, 127);
+    const updated = image(64, 255);
+    const {
+      created: { root },
+      revision,
+      tree,
+    } = await correctionProject("取回换图草稿", { image: original });
+    const figure = tree.blocks.find((block) => block.kind === "figure")!;
+    await openFolder(root);
+    await readerAction(page, "修正原文");
+    await page.getByRole("button", { name: /图片 1.*无图注/ }).click();
+    await page.getByLabel("选择替换图片").setInputFiles({
+      name: "原选择.cmd",
+      mimeType: change === "JPEG" ? "image/jpeg" : "image/png",
+      buffer: replacement,
+    });
+    await page.getByRole("button", { name: "预览修正" }).click();
+    if (change === "伪装") {
+      await expect(page.locator(".correction-error")).toContainText("格式不符");
+    } else {
+      await expect(page.getByRole("button", { name: "确认发布" })).toBeEnabled();
+    }
+    let advanced: ProjectRevisionRecord;
+    if (change !== "改图") {
+      const next = { ...tree, blocks: tree.blocks.filter((block) => block.id !== figure.id) };
+      const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+      advanced = await invoke<ProjectRevisionRecord>({
+        type: "coreCommit",
+        root,
+        baseRevision: revision.revisionId,
+        sourceSnapshotId: revision.sourceSnapshotId,
+        files: {
+          "document.json": json(next),
+          "source-base.json": json(next),
+          "tombstones.json": json([]),
+          "changeset.json": json({ baseRevision: revision.revisionId }),
+        },
+      });
+    } else {
+      const command = {
+        root,
+        baseRevision: revision.revisionId,
+        corrections: [
+          {
+            type: "figure-asset" as const,
+            blockId: figure.id,
+            bytes: new Uint8Array(updated),
+            mime: "image/png" as const,
+          },
+        ],
+      };
+      const { revisionId, impact } = await query<CorrectionPreview>({ type: "coreCorrectionPreview", ...command });
+      advanced = await invoke<ProjectRevisionRecord>({
+        type: "coreCorrectionPublish",
+        ...command,
+        revisionId,
+        expectedImpact: impact,
+      });
+    }
+    await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", advanced.revisionId, {
+      timeout: 15000,
+    });
+    const published = await query<DocumentTree>({
+      type: "coreReadDocument",
+      root,
+      revisionId: advanced.revisionId,
+      tree: "document",
+    });
+    await desktop.close();
+    await launch();
+    await openFolder(root);
+    const host = page.locator(".correction-host");
+    if (change !== "改图") {
+      await page.getByRole("button", { name: /找回已删除图片的草稿/ }).click();
+      await expect(host).toContainText("原图片已删除");
+    } else {
+      await expect(host).toContainText("基线已变化");
+      await expect(host.getByRole("button", { name: "确认发布" })).toBeDisabled();
+      await expect(host.getByRole("button", { name: "预览修正" })).toBeDisabled();
+      await expect
+        .poll(() => host.getByRole("img", { name: "原图" }).evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBe(64);
+    }
+    await expect(host).toContainText("原选择.cmd");
+    if (change === "伪装") {
+      await expect(host.getByRole("img", { name: "替换后的图片" })).toHaveCount(0);
+      await expect(host).toContainText("无法预览该图片");
+    } else {
+      await expect
+        .poll(() =>
+          host.getByRole("img", { name: "替换后的图片" }).evaluate((img: HTMLImageElement) => img.naturalWidth),
+        )
+        .toBe(32);
+    }
+    const filename = change === "伪装" ? "换图草稿.bin" : change === "JPEG" ? "换图草稿.jpg" : "换图草稿.png";
+    const exported = path.join(sandbox, filename);
+    await desktop.evaluate(
+      ({ BrowserWindow }, { exported, filename }) => {
+        BrowserWindow.getAllWindows()[0].webContents.session.once("will-download", (_event, item) => {
+          if (item.getFilename() === filename) item.setSavePath(exported);
+          else item.cancel();
+        });
+      },
+      { exported, filename },
+    );
+    await host.getByRole("button", { name: "导出换图草稿" }).click();
+    await expect.poll(() => fs.readFile(exported).catch(() => null)).toEqual(replacement);
+    if (change !== "改图") await expect(host.getByRole("button", { name: "确认发布" })).toHaveCount(0);
+    await expect(host.getByRole("button", { name: "导出换图草稿" })).toBeEnabled();
+    expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+      advanced.revisionId,
+    );
+    expect(await query({ type: "coreReadDocument", root, revisionId: advanced.revisionId, tree: "document" })).toEqual(
+      published,
+    );
+  });
+}

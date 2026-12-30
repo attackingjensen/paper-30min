@@ -1,5 +1,6 @@
 import { Pilcrow } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { inspectRasterHeader } from "../../shared/raster-image";
 import type { DocumentTree } from "../../shared/document/tree";
 import { Button } from "../ui/Button";
 import { ChoiceMenu } from "../ui/Choice";
@@ -143,53 +144,94 @@ export function CorrectionStructure({
   );
 }
 
+async function recoveryImageExtension(file: File) {
+  if (!file.size || file.size > 32 * 1024 * 1024) return "bin";
+  const header = inspectRasterHeader(new Uint8Array(await file.arrayBuffer()));
+  if (header.status !== "ok" || header.mime !== file.type) return "bin";
+  const decoded = await createImageBitmap(file);
+  decoded.close();
+  return header.ext;
+}
+
 export function FigureComparison({
   root,
   revisionId,
   figure,
   replacement,
+  recoveryFile,
 }: {
   root: string;
   revisionId: string;
-  figure: Figure;
+  figure?: Figure;
   replacement?: Blob;
+  recoveryFile?: File;
 }) {
-  const image = useRef<HTMLImageElement>(null);
+  const image = recoveryFile ?? replacement;
+  const [asset, setAsset] = useState<{ image: Blob; url: string; extension?: string }>();
   useEffect(() => {
-    if (!image.current || !replacement) return;
-    const url = URL.createObjectURL(replacement);
-    image.current.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [replacement]);
-  const original = figure.asset;
+    if (!image) return;
+    let active = true;
+    let url: string | undefined;
+    const show = (extension?: string) => {
+      if (!active) return;
+      const data = extension === "bin" ? new Blob([image], { type: "application/octet-stream" }) : image;
+      url = URL.createObjectURL(data);
+      setAsset({ image, url, extension });
+    };
+    if (recoveryFile) void recoveryImageExtension(recoveryFile).then(show, () => show("bin"));
+    else show();
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [image, recoveryFile]);
+  const original = figure?.asset;
   return (
     <div className="correction-images">
-      <figure>
-        <figcaption>原图</figcaption>
-        {original ? (
-          <>
-            <img
-              alt="原图"
-              src={
-                "paper30min://project/image?" +
-                new URLSearchParams({ root, path: `paper/revisions/${revisionId}/${original.path}` })
-              }
-            />
-            <small>
-              {original.mime} · {original.sha256.slice(0, 12)}
-            </small>
-          </>
-        ) : (
-          <span>{figure.warning ?? "原图缺失"}</span>
-        )}
-      </figure>
-      {replacement && (
+      {figure && (
         <figure>
-          <figcaption>替换后</figcaption>
-          <img alt="替换后的图片" ref={image} />
+          <figcaption>原图</figcaption>
+          {original ? (
+            <>
+              <img
+                alt="原图"
+                src={
+                  "paper30min://project/image?" +
+                  new URLSearchParams({ root, path: `paper/revisions/${revisionId}/${original.path}` })
+                }
+              />
+              <small>
+                {original.mime} · {original.sha256.slice(0, 12)}
+              </small>
+            </>
+          ) : (
+            <span>{figure.warning ?? "原图缺失"}</span>
+          )}
+        </figure>
+      )}
+      {asset && image === asset.image && (
+        <figure>
+          <figcaption>{recoveryFile ? "换图草稿" : "替换后"}</figcaption>
+          {asset.extension === "bin" ? (
+            <span>无法预览该图片，可以导出原文件。</span>
+          ) : (
+            <img alt="替换后的图片" src={asset.url} />
+          )}
           <small>
-            {replacement.type} · {replacement.size} 字节
+            {image.type} · {image.size} 字节
           </small>
+          {asset.extension && (
+            <Button
+              onClick={() => {
+                const link = document.createElement("a");
+                link.href = asset.url;
+                link.download = `换图草稿.${asset.extension}`;
+                link.click();
+              }}
+            >
+              导出换图草稿
+            </Button>
+          )}
         </figure>
       )}
     </div>

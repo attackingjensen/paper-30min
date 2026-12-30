@@ -253,7 +253,10 @@ export function CorrectionHost({
     return (
       <section className="correction-host" role="alert">
         {file ? (
-          <p>原图片已删除。换图草稿已保留 · {file.name}</p>
+          <>
+            <p>原图片已删除。换图草稿已保留 · {file.name}</p>
+            <FigureComparison root={root} revisionId={baseRevision} recoveryFile={file} />
+          </>
         ) : (
           <>
             <p>原段落已删除。请复制需要保留的内容。</p>
@@ -354,11 +357,29 @@ export function CorrectionHost({
           原文基线已变化，草稿已保留。
           {operation && "target" in operation && !tree.units[operation.target.id] && "目标段落已删除。"}
           请对照新版本重新修正。
+          {unit && (
+            <label>
+              当前正文
+              <textarea className="ui-input" readOnly value={original} />
+            </label>
+          )}
+          {savedAtoms.map((op) => (
+            <p key={op.atomId}>
+              草稿中的行内修正　{op.text} {createAtomEditorDraft(op).value}
+            </p>
+          ))}
         </InlineMessage>
       )}
       {figure?.kind === "figure" ? (
         <>
-          {!preview && <FigureComparison root={root} revisionId={baseRevision} figure={figure} />}
+          {!preview && (
+            <FigureComparison
+              root={root}
+              revisionId={baseRevision}
+              figure={figure}
+              recoveryFile={baselineBroken && file ? file : undefined}
+            />
+          )}
           <div className="correction-actions">
             <Button disabled={busy || baselineBroken} onClick={() => picker.current?.click()}>
               选择替换图片
