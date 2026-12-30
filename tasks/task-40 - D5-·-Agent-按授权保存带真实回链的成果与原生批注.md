@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:58Z'
-updated_date: '2026-12-30T08:02:33Z'
+updated_date: '2026-12-30T08:14:43Z'
 field_updated_at:
   status: '2026-12-30T07:53:33.922Z'
   assignee: '2026-12-30T07:53:33.922Z'
-  content: '2026-12-30T08:02:33.118Z'
+  content: '2026-12-30T08:14:43.727Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -61,4 +61,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 基线 main 5a2f133。独立 Windows 受控模型在普通选区讨论里擅自返回 save_result 或 create_annotation，两个场景都未改写笔记，但每次额外发起一次模型请求。按当轮明确选择的操作、路径、原译文和文件读取基线逐项校验，覆盖无权时停止续问。
+
+2f3f67e 本轮授权、选区和会话草稿隔离回归 5/5。成果写入初轮生产 Windows Electron 6/6，覆盖多选区原译文重开、双向定位，先读后改、拒绝停止和分支越权，请求次数不增长，保护组合输入草稿与外部变更，并核对精解、记忆、临时路径的实际入卡情况。原生批注与独立验收进行中。
 <!-- SECTION:NOTES:END -->
