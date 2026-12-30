@@ -1,9 +1,15 @@
 ---
 id: TASK-40
 title: D5 · Agent 按授权保存带真实回链的成果与原生批注
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-27T06:37:58Z'
+updated_date: '2026-12-30T07:53:33Z'
+field_updated_at:
+  status: '2026-12-30T07:53:33.922Z'
+  assignee: '2026-12-30T07:53:33.922Z'
+  content: '2026-12-30T07:53:33.922Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -26,6 +32,9 @@ ordinal: 24000
 workflow_history:
   - at: '2026-12-27T06:38:01Z'
     status: To Do
+  - at: '2026-12-30T07:53:33Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -41,3 +50,9 @@ workflow_history:
 - [ ] #3 读者能从工具卡核对实际路径、修改与失败，普通讨论、拒绝、停止和无权分支不新增写入或收费请求。
 - [ ] #4 受控 Windows Electron 核对新建、更新、冲突、重开及成果双向跳转，比较工具报告、文件和批注记录。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+使用当轮明确指定的目标，复用正文锚点和原生批注流程。核对文件读取基线、未保存草稿、原译文选区与工具回执。Windows 受控模型验证新建、编辑、保护、双向跳转、重开与删除独立性。独立验收与完整 CI 通过后合入本任务 PR。
+<!-- SECTION:PLAN:END -->
