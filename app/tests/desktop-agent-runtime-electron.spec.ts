@@ -686,5 +686,11 @@ test.describe("Pi 并发会话", () => {
     });
     await expect(page.locator(".agent-error")).toContainText("工程进程已退出");
     await expect(page.getByRole("button", { name: "停止回复" })).toHaveCount(0);
+    const closed = desktop.waitForEvent("close");
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+    const warning = page.getByRole("dialog", { name: "工作区未能保存" });
+    await expect(warning).toContainText("复制草稿");
+    await warning.getByRole("button", { name: "仍然离开" }).click();
+    await closed;
   });
 });

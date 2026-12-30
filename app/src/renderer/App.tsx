@@ -149,7 +149,13 @@ export function App() {
     defaultFolder: null,
     recent: [],
   });
-  const [project, setProject] = useState<Project | null>(null);
+  const [openedProject, setOpenedProject] = useState<{ project: Project; session: WorkspaceSession } | null>(null);
+  const project = openedProject?.project ?? null;
+  const session = openedProject?.session ?? null;
+  const workspaceSession = useRef<WorkspaceSession | null>(null);
+  const updateProject = useCallback((project: Project, owner: WorkspaceSession) => {
+    setOpenedProject((current) => (current?.session === owner ? { project, session: owner } : current));
+  }, []);
   const [workspace, dispatch] = useReducer(workspaceReducer, undefined, () => singlePane());
   const { panes, focused, ratio } = workspace;
   const current = activeTab(focusedPane(workspace));
@@ -245,15 +251,11 @@ export function App() {
       .catch((e) => setError((e as Error).message));
   };
   const root = project?.root;
-  const activeRoot = useRef(root);
-  activeRoot.current = root;
   function closeProject(previous: string) {
     void desktop.invoke({ type: "closeProject", root: previous }).catch((error) => {
-      if (!activeRoot.current) setError(error.message);
+      if (!workspaceSession.current) setError(error.message);
     });
   }
-  const workspaceSession = useRef<WorkspaceSession | null>(null);
-  const session = workspaceSession.current;
   const [closeRequest, setCloseRequest] = useState<CloseRequest>();
   const [copies, setCopies] = useState<WorkspaceDraft[]>();
   async function prepareClose(
@@ -343,15 +345,17 @@ export function App() {
 
   const refreshDirectory = useCallback(
     async (directory: string) => {
+      const owner = workspaceSession.current;
+      if (owner?.root !== directory) return;
       const id = ++directoryRequest.current;
       try {
         const next = await desktop.query({ type: "refresh", root: directory });
-        if (id === directoryRequest.current && activeRoot.current === directory) setProject(next);
+        if (id === directoryRequest.current) updateProject(next, owner);
       } catch (error) {
-        if (id === directoryRequest.current && activeRoot.current === directory) setError((error as Error).message);
+        if (id === directoryRequest.current && workspaceSession.current === owner) setError((error as Error).message);
       }
     },
-    [setError],
+    [setError, updateProject],
   );
 
   const applyChanges = useEffectEvent((directory: string, changes: ProjectChange[]) => {
@@ -448,13 +452,13 @@ export function App() {
       | { page: number }
       | { url: string; source?: { draft: MarkdownDraft; text: string } },
   ) {
-    if (!root || root !== activeRoot.current) return;
+    if (!root || !session || session !== workspaceSession.current) return;
     const request = nextRequest();
-    const valid = () => request === navigationRequest.current && root === activeRoot.current;
+    const valid = () => request === navigationRequest.current && session === workspaceSession.current;
     const { id, tab: existing } = openDestination(workspace, source, address, side);
     setLoading({ id });
     const tab = existing ?? newTab(address, side === "new");
-    const saved = workspaceSession.current!.positions;
+    const saved = session.positions;
     const origin = panes.find((pane) => pane.id === source)!.active;
     const ready: Opening = { key: tab.key, request };
     try {
@@ -623,7 +627,6 @@ export function App() {
   function enter(p: OpenedProject, pending: PdfRecovery | null = null, language: TranslationTarget = null) {
     directoryRequest.current++;
     setInitialLanguage(language);
-    setProject(p);
     setPdf(pending ?? (p.pdfSourceSnapshotId ? { sourceSnapshotId: p.pdfSourceSnapshotId } : null));
     nextRequest();
     setFileRefresh({});
@@ -635,6 +638,7 @@ export function App() {
       },
     );
     workspaceSession.current = session;
+    setOpenedProject({ project: p, session });
     setWorkspaceWarning(undefined);
     const initial = session.initial;
     if (p.workspace?.status === "ready") {
@@ -663,7 +667,7 @@ export function App() {
     if (workspaceSession.current !== session) return;
     if (path && !(await documents.close(key, path, choice === "keep"))) return;
     if (choice === "discard" || (!paper?.size && !paper?.sources.size)) session?.drafts.papers.delete(key);
-    if (activeRoot.current !== root) return;
+    if (workspaceSession.current !== session) return;
     const source = focusedPane(workspace);
     const other = panes.find((pane) => pane.id !== source.id);
     if (request === navigationRequest.current && source.active === key) {
@@ -765,6 +769,8 @@ export function App() {
   }
   async function importPdf(pending: PdfRecovery, source: PaneId, jobId?: string) {
     const { root, sourceSnapshotId, task } = pending;
+    const owner = workspaceSession.current;
+    if (owner?.root !== root) return;
     if (pending.taskError) {
       setPdf(await pendingPdf(root, sourceSnapshotId));
       return;
@@ -774,12 +780,12 @@ export function App() {
     setPdf({ ...pending, operationId });
     try {
       const result = await runPdfImport({ root, operationId, sourceSnapshotId, task, jobId });
-      if (root !== activeRoot.current) return;
+      if (owner !== workspaceSession.current) return;
       if (result.outcome === "published") {
         const opened = await desktop.invoke<OpenedProject>({ type: "open", root });
-        if (root !== activeRoot.current) return;
+        if (owner !== workspaceSession.current) return;
         directoryRequest.current++;
-        setProject(opened);
+        updateProject(opened, owner);
         setPdf({ sourceSnapshotId });
         if (request === navigationRequest.current) {
           nextRequest();
@@ -823,16 +829,17 @@ export function App() {
     }
     return run(async () => {
       const p = await desktop.invoke<Project>(command);
-      if (activeRoot.current !== root) return;
+      if (!session || workspaceSession.current !== session) return;
       directoryRequest.current++;
-      setProject(p);
+      updateProject(p, session);
       return p;
     });
   }
   function retargetTabs(from: string, to: string) {
+    if (!session || workspaceSession.current !== session) return;
     nextRequest();
     documents.retarget(from, to);
-    const saved = workspaceSession.current!.positions.pdf;
+    const saved = session.positions.pdf;
     if (saved?.[from]) {
       saved[to] = saved[from];
       delete saved[from];
@@ -855,8 +862,11 @@ export function App() {
   const secondPane: Pane | undefined =
     panes[1] ?? (loading?.pdf && loading.id !== panes[0].id ? { id: loading.id, tabs: [], active: "" } : undefined);
   function renderPane(pane: Pane, index: number) {
-    const { root, files } = project!;
-    const session = workspaceSession.current!;
+    if (!openedProject) return null;
+    const {
+      project: { root, files },
+      session,
+    } = openedProject;
     const saved = session.positions;
     const current = activeTab(pane);
     const isFocused = focused === pane.id;
@@ -941,7 +951,8 @@ export function App() {
               setRight(true);
               const request = navigationRequest.current;
               requestAnimationFrame(() => {
-                if (activeRoot.current === root && request === navigationRequest.current) composer.current?.focus();
+                if (workspaceSession.current === session && request === navigationRequest.current)
+                  composer.current?.focus();
               });
             }}
           />
@@ -1383,8 +1394,10 @@ export function App() {
                 disabled={busy}
                 onClick={async () => {
                   if (!(await documents.mayLeave())) return;
+                  if (workspaceSession.current !== session) return;
                   workspaceSession.current = null;
-                  setProject(null);
+                  directoryRequest.current++;
+                  setOpenedProject(null);
                   nextRequest();
                   dispatch({ type: "reset", workspace: singlePane() });
                 }}
@@ -1542,7 +1555,7 @@ export function App() {
                   name: dialog.name,
                 });
                 await refreshDirectory(root);
-                if (activeRoot.current !== root) return;
+                if (workspaceSession.current !== session) return;
                 void openPath(path);
                 setDialog(null);
               });

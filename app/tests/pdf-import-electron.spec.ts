@@ -1853,6 +1853,13 @@ test("pdf-import R3 close 等待确认时关闭工程，迟到同意不上传，
   expect(phase).toBe("cancelled");
   expect(parsed).toEqual([]);
   expect(counts.posts).toBe(0);
+
+  await page.getByRole("button", { name: "所有工程", exact: true }).click();
+  const warning = page.getByRole("dialog", { name: "工作区未能保存" });
+  await expect(warning).toContainText("尚未保存的更改");
+  await warning.getByRole("button", { name: "仍然离开" }).click();
+  await expect(page.getByRole("heading", { name: "Paper30Min" })).toBeVisible();
+  expect(counts.posts).toBe(0);
 });
 
 test("pdf-import 关闭队首工程只撤销它的上传确认，第二个工程仍可单独同意", async () => {
