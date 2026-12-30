@@ -12,8 +12,10 @@ import {
 import {
   assertDocumentMergePublishable,
   mergeDocumentTrees,
+  replayMergeResolutions,
   resolveDocumentMergeConflict,
   type DocumentMergeResult,
+  type MergeChoice,
 } from "../../shared/document/merge.js";
 import type { ProjectRevisionRecord } from "../../shared/contracts.js";
 import type { DocumentTree } from "../../shared/document/tree.js";
@@ -125,6 +127,28 @@ export function resolveDocumentMergeCandidateConflict(
     assets: candidate.assets,
     ...(candidate.metadata === undefined ? {} : { metadata: candidate.metadata }),
   };
+}
+
+export async function publishWithViewResolutions(
+  candidate: DocumentMergeCandidate,
+  viewResolutions: { conflictId: string; choice: MergeChoice }[] = [],
+) {
+  if (!Array.isArray(viewResolutions)) throw new Error("请逐项确认冲突选择。");
+  if (!viewResolutions.length && !Object.keys(candidate.resolutions).length)
+    return publishDocumentMergeCandidate(candidate);
+
+  const selected = new Map<string, MergeChoice>();
+  for (const entry of viewResolutions) {
+    if (
+      typeof entry?.conflictId !== "string" ||
+      (entry.choice !== "current" && entry.choice !== "candidate") ||
+      selected.has(entry.conflictId)
+    )
+      throw new Error("冲突选择无效或同一项重复，请重新预览。");
+    selected.set(entry.conflictId, entry.choice);
+  }
+  const result = replayMergeResolutions(candidate, Object.fromEntries(selected));
+  return publishDocumentMergeCandidate({ ...candidate, ...result });
 }
 
 export async function publishDocumentMergeCandidate(candidate: DocumentMergeCandidate, hooks: ProjectCommitHooks = {}) {

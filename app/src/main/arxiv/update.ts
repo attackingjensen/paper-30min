@@ -8,8 +8,7 @@ import type { ProjectRevisionRecord } from "../../shared/contracts.js";
 import { listSourceSnapshots, openProject, readRevision, readSourceSnapshot } from "../project-core.js";
 import {
   createDocumentMergeCandidate,
-  publishDocumentMergeCandidate,
-  resolveDocumentMergeCandidateConflict,
+  publishWithViewResolutions,
   type DocumentMergeCandidate,
 } from "../document/merge.js";
 import { loadUpdateCandidate, storeUpdateCandidate } from "../document/candidate-store.js";
@@ -378,9 +377,7 @@ export async function publishArxivUpdateCandidate(input: {
   if (candidate.sourceSnapshotId !== input.sourceSnapshotId || candidate.baseRevision !== input.baseRevision)
     return fatal("arxiv-update-candidate-mismatch", "arxiv.update.candidateMismatch", "resolve");
   try {
-    for (const resolution of input.resolutions ?? [])
-      candidate = resolveDocumentMergeCandidateConflict(candidate, resolution.conflictId, resolution.choice);
-    const revision = await publishDocumentMergeCandidate(candidate);
+    const revision = await publishWithViewResolutions(candidate, input.resolutions);
     return { ok: true, revision, warnings };
   } catch (error) {
     return fatal(

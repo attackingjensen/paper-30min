@@ -285,6 +285,7 @@ export function ConflictHost({
   }
 
   async function publish() {
+    const resolutions = state.conflicts.map(({ id }) => ({ conflictId: id, choice: state.resolutions[id] }));
     setBusy(true);
     setError("");
     try {
@@ -295,7 +296,7 @@ export function ConflictHost({
           revisionId: state.revisionId,
           parseBatchId: source.parseBatchId,
           baseRevision: state.baseRevision,
-          resolutions: Object.entries(state.resolutions).map(([conflictId, choice]) => ({ conflictId, choice })),
+          resolutions,
         });
         onPublished(revision.revisionId);
         return;
@@ -305,6 +306,7 @@ export function ConflictHost({
         root,
         revisionId: state.revisionId,
         sourceSnapshotId: state.sourceSnapshotId,
+        resolutions,
         baseRevision: state.baseRevision,
       });
       if (!result.ok) {

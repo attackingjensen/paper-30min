@@ -24,7 +24,7 @@ import {
   type PublishParseDocumentResult,
 } from "./parse-convert.js";
 import type { DocumentMergeCandidate } from "../document/merge.js";
-import { publishDocumentMergeCandidate, resolveDocumentMergeCandidateConflict } from "../document/merge.js";
+import { publishWithViewResolutions } from "../document/merge.js";
 import { loadUpdateCandidate } from "../document/candidate-store.js";
 
 /** 端到端 PDF 导入结果：published 表示 current 已原子推进，正文可离线阅读。 */
@@ -550,14 +550,5 @@ export async function publishParseCandidate(input: {
   if (!snapshot || candidate.sourceSnapshotId !== snapshot.sourceSnapshotId)
     throw new Error("候选与解析来源快照不匹配，请核对原件与解析记录。");
   input.signal?.throwIfAborted();
-  let resolved = candidate;
-  for (const resolution of input.resolutions ?? []) {
-    if (
-      resolved.resolutions[resolution.conflictId] &&
-      resolved.resolutions[resolution.conflictId] === resolution.choice
-    )
-      continue;
-    resolved = resolveDocumentMergeCandidateConflict(resolved, resolution.conflictId, resolution.choice);
-  }
-  return publishDocumentMergeCandidate(resolved);
+  return publishWithViewResolutions(candidate, input.resolutions);
 }

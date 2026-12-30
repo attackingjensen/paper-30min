@@ -957,6 +957,13 @@ export function mergeDocumentTrees(input: {
   };
 }
 
+export function replayMergeResolutions(candidate: DocumentMergeResult, resolutions: Record<string, MergeChoice>) {
+  const merged = mergeDocumentTrees({ ...candidate, candidate: candidate.candidateTree, resolutions });
+  const conflicts = new Set(merged.conflicts.map(({ id }) => id));
+  if (Object.keys(resolutions).some((id) => !conflicts.has(id))) invalid("候选冲突已变化，请重新预览。");
+  return merged;
+}
+
 export function resolveDocumentMergeConflict(
   result: DocumentMergeResult,
   conflictId: string,
@@ -967,7 +974,7 @@ export function resolveDocumentMergeConflict(
   return mergeDocumentTrees({
     base: result.base,
     current: result.current,
-    candidate: result.sourceBase,
+    candidate: result.candidateTree,
     baseRevision: result.baseRevision,
     revisionId: result.revisionId,
     previousTombstones: result.previousTombstones,
