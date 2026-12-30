@@ -117,6 +117,7 @@ interface PdfParseSourceFacts {
 export type PdfParseSourceSnapshotRecord = SourceSnapshotRecord & PdfParseSourceFacts;
 
 export type ProjectRevisionRecord = Record<string, unknown> & {
+  agentCorrection?: { candidateId: string; impact: import("./document/correction.js").CorrectionPreview["impact"] };
   formatVersion: 1;
   revisionId: string;
   projectId: string;
@@ -213,6 +214,15 @@ export type CoreCommand =
       revisionId: string;
       tree: "document" | "source-base";
     }
+  | { type: "coreCorrectionReview"; root: string; candidateId: string; refresh?: boolean }
+  | ({ type: "coreCorrectionDecide"; root: string; candidateId: string } & (
+      | { action: "reject" }
+      | {
+          action: "publish";
+          expectedImpact: import("./document/correction.js").CorrectionPreview["impact"];
+          confirmed: string[];
+        }
+    ))
   | {
       type: "coreCorrectionPreview";
       root: string;
@@ -700,6 +710,8 @@ const coreOperations = {
   coreReadRevision: "query",
   coreReadRevisionContext: "query",
   coreReadDocument: "query",
+  coreCorrectionReview: "query",
+  coreCorrectionDecide: "command",
   coreCorrectionPreview: "query",
   coreCorrectionPublish: "command",
   coreMergePublish: "command",
@@ -791,6 +803,7 @@ interface QueryResults {
   coreReadRevision: ProjectRevisionRecord;
   coreReadRevisionContext: ProjectRevisionContext;
   coreReadDocument: DocumentTree;
+  coreCorrectionReview: import("./correction-review.js").CorrectionReview;
   coreCorrectionPreview: import("./document/correction.js").CorrectionPreview;
   coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string; warnings: ImportDiagnostic[] };
   corePdfTasks: PdfParseTaskRecord[];
@@ -923,8 +936,9 @@ export interface ChatTool {
   output: string;
   details?: unknown;
 }
+export type AgentIntent = { kind: "correction"; basis: "local" | "source" };
 export interface AgentAction {
-  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify";
+  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify" | "correction";
   target: string;
   preview: string;
 }
@@ -973,6 +987,7 @@ export type AgentCommand =
       id: string;
       text: string;
       tab?: string;
+      intent?: AgentIntent;
       selections?: ChatSelection[];
       attachments?: ChatAttachment[];
     }

@@ -152,11 +152,11 @@ export function FigureComparison({
   root: string;
   revisionId: string;
   figure: Figure;
-  replacement?: Blob;
+  replacement?: Blob | NonNullable<Figure["asset"]>;
 }) {
   const image = useRef<HTMLImageElement>(null);
   useEffect(() => {
-    if (!image.current || !replacement) return;
+    if (!image.current || !(replacement instanceof Blob)) return;
     const url = URL.createObjectURL(replacement);
     image.current.src = url;
     return () => URL.revokeObjectURL(url);
@@ -186,9 +186,20 @@ export function FigureComparison({
       {replacement && (
         <figure>
           <figcaption>替换后</figcaption>
-          <img alt="替换后的图片" ref={image} />
+          <img
+            alt="替换后的图片"
+            ref={image}
+            src={
+              replacement instanceof Blob
+                ? undefined
+                : "paper30min://project/image?" +
+                  new URLSearchParams({ root, path: `paper/revisions/${revisionId}/${replacement.path}` })
+            }
+          />
           <small>
-            {replacement.type} · {replacement.size} 字节
+            {replacement instanceof Blob
+              ? `${replacement.type} · ${replacement.size} 字节`
+              : `${replacement.mime} · ${replacement.sha256.slice(0, 12)}`}
           </small>
         </figure>
       )}

@@ -1,3 +1,4 @@
+import type { ProjectRevisionRecord } from "../../shared/contracts.js";
 import { publishRevision } from "../revision-publication.js";
 import {
   readCurrentContent,
@@ -48,7 +49,9 @@ export async function prepareDocumentCorrections(input: CorrectionRequest) {
   return { root, revision, base, sourceBase, result, assets };
 }
 
-export async function publishDocumentCorrections(input: CorrectionRequest & { hooks?: ProjectCommitHooks }) {
+export async function publishDocumentCorrections(
+  input: CorrectionRequest & { hooks?: ProjectCommitHooks; agentCorrection?: ProjectRevisionRecord["agentCorrection"] },
+) {
   const { root, revision, sourceBase, result, assets } = await prepareDocumentCorrections(input);
   const files: Record<string, Uint8Array | { bytes: Uint8Array; mime?: string }> = {
     "document.json": json(result.document),
@@ -66,7 +69,11 @@ export async function publishDocumentCorrections(input: CorrectionRequest & { ho
       sourceSnapshotId: revision.sourceSnapshotId,
       revisionId: input.revisionId,
       files,
-      metadata: { normalizationVersion: 1, operation: "local-correction" },
+      metadata: {
+        normalizationVersion: 1,
+        operation: "local-correction",
+        ...(input.agentCorrection && { agentCorrection: input.agentCorrection }),
+      },
     },
     input.hooks,
   );

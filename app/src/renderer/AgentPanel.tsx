@@ -22,6 +22,7 @@ import {
   CircleStop,
   Clock3,
 } from "lucide-react";
+import { CorrectionCard } from "./reader/CorrectionCard";
 import { AgentMessage } from "./AgentMessage";
 import { AgentReferences } from "./AgentReferences";
 import { modelServiceLabel, selectConfiguredModel, useModelCatalog } from "./useModelCatalog";
@@ -40,6 +41,7 @@ const actionLabels = {
   search: "向 Exa 发送搜索请求",
   fetch: "通过 Exa 读取外部网页",
   verify: "登记 Agent 的 PDF 核验",
+  correction: "提交修正候选（不会发布）",
 };
 
 export function AgentPanel({
@@ -245,6 +247,7 @@ export function AgentPanel({
         root,
         id: submitted.active,
         text,
+        intent: submitted.intent,
         tab: tab?.path || tab?.title || "未打开页签",
         selections: submitted.selections.map(({ reference }) => reference),
         attachments,
@@ -346,7 +349,7 @@ export function AgentPanel({
             )}
             <AgentMessage text={m.text} preview={m.preview} role={m.role} onError={setError} />
             {m.tools?.map((tool) => (
-              <ToolProcess key={tool.id} tool={tool} onOpenFile={onOpenFile} />
+              <ToolProcess key={tool.id} root={root} tool={tool} onOpenFile={onOpenFile} />
             ))}
             {m.status === "error" && (
               <small>
@@ -428,6 +431,35 @@ export function AgentPanel({
         </div>
         <div className="composer">
           <AgentReferences key={active} root={root} drafts={drafts} view={view} onOpenFile={onOpenFile} />
+          {view.selections.length > 0 &&
+            view.selections.every(
+              ({ reference }) => !reference.blockTranslation && reference.selection.view.kind === "source",
+            ) && (
+              <select
+                aria-label="本轮操作"
+                className="tw:mb-1 tw:max-w-full"
+                disabled={pending || current?.stopping}
+                value={
+                  view.intent?.kind === "correction"
+                    ? view.intent.basis === "source"
+                      ? "source-correction"
+                      : "correction"
+                    : "discussion"
+                }
+                onChange={({ target: { value } }) =>
+                  drafts.edit({
+                    intent:
+                      value === "discussion"
+                        ? undefined
+                        : { kind: "correction", basis: value === "source-correction" ? "source" : "local" },
+                  })
+                }
+              >
+                <option value="discussion">仅讨论</option>
+                <option value="correction">修正原文 · 本地建议</option>
+                <option value="source-correction">修正原文 · 核对来源</option>
+              </select>
+            )}
           {mention && (
             <div
               ref={mentionList}
@@ -600,9 +632,10 @@ export function AgentPanel({
   );
 }
 
-function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: string) => void }) {
+function ToolProcess({ root, tool, onOpenFile }: { root: string; tool: ChatTool; onOpenFile: (path: string) => void }) {
   const details = tool.details as
     | {
+        candidateId?: string;
         artifacts?: string[];
         pdf?: { path: string; page: number; pageCount: number };
         sourceReport?: { checked: string[]; unchecked: string[] };
@@ -614,6 +647,8 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
         };
       }
     | undefined;
+  if (tool.name === "propose_correction" && tool.status === "done" && details?.candidateId)
+    return <CorrectionCard root={root} candidateId={details.candidateId} tool={tool} />;
   const args = tool.arguments as
     | {
         path?: string;
@@ -641,6 +676,7 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
               read_source_html: "查阅固定 HTML 来源",
               read_source_asset: "查阅来源原始图片",
               read_source_pdf: "查阅固定 PDF 原页",
+              propose_correction: "提交修正候选",
               verify_source_pdf: "登记 PDF 核验",
               read_pdf: "读取 PDF 原文",
               write: "写入文件",
