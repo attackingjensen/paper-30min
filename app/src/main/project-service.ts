@@ -8,7 +8,7 @@ import { releaseProjectWriter, retainProjectWriter, withProjectWriteLock } from 
 import { renameManaged } from "./managed-rename.js";
 import { listProjectFiles, manifestName } from "./project-files.js";
 import { relativePath, validateReading, validName } from "./reading-state.js";
-import { chooseWorkspace, openWorkspace, saveWorkspace } from "./workspace-store.js";
+import { chooseWorkspace, openWorkspace, saveWorkspace, type WorkspaceWriter } from "./workspace-store.js";
 import { readingProjection, type WorkspaceRecovery } from "../shared/workspace.js";
 import {
   atomicJson as writeMetadata,
@@ -108,10 +108,11 @@ type WorkspaceCommand = Exclude<
   Extract<Exclude<Command, CoreCommand>, { root: string }>,
   { type: "open" | "closeProject" | "projectHead" | "checkpointWorkspace" | "chooseWorkspace" }
 >;
-type Session = OpenedProject["session"] & {
-  projectId: string;
-  workspace?: Awaited<ReturnType<typeof openWorkspace>>;
-};
+type Session = OpenedProject["session"] &
+  WorkspaceWriter & {
+    projectId: string;
+    workspace?: Awaited<ReturnType<typeof openWorkspace>>;
+  };
 class EditConflict extends Error {
   constructor(readonly file: MarkdownFile | null) {
     super("文件已被修改。");
@@ -722,9 +723,10 @@ export class ProjectService {
           if (command.type === "chooseWorkspace") {
             if (recovery.status !== "choose") throw new Error("恢复选项已改变，请重新打开工程。");
             session.workspace = await chooseWorkspace(root, id, base, command.id);
+            session.workspaceBranch = undefined;
           } else {
-            if (recovery.status === "choose") return recovery;
-            session.workspace = await saveWorkspace(root, id, base, command.layout);
+            if (recovery.status === "choose" && !session.workspaceBranch) throw new Error("请先选择要恢复的工作区。");
+            session.workspace = await saveWorkspace(root, id, base, command.layout, undefined, session);
           }
           const saved = session.workspace.recovery;
           if (saved.status === "ready") {

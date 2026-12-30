@@ -6,7 +6,7 @@ import { createProject } from "../src/main/project-core";
 import { ProjectService } from "../src/main/project-service";
 import type { OpenedProject } from "../src/shared/contracts";
 import { chooseWorkspace, openWorkspace, saveWorkspace } from "../src/main/workspace-store";
-import type { WorkspaceLayout } from "../src/shared/workspace";
+import type { WorkspaceDraft, WorkspaceLayout } from "../src/shared/workspace";
 
 let sandbox: string;
 let root: string;
@@ -410,4 +410,318 @@ test("布局目录内有附加恢复材料时不会回收其会话", async () =>
   expectReady(saved, layout("再下一代"));
   expect(await fs.readFile(path.join(drafts, "input.json"), "utf8")).toBe("unpublished");
   expect(JSON.parse(await fs.readFile(sessionFile(id), "utf8")).layout).toEqual(layout("有材料"));
+});
+
+function draft(kind: WorkspaceDraft["kind"], content: object, tab?: string): WorkspaceDraft {
+  return {
+    id: randomUUID(),
+    kind,
+    title: kind,
+    ...(tab === undefined ? {} : { tab }),
+    payload: JSON.stringify({ version: 1, ...content }),
+  };
+}
+
+function draftFile(session: string, id: string, file = "payload.json") {
+  return path.join(sessionsDir(), session, "drafts", id, file);
+}
+
+test("三类草稿独立保存，大文件载荷与布局预算分离，关闭页签及搬迁不丢草稿", async () => {
+  const image = "A".repeat(44_739_243) + "=";
+  const values = [
+    draft("correction", { revisionId, image }, "paper"),
+    draft("source", { revisionId, choices: { conflict: "candidate" } }, "paper"),
+    draft(
+      "markdown",
+      { path: "notes/missing.md", text: "n".repeat(2 * 1024 * 1024), base: "b".repeat(2 * 1024 * 1024) },
+      "note-view",
+    ),
+  ];
+  const first = { ...layout("一起保留"), drafts: values };
+  const saved = await saveWorkspace(root, projectId, null, first);
+  expectReady(saved, first);
+  const current = (await pointer()).selected!.id;
+  expect((await fs.stat(sessionFile(current))).size).toBeLessThan(1024 * 1024);
+  expect(await fs.readFile(draftFile(current, values[0].id), "utf8")).toBe(values[0].payload);
+  const next = { ...layout("关闭后"), drafts: values.map(({ tab: _tab, ...value }) => value) };
+  const updated = await saveWorkspace(root, projectId, saved.base, next);
+  expectReady(updated, next);
+  expect(await fs.readFile(draftFile(current, values[0].id), "utf8")).toBe(values[0].payload);
+  expect((await pointer()).previous?.id).toBe(current);
+  const moved = path.join(sandbox, "Moved workspace");
+  await fs.rename(root, moved);
+  expectReady(await openWorkspace(moved, projectId), next);
+});
+
+test("草稿载荷损坏只能完整选择上代，其他有效草稿可独立复制", async () => {
+  const old = draft("correction", { revisionId, text: "上一份" }, "paper");
+  const first = { ...layout("上代"), drafts: [old] };
+  const saved = await saveWorkspace(root, projectId, null, first);
+  const current = { ...old, payload: JSON.stringify({ version: 1, revisionId, text: "本次输入" }) };
+  const intact = draft("markdown", { path: "notes/missing.md", text: "完整草稿", base: "基线" });
+  await saveWorkspace(root, projectId, saved.base, { ...layout("本次"), drafts: [current, intact] });
+  const pointerBefore = await pointer();
+  await fs.writeFile(draftFile(pointerBefore.selected!.id, current.id), "corrupt");
+  const damaged = await openWorkspace(root, projectId);
+  expect(damaged.recovery).toMatchObject({
+    status: "choose",
+    options: [{ id: pointerBefore.previous!.id }],
+    recoverable: [intact],
+  });
+  expectReady(await chooseWorkspace(root, projectId, damaged.base, pointerBefore.previous!.id), first);
+  expectReady(await openWorkspace(root, projectId), first);
+  expect(await fs.readFile(draftFile(pointerBefore.selected!.id, current.id), "utf8")).toBe("corrupt");
+  expect(await fs.readFile(draftFile(pointerBefore.selected!.id, intact.id), "utf8")).toBe(intact.payload);
+});
+
+test("索引损坏后只允许复制摘要相符的载荷，等长替换的内容不能混入恢复", async () => {
+  const first = { ...layout("上代"), drafts: [draft("correction", { revisionId, text: "上次" }, "paper")] };
+  const saved = await saveWorkspace(root, projectId, null, first);
+  const current = draft("markdown", { path: "notes/missing.md", text: "原文" });
+  await saveWorkspace(root, projectId, saved.base, { ...layout("本次"), drafts: [current] });
+  const { selected, previous } = await pointer();
+  const file = draftFile(selected!.id, current.id);
+  await fs.writeFile(draftFile(selected!.id, current.id, "record.json"), "{");
+  expect((await openWorkspace(root, projectId)).recovery).toMatchObject({
+    status: "choose",
+    recoverable: [{ kind: "raw", payload: current.payload }],
+  });
+  const changed = current.payload.replace("原文", "改写");
+  await fs.writeFile(file, changed);
+  const damaged = await openWorkspace(root, projectId);
+  expect(damaged.recovery).toMatchObject({ status: "choose", options: [{ id: previous!.id }] });
+  expect(damaged.recovery).not.toHaveProperty("recoverable");
+  expectReady(await chooseWorkspace(root, projectId, damaged.base, previous!.id), first);
+  expect(await fs.readFile(file, "utf8")).toBe(changed);
+});
+
+test("布局和恢复指针均丢失时独立抢救草稿，明确开始新现场仍保留原始文件", async () => {
+  const value = draft("source", { revisionId, choices: { ambiguity: "current" } });
+  await saveWorkspace(root, projectId, null, { ...layout("待抢救"), drafts: [value] });
+  const id = (await pointer()).selected!.id;
+  await fs.unlink(sessionFile(id));
+  await fs.unlink(currentFile());
+  const damaged = await openWorkspace(root, projectId);
+  expect(damaged.recovery).toMatchObject({ status: "choose", options: [], recoverable: [value] });
+  expect((await chooseWorkspace(root, projectId, damaged.base, null)).recovery).toEqual({ status: "fresh" });
+  expect(await fs.readFile(draftFile(id, value.id), "utf8")).toBe(value.payload);
+});
+
+test("候选草稿篡改或预算失败不会更换上一份完整指针", async () => {
+  const value = draft("markdown", { path: "notes/missing.md", text: "上次" }, "note-view");
+  const existing = { ...layout("上次"), drafts: [value] };
+  const saved = await saveWorkspace(root, projectId, null, existing);
+  const current = (await pointer()).selected!.id;
+  const original = await fs.readFile(currentFile());
+  const updated = { ...value, payload: JSON.stringify({ version: 1, text: "新输入" }) };
+  await expect(
+    saveWorkspace(root, projectId, saved.base, { ...layout("新输入"), drafts: [updated] }, async () => {
+      const candidate = (await fs.readdir(sessionsDir())).find((id) => id !== current)!;
+      await fs.writeFile(draftFile(candidate, value.id), "{}");
+    }),
+  ).rejects.toThrow(/草稿/);
+  await expect(
+    saveWorkspace(root, projectId, saved.base, {
+      ...existing,
+      drafts: [{ ...value, payload: "x".repeat(64 * 1024 * 1024 + 1) }],
+    }),
+  ).rejects.toThrow(/64 MiB/);
+  await expect(
+    saveWorkspace(root, projectId, saved.base, { ...existing, drafts: [{ ...value, tab: "gone" }] }),
+  ).rejects.toThrow(/页签/);
+  await expect(saveWorkspace(root, projectId, saved.base, { ...existing, drafts: [value, value] })).rejects.toThrow(
+    /重复/,
+  );
+  expect(await fs.readFile(currentFile())).toEqual(original);
+  expectReady(await openWorkspace(root, projectId), existing);
+});
+
+test("草稿总量超预算或元数据超预算在写入前拒绝，旧现场仍完整", async () => {
+  const existing = { ...layout("旧记录"), drafts: [draft("markdown", { text: "已保存" })] };
+  const saved = await saveWorkspace(root, projectId, null, existing);
+  const original = await fs.readFile(currentFile());
+  const payload = JSON.stringify({ version: 1, body: "x".repeat(43 * 1024 * 1024) });
+  const drafts: WorkspaceDraft[] = [0, 1, 2].map(() => ({
+    id: randomUUID(),
+    kind: "correction",
+    title: "大图",
+    payload,
+  }));
+  await expect(saveWorkspace(root, projectId, saved.base, { ...existing, drafts })).rejects.toThrow(/128 MiB/);
+  await expect(
+    saveWorkspace(root, projectId, saved.base, {
+      ...existing,
+      drafts: [{ ...existing.drafts[0], title: "x".repeat(1024 * 1024) }],
+    }),
+  ).rejects.toThrow(/1 MiB/);
+  expect(await fs.readdir(sessionsDir())).toHaveLength(1);
+  expect(await fs.readFile(currentFile())).toEqual(original);
+  expectReady(await openWorkspace(root, projectId), existing);
+});
+
+test("运行中索引损坏后连续保存新输入，重开仍可核对并复制原载荷", async () => {
+  const old = draft("markdown", { path: "notes/missing.md", text: "待取回" });
+  const saved = await saveWorkspace(root, projectId, null, { ...layout("旧输入"), drafts: [old] });
+  const damaged = (await pointer()).selected!.id;
+  const record = draftFile(damaged, old.id, "record.json");
+  await fs.writeFile(record, "{");
+  const writer = {};
+  const copy = { status: "choose", recoverable: [{ id: old.id, kind: "raw", payload: old.payload }] };
+  expect((await openWorkspace(root, projectId)).recovery).toMatchObject(copy);
+  let base = saved.base;
+  for (const title of ["新输入", "继续编辑"]) {
+    const competing = await saveWorkspace(root, projectId, base, layout(title), undefined, writer);
+    expect(competing.recovery).toMatchObject(copy);
+    expect(await openWorkspace(root, projectId)).toEqual(competing);
+    base = competing.base;
+  }
+  await fs.writeFile(draftFile(damaged, old.id), old.payload.replace("待取回", "被修改"));
+  const reopened = await openWorkspace(root, projectId);
+  expect(reopened.recovery).not.toHaveProperty("recoverable");
+  expect(await fs.readFile(record, "utf8")).toBe("{");
+  const latest = (await pointer()).branches.at(-1)!.id;
+  expectReady(await chooseWorkspace(root, projectId, reopened.base, latest), layout("继续编辑"));
+});
+
+test("运行中遭遇草稿损坏后保存新输入，抢救旧内容在竞争选择前仍可用", async () => {
+  const old = draft("source", { revisionId, choices: { conflict: "current" } });
+  const first = await saveWorkspace(root, projectId, null, { ...layout("上代"), drafts: [old] });
+  const intact = draft("correction", { revisionId, text: "完整旧输入" });
+  const saved = await saveWorkspace(root, projectId, first.base, { ...layout("损坏"), drafts: [intact] });
+  const damagedId = (await pointer()).selected!.id;
+  await fs.writeFile(sessionFile(damagedId), "{");
+  const fresh = { ...layout("新输入"), drafts: [draft("source", { revisionId, choices: { conflict: "candidate" } })] };
+  const competing = await saveWorkspace(root, projectId, saved.base, fresh);
+  expect(competing.recovery).toMatchObject({ status: "choose", recoverable: [intact] });
+  expect(await openWorkspace(root, projectId)).toEqual(competing);
+  const newId = (await pointer()).branches.at(-1)!.id;
+  expectReady(await chooseWorkspace(root, projectId, competing.base, newId), fresh);
+  expectReady(await openWorkspace(root, projectId), fresh);
+  expect(await fs.readFile(draftFile(damagedId, intact.id), "utf8")).toBe(intact.payload);
+});
+
+test("竞争分支持续保存后仅展示双方最新现场，损坏时可恢复本分支上一份草稿 @good", async () => {
+  const service = new ProjectService(path.join(sandbox, "preferences.json"));
+  const value = draft("correction", { revisionId, text: "本次" }, "paper");
+  const previous = {
+    ...layout("上次"),
+    drafts: [{ ...value, payload: JSON.stringify({ version: 1, revisionId, text: "上次" }) }],
+  };
+  try {
+    const opened = (await service.dispatch({ type: "open", root })) as OpenedProject;
+    const save = (layout: WorkspaceLayout) =>
+      service.dispatch({ type: "checkpointWorkspace", root, sessionId: opened.session.id, layout });
+    await saveWorkspace(root, projectId, null, layout("另一窗口"));
+    const other = (await pointer()).selected!.id;
+    await save(layout("更早"));
+    await save(previous);
+    const fallback = (await pointer()).branches[0].id;
+    await save({ ...layout("本次"), drafts: [value] });
+    const current = (await pointer()).branches[0].id;
+    expect((await openWorkspace(root, projectId)).recovery).toMatchObject({
+      status: "choose",
+      options: [{ id: other }, { id: current }],
+    });
+    await fs.writeFile(draftFile(current, value.id), "corrupt");
+    const damaged = await openWorkspace(root, projectId);
+    expect(damaged.recovery).toMatchObject({ status: "choose", options: [{ id: other }, { id: fallback }] });
+    expectReady(await chooseWorkspace(root, projectId, damaged.base, fallback), previous);
+    expect((await fs.readdir(sessionsDir())).sort()).toEqual([other, fallback, current].sort());
+    expect(await fs.readFile(draftFile(current, value.id), "utf8")).toBe("corrupt");
+  } finally {
+    await service.close();
+  }
+});
+
+test("竞争分支遇到外部选择后继续保存，保留外部已归档的分支及其上代", async () => {
+  const service = new ProjectService(path.join(sandbox, "preferences.json"));
+  try {
+    const opened = (await service.dispatch({ type: "open", root })) as OpenedProject;
+    const save = (title: string) =>
+      service.dispatch({ type: "checkpointWorkspace", root, sessionId: opened.session.id, layout: layout(title) });
+    await saveWorkspace(root, projectId, null, layout("另一窗口"));
+    await save("最初");
+    const first = (await pointer()).branches[0].id;
+    await save("归档前");
+    const { selected, branches } = await pointer();
+    const state = await openWorkspace(root, projectId);
+    await chooseWorkspace(root, projectId, state.base, selected!.id);
+    await save("新的分支");
+    await save("继续保存");
+    await save("最新");
+    const next = await pointer();
+    expect(next.retained.map(({ id }) => id)).toEqual(expect.arrayContaining([first, branches[0].id]));
+    expect((await fs.readdir(sessionsDir())).sort()).toEqual(
+      [selected!, ...next.retained, ...next.branches].map(({ id }) => id).sort(),
+    );
+    expect((await openWorkspace(root, projectId)).recovery).toMatchObject({
+      status: "choose",
+      options: [{ id: selected!.id }, { titles: ["PDF", "最新", "论文"] }],
+    });
+  } finally {
+    await service.close();
+  }
+});
+
+test("竞争与持续保存时归档未选草稿，只回收无引用的已知完整会话", async () => {
+  const correction = draft("correction", { revisionId, text: "A" }, "paper");
+  const markdown = draft("markdown", { path: "notes/missing.md", text: "共享" });
+  const first = { ...layout("A"), drafts: [correction, markdown] };
+  const saved = await saveWorkspace(root, projectId, null, first);
+  const archivedId = (await pointer()).selected!.id;
+  const second = { ...layout("B"), drafts: [markdown] };
+  const competing = await saveWorkspace(root, projectId, null, second);
+  expect(competing.recovery).toMatchObject({
+    status: "choose",
+    options: [{ id: archivedId }, { titles: ["PDF", "B", "论文"] }],
+  });
+  let selected = await chooseWorkspace(root, projectId, competing.base, (await pointer()).branches[0].id);
+  expectReady(selected, second);
+  const toCollect = (await pointer()).selected!.id;
+  for (let index = 0; index < 3; index++)
+    selected = await saveWorkspace(root, projectId, selected.base, { ...layout(String(index)), drafts: [markdown] });
+  expectReady(selected, { ...layout("2"), drafts: [markdown] });
+  expect(await fs.readFile(draftFile(archivedId, correction.id), "utf8")).toBe(correction.payload);
+  expect(await fs.stat(sessionFile(toCollect)).catch(() => null)).toBeNull();
+  expect((await pointer()).retained.map(({ id }) => id)).toContain(archivedId);
+  expect(saved.base).not.toEqual(selected.base);
+});
+
+test("草稿硬链接不会被选为完好内容，附加文件不会被正常回收", async () => {
+  const value = draft("markdown", { text: "存下的内容" });
+  let saved = await saveWorkspace(root, projectId, null, { ...layout("有附加"), drafts: [value] });
+  const added = (await pointer()).selected!.id;
+  const extra = draftFile(added, value.id, "extra.txt");
+  await fs.writeFile(extra, "keep");
+  saved = await saveWorkspace(root, projectId, saved.base, { ...layout("次代"), drafts: [value] });
+  const fallback = (await pointer()).selected!.id;
+  await saveWorkspace(root, projectId, saved.base, { ...layout("第三代"), drafts: [value] });
+  expect(await fs.readFile(extra, "utf8")).toBe("keep");
+  const linked = (await pointer()).selected!.id;
+  const external = path.join(sandbox, "unmanaged.md");
+  await fs.link(draftFile(linked, value.id), external);
+  const recovered = await openWorkspace(root, projectId);
+  expect(recovered.recovery).toMatchObject({ status: "choose", options: [{ id: fallback }] });
+  if (recovered.recovery.status === "choose") expect(recovered.recovery.recoverable).toBeUndefined();
+  expect(await fs.readFile(external, "utf8")).toBe(value.payload);
+});
+
+test("草稿目录联接拒绝读回外部载荷，也不清理其原始文件", async () => {
+  const value = draft("markdown", { text: "外部数据" });
+  const first = await saveWorkspace(root, projectId, null, layout("安全上代"));
+  await saveWorkspace(root, projectId, first.base, { ...layout("待验证"), drafts: [value] });
+  const current = await pointer();
+  const directory = path.dirname(draftFile(current.selected!.id, value.id));
+  const external = path.join(sandbox, "External draft");
+  await fs.rename(directory, external);
+  await fs.symlink(external, directory, process.platform === "win32" ? "junction" : "dir");
+  try {
+    const recovery = await openWorkspace(root, projectId);
+    expect(recovery.recovery).toMatchObject({ status: "choose", options: [{ id: current.previous!.id }] });
+    if (recovery.recovery.status === "choose") expect(recovery.recovery.recoverable).toBeUndefined();
+    expectReady(await chooseWorkspace(root, projectId, recovery.base, current.previous!.id), layout("安全上代"));
+    expect(await fs.readFile(path.join(external, "payload.json"), "utf8")).toBe(value.payload);
+  } finally {
+    await fs.unlink(directory);
+  }
 });

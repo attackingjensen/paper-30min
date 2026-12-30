@@ -12,11 +12,22 @@ export interface SavedPane {
 
 export type ViewPositions = Required<Pick<ReadingState, "pdf" | "pdfViews" | "reader">>;
 
+export interface WorkspaceDraft {
+  id: string;
+  kind: "correction" | "source" | "markdown";
+  tab?: string;
+  title: string;
+  payload: string;
+}
+
+export type DraftCopy = WorkspaceDraft | { id: string; kind: "raw"; title: string; payload: string };
+
 export interface WorkspaceLayout extends ViewPositions {
   panes: [SavedPane] | [SavedPane, SavedPane];
   focused: PaneId;
   ratio: number;
   recent: string[];
+  drafts?: WorkspaceDraft[];
 }
 
 export interface WorkspaceChoice {
@@ -24,12 +35,13 @@ export interface WorkspaceChoice {
   savedAt: string;
   titles: string[];
   tabs: number;
+  drafts?: number;
 }
 
 export type WorkspaceRecovery =
   | { status: "fresh" }
   | { status: "ready"; layout: WorkspaceLayout; warning?: string }
-  | { status: "choose"; message: string; options: WorkspaceChoice[] };
+  | { status: "choose"; message: string; options: WorkspaceChoice[]; recoverable?: DraftCopy[] };
 
 export function workspaceSnapshot({
   panes,
