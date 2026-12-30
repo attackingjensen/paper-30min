@@ -3,12 +3,13 @@ id: TASK-39
 title: D4 · Agent 提交带影响预览的修正候选，由读者确认发布
 status: In Progress
 assignee:
-  - '--plan'
+  - '@codex'
 created_date: '2026-12-27T06:37:53Z'
-updated_date: '2026-12-30T07:53:08Z'
+updated_date: '2026-12-30T07:53:46Z'
 field_updated_at:
   status: '2026-12-30T07:53:08.018Z'
-  assignee: '2026-12-30T07:53:08.018Z'
+  assignee: '2026-12-30T07:53:46.014Z'
+  content: '2026-12-30T07:53:46.014Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -50,3 +51,9 @@ workflow_history:
 - [ ] #3 拒绝、停止、失效基线和发布失败时不改当前正文或来源，保留可复核输入和原因。工具卡区分候选、已发布和失败。
 - [ ] #4 在 Windows Electron 用受控模型核对文字与结构候选、外部版本推进、拒绝、发布和重开，验证实际版本与关联变化。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+以已合入的 TASK-34、38 为基线，复用当轮授权、正文修正预览与读者确认发布。验证文字和结构候选、证据、版本冲突、拒绝、停止、重试、发布关联影响及重开。通过独立验收与完整 CI 后合入本任务 PR。
+<!-- SECTION:PLAN:END -->
