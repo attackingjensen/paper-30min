@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:58Z'
-updated_date: '2026-12-30T07:53:33Z'
+updated_date: '2026-12-30T08:02:33Z'
 field_updated_at:
   status: '2026-12-30T07:53:33.922Z'
   assignee: '2026-12-30T07:53:33.922Z'
-  content: '2026-12-30T07:53:33.922Z'
+  content: '2026-12-30T08:02:33.118Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -56,3 +56,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 使用当轮明确指定的目标，复用正文锚点和原生批注流程。核对文件读取基线、未保存草稿、原译文选区与工具回执。Windows 受控模型验证新建、编辑、保护、双向跳转、重开与删除独立性。独立验收与完整 CI 通过后合入本任务 PR。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+基线 main 5a2f133。独立 Windows 受控模型在普通选区讨论里擅自返回 save_result 或 create_annotation，两个场景都未改写笔记，但每次额外发起一次模型请求。按当轮明确选择的操作、路径、原译文和文件读取基线逐项校验，覆盖无权时停止续问。
+<!-- SECTION:NOTES:END -->
