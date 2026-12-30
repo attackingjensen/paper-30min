@@ -117,6 +117,6 @@ export class SessionDrafts {
       return;
     }
     this.drafts.delete(submitted.active);
-    if (this.current === submitted) this.select(submitted.active);
+    if (this.current === submitted) this.show(emptyDraft(submitted.active));
   }
 }

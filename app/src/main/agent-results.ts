@@ -21,7 +21,12 @@ const parameters = Type.Object(
 );
 export const resultSchema = Schema.Compile(parameters);
 
-async function confirmSelections(root: string, turn: AgentTurn, current: CurrentAgentTurn, signal?: AbortSignal) {
+export async function confirmSelections(
+  root: string,
+  turn: AgentTurn,
+  current: CurrentAgentTurn,
+  signal?: AbortSignal,
+) {
   const first = turn.selections[0];
   if (!first || turn.selections.some((item) => item.blockTranslation)) throw new Error("请重新选取精确范围。");
   const document = await readCurrentContent(root, first.selection.baseRevision);

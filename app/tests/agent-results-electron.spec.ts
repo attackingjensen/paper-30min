@@ -1,72 +1,13 @@
 import { expect, test } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { createProject, publishSourceSnapshot } from "../src/main/project-core";
-import { choose, desktop, launch, page, registerDesktopFixture, sandbox } from "./desktop-fixture";
-import { model, publish, type Reply, type Request } from "./agent-fixture";
-import { selectionIds as ids, testSelectionTree } from "./fixtures/document-selection";
+import { desktop, launch, page, registerDesktopFixture } from "./desktop-fixture";
+import { selectionIds as ids } from "./fixtures/document-selection";
+import { button, approval, intent, note, save, card, open, setup, select, send, done } from "./agent-results-fixture";
+import { model, type Reply } from "./agent-fixture";
+import { openCorrection } from "./reader-actions";
 
 registerDesktopFixture();
-
-const button = (name: string) => page.getByRole("button", { name, exact: true });
-const approval = () => page.getByRole("region", { name: "确认本次操作" });
-const intent = () => page.getByLabel("本轮操作");
-const note = "notes/发现.md";
-const save = (content: string, target = note, replaceText?: string) => ({
-  tool: "save_result",
-  args: { path: target, content, replaceText },
-});
-const card = (name = "save_result") => page.locator(`[data-tool="${name}"]`).last();
-
-async function open(root: string) {
-  await choose(root);
-  await button("打开工程文件夹").click();
-  await expect(page.locator(".full-reader")).toBeVisible();
-}
-
-async function setup() {
-  const { root, manifest } = await createProject({ parent: sandbox, name: "授权成果" });
-  const tree = testSelectionTree(manifest.paper.id);
-  tree.atoms = {};
-  tree.sections[ids.section].title = "Findings";
-  tree.sentences[ids.sentence].content = [{ kind: "text", text: "The first result." }];
-  tree.sentences[ids.secondSentence].content = [{ kind: "text", text: "Second finding." }];
-  const { sourceSnapshotId } = await publishSourceSnapshot({
-    root,
-    files: { "document.html": Buffer.from("<p>Findings</p>") },
-  });
-  const revisionId = await publish(root, sourceSnapshotId, tree);
-  await open(root);
-  return { root, revisionId, file: path.join(root, note) };
-}
-
-async function select(start = 4, end = 9) {
-  const sentence = page.locator(`.full-reader [data-sentence-id="${ids.sentence}"] [data-start="0"]`);
-  await sentence.evaluate(
-    (el, [from, to]) => {
-      const node = el.firstChild!;
-      getSelection()!.setBaseAndExtent(node, from, node, to);
-    },
-    [start, end],
-  );
-  await page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "提问" }).click();
-  await expect(intent()).toHaveValue("discussion");
-}
-
-async function send(target = note, format = "note") {
-  await intent().selectOption("result");
-  await page.getByLabel("成果类型").selectOption(format);
-  await page.getByLabel("成果路径").fill(target);
-  await button("发送消息").click();
-}
-
-async function done(requests: Request[], count: number) {
-  await expect.poll(() => requests.length, { timeout: 30000 }).toBe(count);
-  await expect(button("停止回复")).toHaveCount(0, { timeout: 30000 });
-  await expect(approval()).toHaveCount(0);
-  expect(requests).toHaveLength(count);
-}
-
 test("Agent 保存原译文多选区笔记，重开后从成果卡与 Markdown 精确往返", async () => {
   test.setTimeout(90000);
   const { requests, close } = await model([save("# 新发现\n\n对照记录")]);
@@ -333,6 +274,66 @@ test("Agent 提示目标路径实际归类，受管、越界和无效路径不�
     }
     expect(requests).toHaveLength(0);
     await expect(fs.stat(path.join(root, ".paper30min/a.md"))).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    close();
+  }
+});
+
+test("Agent 确认时正文已更新，保留文件与提案，未写入旧版回链", async () => {
+  const { requests, close } = await model([{ path: note }, save("旧版提案")]);
+  try {
+    const { file, revisionId } = await setup();
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "原始笔记");
+    await select();
+    await send();
+    await expect(approval()).toContainText("旧版提案", { timeout: 30000 });
+    await openCorrection(page, ids.unit);
+    const editor = page.locator(".correction-host .correction-text");
+    await editor.fill((await editor.inputValue()).replace("first", "changed"));
+    await button("预览修正").click();
+    await button("确认发布").click();
+    await expect(page.locator(".full-reader")).not.toHaveAttribute("data-revision-id", revisionId);
+    await button("仅允许这一次").click();
+    await done(requests, 2);
+    await expect(card()).toHaveAttribute("data-status", "error");
+    await expect(card().locator(".tool-output")).toContainText("变化");
+    await expect(card().locator(".tool-conflict")).toContainText("旧版提案");
+    expect(await fs.readFile(file, "utf8")).toBe("原始笔记");
+  } finally {
+    close();
+  }
+});
+
+test("Agent 追加后已打开的干净编辑视图刷新并可继续输入", async () => {
+  test.setTimeout(90000);
+  const { requests, close } = await model([save("首条观察"), { path: note }, save("第二条观察")]);
+  try {
+    const { file } = await setup();
+    await select();
+    await send();
+    await expect(approval()).toContainText(note, { timeout: 30000 });
+    await button("仅允许这一次").click();
+    await done(requests, 1);
+    const before = await fs.readFile(file, "utf8");
+    await select();
+    await send();
+    await expect(approval()).toContainText("第二条观察");
+    const first = page.locator('[data-tool="save_result"]').first();
+    await first.locator("summary").click();
+    await first.locator(".tool-file").click();
+    await button("编辑").click();
+    const editor = page.locator(".markdown-editor .cm-content");
+    await expect(editor).toContainText("首条观察");
+    await button("仅允许这一次").click();
+    await done(requests, 3);
+    const after = await fs.readFile(file, "utf8");
+    expect(after.startsWith(before)).toBe(true);
+    expect(after).toContain("第二条观察");
+    await expect(editor).toContainText("第二条观察");
+    await editor.press("Control+Home");
+    await editor.pressSequentially("edit");
+    await expect.poll(() => fs.readFile(file, "utf8")).toBe("edit" + after);
   } finally {
     close();
   }

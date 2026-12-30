@@ -42,4 +42,11 @@ test("成果授权只绑定当次选区，切会话、选区增删和发送后�
   drafts.sent(pending);
   expect(drafts.snapshot().text).toContain("补充");
   expect(drafts.snapshot().intent).toBeUndefined();
+  authorize();
+  drafts.sent(drafts.snapshot());
+  expect(drafts.snapshot().text).toBe("");
+  drafts.select("B");
+  drafts.select("A");
+  expect(drafts.snapshot().selections).toEqual([]);
+  expect(drafts.snapshot().intent).toBeUndefined();
 });

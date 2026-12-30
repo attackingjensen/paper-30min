@@ -40,6 +40,7 @@ import { createPdfTools, createSourcePdfTool } from "./pdf-tools.js";
 import { createDocumentTool } from "./document-tool.js";
 import { createSourceTools } from "./source-tools.js";
 import { SourceReadTask } from "./source-task.js";
+import { createAnnotationTool, annotationSchema } from "./agent-annotation.js";
 import { createResultTool, resultSchema } from "./agent-results.js";
 import { createCorrectionTool, proposalSchema } from "./agent-correction.js";
 import { createVerificationTool, verificationAnchor } from "./agent-verification.js";
@@ -221,7 +222,7 @@ function guardedStream(
         const turn = config.current();
         const allowed = (name: string) => {
           if (name === "save_result") return turn?.intent?.kind === "result";
-          if (name === "create_annotation") return false;
+          if (name === "create_annotation") return turn?.intent?.kind === "annotation";
           if (name === "propose_correction") return turn?.intent?.kind === "correction";
           if (name === "verify_source_pdf") return !turn?.intent;
           return !config.attachments || !["write", "edit", "bash"].includes(name);
@@ -284,6 +285,7 @@ function guardedStream(
                   turn?.intent?.kind !== "result" ||
                   call.arguments.path !== turn.intent.path
                 );
+              if (call.name === "create_annotation") return !annotationSchema.Check(call.arguments);
               return !proposalSchema.Check(call.arguments);
             });
             if (invalid) {
@@ -591,6 +593,7 @@ export class AgentService {
           createVerificationTool(current, secrets),
           createCorrectionTool(current, secrets),
           createResultTool(project, this.projects, current, secrets),
+          createAnnotationTool(project, this.projects, current, secrets),
           ...files.filter((tool) => tool.name === "read"),
         ]
       : files;
