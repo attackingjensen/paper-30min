@@ -1,9 +1,14 @@
 ---
 id: TASK-39
 title: D4 · Agent 提交带影响预览的修正候选，由读者确认发布
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '--plan'
 created_date: '2026-12-27T06:37:53Z'
+updated_date: '2026-12-30T07:53:08Z'
+field_updated_at:
+  status: '2026-12-30T07:53:08.018Z'
+  assignee: '2026-12-30T07:53:08.018Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -27,6 +32,9 @@ ordinal: 23000
 workflow_history:
   - at: '2026-12-27T06:37:56Z'
     status: To Do
+  - at: '2026-12-30T07:53:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
