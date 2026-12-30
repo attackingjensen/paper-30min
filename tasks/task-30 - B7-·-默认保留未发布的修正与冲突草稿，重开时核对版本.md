@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2026-12-30T06:46:23Z'
+updated_date: '2026-12-30T07:11:08Z'
 field_updated_at:
   status: '2026-12-29T17:35:11.929Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2026-12-30T06:46:23.643Z'
+  content: '2026-12-30T07:11:08.290Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -30,6 +30,43 @@ documentation:
   - doc-14
 decisions:
   - decision-10
+modified_files:
+  - app/src/main/arxiv/update.ts
+  - app/src/main/document/merge.ts
+  - app/src/main/main.ts
+  - app/src/main/parsing/pdf-import.ts
+  - app/src/main/preload.cts
+  - app/src/main/project-service.ts
+  - app/src/main/raster-image.ts
+  - app/src/main/workspace-drafts.ts
+  - app/src/main/workspace-store.ts
+  - app/src/main/workspace-validation.ts
+  - app/src/renderer/App.tsx
+  - app/src/renderer/DraftDialogs.tsx
+  - app/src/renderer/MarkdownDocument.tsx
+  - app/src/renderer/WorkspaceRecoveryDialog.tsx
+  - app/src/renderer/reader/ConflictHost.tsx
+  - app/src/renderer/reader/CorrectionHost.tsx
+  - app/src/renderer/reader/CorrectionStructure.tsx
+  - app/src/renderer/reader/FullReader.tsx
+  - app/src/renderer/reader/correction-draft.ts
+  - app/src/renderer/reader/source-draft.ts
+  - app/src/renderer/useMarkdownDocuments.ts
+  - app/src/renderer/workspace-drafts.ts
+  - app/src/renderer/workspace-session.ts
+  - app/src/shared/contracts.ts
+  - app/src/shared/document/merge.ts
+  - app/src/shared/raster-image.ts
+  - app/src/shared/workspace.ts
+  - app/tests/arxiv-update.spec.ts
+  - app/tests/desktop-agent-runtime-electron.spec.ts
+  - app/tests/desktop.spec.ts
+  - app/tests/document-merge-edge.spec.ts
+  - app/tests/pdf-import-electron.spec.ts
+  - app/tests/reader-conflict-electron.spec.ts
+  - app/tests/reader-correction-electron.spec.ts
+  - app/tests/workspace-recovery-electron.spec.ts
+  - app/tests/workspace-store.spec.ts
 type: feature
 ordinal: 14000
 workflow_history:
@@ -80,4 +117,12 @@ B6 已合，按恢复会话实现独立输入、逐实例关闭和恢复。来�
 最终提交 8932bc9b，另一个干净目录独立构建通过。Windows 生产 Electron 定向 25/25（无跳过），存储与合并边界 37/37。另实跑共享 Markdown 双视图，四处检查均通过：两栏输入与冲突同步，关闭其中一栏后另栏和再开视图均保有最新内容，最后一栏取消与默认保留后退出重开可对照最新外改，明确放弃后再启动无残留。外改文件与工程清单按字节核对一致。三类草稿的四项验收已通过。使用受控服务，复制入口与可复制内容已核对，独立脚本未写入系统剪贴板。任务分支已推送，按要求独立开 PR 暂不合并。
 
 独立 PR #240 已提交 https://github.com/attackingjensen/paper-30min/pull/240 ，目标 main，5 个提交，未开启自动合并。Ubuntu CI 已通过。另用隔离的生产 Electron 在一份草稿载荷损坏的场景下点击复制按钮，模拟系统拒绝后可完整选中多行文本，再模拟成功核对实际传给剪贴板接口的字串，含中文、空行和特殊字符。原文件、工程清单、完整与损坏载荷、当前指针均不变，选择完整上代并正常退出。验证不写用户剪贴板。四个临时开发和验收工作树已收回。
+
+PR #240 的 8932bc9b 已通过 GitHub Electron CI（https://github.com/attackingjensen/paper-30min/actions/runs/52696194398）。Ubuntu 质量检查与 801/801 非桌面通过。Windows 平台专项 9/9，Electron 305 通过，3 个真实模型用例按配置跳过。首次 Windows 旧引用定位用例同时匹配文件打开失败和回链读取失败两条提示，304 通过、1 失败、3 跳过。该断言及两处提示主干均已有，本机两轮通过，原提交重跑一次通过，未改动此测试。最终本机 check:full 非桌面 801 通过，桌面 302 通过、3 跳过、3 项剪贴板断言读空（OpenClipboard 错误 5），该 3 项在远端两轮均通过。未启用真实模型或外部处理服务。已执行 finish 并核对两个目录均无到期验证产物。无未解评审线程。按用户要求暂不合并，保留 In Progress 等待合入，未发布。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+原文修正、来源冲突和 Markdown 外改冲突在关闭时默认保留，也可取消或明确放弃。重开、搬迁或中断后先核对版本，旧选择不会自动发布或覆盖外改。写入失败可重试，损坏时保留可取回的内容。独立验收四项通过，PR #240 已就绪，等待合入。
+<!-- SECTION:FINAL_SUMMARY:END -->
