@@ -168,6 +168,27 @@ test("Agent 修正默认讨论与越权无后续请求，拒绝、停止不会�
   }
 });
 
+test("Agent 修正只提供本轮工具，模型越权请求不执行也不续问", async () => {
+  test.setTimeout(90000);
+  const tools = ["verify_source_pdf", "write", "edit", "bash"];
+  const { requests, close } = await model(tools.map((tool) => ({ tool, args: {} })));
+  try {
+    const { root, revisionId } = await setup();
+    for (const [i, name] of tools.entries()) {
+      await send();
+      await finish(requests, i + 1);
+      const offered = requests[i].tools.map((item) => item.function.name);
+      expect(offered).toContain("propose_correction");
+      expect(offered).not.toContain(name);
+      await expect(page.locator(`[data-tool="${name}"]`).last()).toHaveAttribute("data-status", "error");
+    }
+    expect(await current(root)).toBe(revisionId);
+    await expect(stat(path.join(root, ".paper30min", "corrections"))).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    close();
+  }
+});
+
 test("Agent 对照 PDF 提交文字候选，重开后逐项确认才迁移关联和发布", async () => {
   test.setTimeout(90000);
   const replies: Reply[] = [

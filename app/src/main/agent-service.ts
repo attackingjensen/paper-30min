@@ -134,7 +134,11 @@ function thinkingOf(message: { content: unknown }) {
         .join("")
     : "";
 }
+
+const denied = "未提交本次操作。请仅使用本轮授权的工具与选区，单独提交一项有效修改。";
+
 function failure(message?: string) {
+  if (message === denied) return denied;
   if (/context.{0,30}(length|window|limit)|too many tokens|maximum context/i.test(message ?? ""))
     return "context_length_exceeded：上下文超过模型窗口，请压缩后继续。";
   if (/401|403|authentication|api.key|模型认证失败/i.test(message ?? ""))
@@ -144,7 +148,6 @@ function failure(message?: string) {
 }
 
 // Bound cancellation independently of provider stream progress, and sanitize failures before Pi persists them.
-const correctionBlocked = "未提交修正候选。请先授权本轮原文选区，单独提交一项有效修正。";
 function guardedStream(
   stream: StreamFunction,
   config: {
@@ -208,14 +211,19 @@ function guardedStream(
     void (async () => {
       try {
         if (terminal) return;
+        const turn = config.current();
+        const allowed = (name: string) => {
+          if (name === "propose_correction") return turn?.intent?.kind === "correction";
+          if (name === "verify_source_pdf") return !turn?.intent;
+          return !config.attachments || !["write", "edit", "bash"].includes(name);
+        };
         const messages = context.messages.map((message) => {
           if (message.role === "system" && message.toolsAdded) {
-            const turn = config.current();
             return {
               ...message,
               toolsAdded: message.toolsAdded.filter((tool) => {
+                if (!allowed(tool.name)) return false;
                 if (tool.name === "read_pdf") return config.attachments?.size !== 0;
-                if (tool.name === "propose_correction") return turn?.intent?.kind === "correction";
                 if (tool.name === "verify_source_pdf") return !!verificationAnchor(turn);
                 return true;
               }),
@@ -257,21 +265,24 @@ function guardedStream(
           } else if (event.type === "done") {
             terminal = true;
             const calls = event.message.content.filter((block) => block.type === "toolCall");
-            const proposal = calls.find((call) => call.name === "propose_correction");
-            if (
-              proposal &&
-              (config.current()?.intent?.kind !== "correction" ||
+            const invalid = calls.some((call) => {
+              if (!allowed(call.name)) return true;
+              if (call.name !== "propose_correction") return false;
+              return (
+                config.current() !== turn ||
                 calls.length !== 1 ||
                 event.reason === "length" ||
-                !proposalSchema.Check(proposal.arguments))
-            ) {
+                !proposalSchema.Check(call.arguments)
+              );
+            });
+            if (invalid) {
               output.push({
                 type: "error",
                 reason: "error",
                 error: {
                   ...redactData(event.message, config.secrets),
                   stopReason: "error",
-                  errorMessage: correctionBlocked,
+                  errorMessage: denied,
                 },
               });
               break;
@@ -391,8 +402,8 @@ export class AgentService {
                   id: block.id,
                   name: block.name,
                   arguments: block.arguments,
-                  status: m.errorMessage === correctionBlocked ? "error" : "aborted",
-                  output: m.errorMessage === correctionBlocked ? correctionBlocked : "工具未完成",
+                  status: m.errorMessage === denied ? "error" : "aborted",
+                  output: m.errorMessage === denied ? denied : "工具未完成",
                 };
                 pending.set(block.id, tool);
                 return [tool];
@@ -722,8 +733,7 @@ export class AgentService {
         }
       }
       if (event.type === "message_end" && event.message.role === "assistant" && event.message.stopReason === "error")
-        c.state.error =
-          event.message.errorMessage === correctionBlocked ? correctionBlocked : failure(event.message.errorMessage);
+        c.state.error = failure(event.message.errorMessage);
     });
   }
   async dispatch(command: SessionCommand, readSettings: ReadSettings) {
