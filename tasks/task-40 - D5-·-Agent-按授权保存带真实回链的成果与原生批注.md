@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:58Z'
-updated_date: '2026-12-30T08:14:43Z'
+updated_date: '2026-12-30T08:30:31Z'
 field_updated_at:
   status: '2026-12-30T07:53:33.922Z'
   assignee: '2026-12-30T07:53:33.922Z'
-  content: '2026-12-30T08:14:43.727Z'
+  content: '2026-12-30T08:30:31.974Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -63,4 +63,6 @@ workflow_history:
 基线 main 5a2f133。独立 Windows 受控模型在普通选区讨论里擅自返回 save_result 或 create_annotation，两个场景都未改写笔记，但每次额外发起一次模型请求。按当轮明确选择的操作、路径、原译文和文件读取基线逐项校验，覆盖无权时停止续问。
 
 2f3f67e 本轮授权、选区和会话草稿隔离回归 5/5。成果写入初轮生产 Windows Electron 6/6，覆盖多选区原译文重开、双向定位，先读后改、拒绝停止和分支越权，请求次数不增长，保护组合输入草稿与外部变更，并核对精解、记忆、临时路径的实际入卡情况。原生批注与独立验收进行中。
+
+4b9b15c 阶段 Windows Electron 10/10，原生批注和笔记独立、整句重译失效、侧车变更、手工推进正文、干净编辑视图刷新。额外重现目标在确认期间被新建和改名，磁盘保留且重新读取追加正常，越权保存及批注均只有首次请求。独立审查复现越界读取、0 行读取被误算作已读，及失效后残留空目录。修复后 Windows Electron 14/14，继续验证有效基线不会被失败读取覆盖。
 <!-- SECTION:NOTES:END -->
