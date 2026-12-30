@@ -1,4 +1,5 @@
 import type { WorkspaceRecovery } from "../shared/workspace";
+import { CopyDraft } from "./DraftDialogs";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -33,10 +34,14 @@ export function WorkspaceRecoveryDialog({ recovery, error, busy, onClose, onChoo
       }
     >
       <div className="tw:grid tw:max-h-[50vh] tw:gap-3 tw:overflow-auto">
-        {recovery.options.map(({ id, tabs, titles, savedAt }) => (
+        {recovery.recoverable?.map((item, index) => (
+          <CopyDraft key={item.id + index} draft={item} />
+        ))}
+        {recovery.options.map(({ id, tabs, titles, savedAt, drafts }) => (
           <div className="tw:grid tw:min-w-0 tw:gap-1" key={id}>
             <strong>
               {new Date(savedAt).toLocaleString()} · {tabs ? `${tabs} 个页签` : "空工作区"}
+              {drafts && ` · ${drafts} 份草稿`}
             </strong>
             <span className="tw:wrap-anywhere">{titles.join("、")}</span>
             <Button disabled={busy} onClick={() => onChoose(id)}>

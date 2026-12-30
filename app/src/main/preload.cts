@@ -37,6 +37,18 @@ ipcRenderer.on("project:changed", (_event, batch: ProjectChangeBatch) => {
 });
 
 const desktop: Desktop = {
+  watchWindowClose(flush) {
+    const close = async () => {
+      const saved = await flush().catch(() => false);
+      ipcRenderer.send("workspace:closeReply", saved);
+    };
+    ipcRenderer.on("workspace:close", close);
+    ipcRenderer.send("workspace:watchClose", true);
+    return () => {
+      ipcRenderer.removeListener("workspace:close", close);
+      ipcRenderer.send("workspace:watchClose", false);
+    };
+  },
   parsing: <T,>(command: ParsingCommand) => ipcRenderer.invoke("parsing:command", command) as Promise<T>,
   agent: <T,>(command: AgentCommand) => ipcRenderer.invoke("agent:command", command) as Promise<T>,
   watchAgent: (listener) => {

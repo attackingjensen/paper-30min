@@ -1,4 +1,6 @@
-import { CorrectionDrafts } from "./reader/correction-draft";
+import { CopyDraft, DraftCloseDialog, type CloseRequest, type CloseChoice } from "./DraftDialogs";
+import type { WorkspaceDraft } from "../shared/workspace";
+import type { DraftOwner } from "./workspace-drafts";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -61,7 +63,7 @@ import type { WorkspaceRecovery } from "../shared/workspace";
 import { AgentSettingsForm } from "./AgentSettingsForm";
 import { ProductSkillsForm } from "./ProductSkillsForm";
 import { ParsingSettingsForm } from "./ParsingSettingsForm";
-import { useMarkdownDocuments, isMarkdown, type MarkdownDraft } from "./useMarkdownDocuments";
+import { useMarkdownDocuments, isDirty, isMarkdown, type MarkdownDraft } from "./useMarkdownDocuments";
 import type { ResultCard, ResultLocation, ResultOpenPosition } from "../shared/results";
 import { hasMarkdownOccurrence } from "../shared/markdown-references";
 import { Button, IconButton } from "./ui/Button";
@@ -250,10 +252,31 @@ export function App() {
       if (!activeRoot.current) setError(error.message);
     });
   }
-  const correctionTabs = useRef(new Map<string, CorrectionDrafts>());
+  const workspaceSession = useRef<WorkspaceSession | null>(null);
+  const session = workspaceSession.current;
+  const [closeRequest, setCloseRequest] = useState<CloseRequest>();
+  const [copies, setCopies] = useState<WorkspaceDraft[]>();
+  async function prepareClose(
+    target: DraftOwner,
+    mode: "dismiss" | "return" = "dismiss",
+  ): Promise<CloseChoice | "failed"> {
+    let choice: CloseChoice = "keep";
+    if (mode === "dismiss") {
+      const { promise, resolve } = Promise.withResolvers<CloseChoice>();
+      setCloseRequest({ target, reply: resolve });
+      choice = await promise;
+    }
+    try {
+      if (choice === "cancel" || workspaceSession.current !== session) return "cancel";
+      if (session?.managed && !(await session.flush(choice === "discard" ? target : undefined))) return "failed";
+      return choice;
+    } finally {
+      if (mode === "dismiss") setCloseRequest(undefined);
+    }
+  }
   useEffect(() => {
     const protect = (event: BeforeUnloadEvent) => {
-      if (settingsDirty || [...correctionTabs.current.values()].some((tab) => tab.size)) {
+      if (settingsDirty) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -262,17 +285,28 @@ export function App() {
     return () => window.removeEventListener("beforeunload", protect);
   }, [settingsDirty]);
   const documents = useMarkdownDocuments(
-    root,
+    session,
     tabs,
-    () =>
-      confirmAction({
-        title: "放弃未保存的编辑",
-        description: "有未保存的编辑。确定放弃这些编辑并离开吗？",
-        confirmLabel: "放弃并离开",
-      }),
+    (scope) =>
+      confirmAction(
+        scope === "workspace"
+          ? {
+              title: "工作区未能保存",
+              description: "离开会丢失尚未保存的更改。可以先继续编辑，复制草稿或重试保存。",
+              confirmLabel: "仍然离开",
+            }
+          : {
+              title: "放弃未保存的编辑",
+              description: "有未保存的编辑。确定放弃这些编辑并离开吗？",
+              confirmLabel: "放弃并离开",
+            },
+      ),
     setError,
   );
-  const workspaceSession = useRef<WorkspaceSession | null>(null);
+  const flushWindow = useEffectEvent(() => documents.mayLeave());
+  useEffect(() => {
+    if (session?.managed) return desktop.watchWindowClose(() => flushWindow());
+  }, [session]);
   const [workspaceWarning, setWorkspaceWarning] = useState<WorkspaceWarning>();
   const [workspaceChoice, setWorkspaceChoice] = useState<OpenedProject>();
   const agentViews = useRef(new Map<string, SessionDrafts>());
@@ -285,8 +319,8 @@ export function App() {
     return drafts;
   }
   useLayoutEffect(() => {
-    if (root) workspaceSession.current!.update(workspace, documents.drafts);
-  }, [root, workspace, documents.drafts]);
+    session?.update(workspace);
+  }, [session, workspace]);
 
   const run = useCallback(
     async <T,>(operation: () => Promise<T>): Promise<T | undefined> => {
@@ -565,7 +599,7 @@ export function App() {
         )
           throw new Error("成果内容已变化，无法确认该处引用。");
         target = { result };
-        correctionTabs.current.get(JSON.stringify([root, tab.key]))?.select(null);
+        session?.drafts.papers.get(tab.key)?.select(null);
       }
       if (target && "location" in target && tab.path && existing) {
         const view = documents.drafts.get(tab.path)?.views.get(tab.key);
@@ -615,21 +649,20 @@ export function App() {
     const tab = tabs.find((t) => t.key === key);
     if (!tab) return;
     const path = tab.path;
-    if (path && !(await documents.close(key, path))) return;
-    if (root && tab.kind === "paper") {
-      const id = JSON.stringify([root, key]);
-      const drafts = correctionTabs.current.get(id);
-      if (
-        drafts?.size &&
-        !(await confirmAction({
-          title: "放弃未发布的修正",
-          description: "关闭此页签会丢弃 " + drafts.size + " 份修正草稿。确定关闭吗？",
-          confirmLabel: "放弃并关闭",
-        }))
-      )
-        return;
-      correctionTabs.current.delete(id);
+    const paper = session?.drafts.papers.get(key);
+    const draft = path ? documents.drafts.get(path) : undefined;
+    const last = draft && draft.views.size === 1;
+    if (last && session?.managed && !(await documents.settle(path))) return;
+    const target =
+      session?.managed && last && isDirty(draft) ? draft : paper?.size || paper?.sources.size ? paper : undefined;
+    const choice = target ? await prepareClose(target) : "keep";
+    if (choice === "cancel" || choice === "failed") {
+      if (draft) documents.resume(draft);
+      return;
     }
+    if (workspaceSession.current !== session) return;
+    if (path && !(await documents.close(key, path, choice === "keep"))) return;
+    if (choice === "discard" || (!paper?.size && !paper?.sources.size)) session?.drafts.papers.delete(key);
     if (activeRoot.current !== root) return;
     const source = focusedPane(workspace);
     const other = panes.find((pane) => pane.id !== source.id);
@@ -863,17 +896,14 @@ export function App() {
       if (!current) return <EmptyState>尚未打开文档</EmptyState>;
       if (current.kind === "paper") {
         const id = JSON.stringify([root, current.key]);
-        let drafts = correctionTabs.current.get(id);
-        if (!drafts) {
-          drafts = new CorrectionDrafts();
-          correctionTabs.current.set(id, drafts);
-        }
+        const drafts = session.drafts.paper(current.key);
         return (
           <FullReader
             key={id}
             active={isFocused}
             initial={ready?.paper}
             drafts={drafts}
+            prepareClose={prepareClose}
             toolbarHost={readerToolbar}
             onClose={() => void closeTab(current.key)}
             onNewView={() => void openDocument(current, pane.id, "new")}
@@ -1111,9 +1141,64 @@ export function App() {
           </>
         )}
       </header>
+      {project && session && !settings && (
+        <>
+          <div className="tw:flex tw:max-h-28 tw:shrink-0 tw:flex-wrap tw:gap-2 tw:overflow-auto tw:px-3 tw:empty:hidden">
+            {Array.from(session.drafts.papers, ([key, drafts]) =>
+              !workspace.recent.includes(key) && (drafts.size || drafts.sources.size) ? (
+                <InlineMessage key={key}>
+                  <Button
+                    onClick={() => {
+                      nextRequest();
+                      if (!drafts.selectedTarget()) drafts.select(drafts.targets().next().value ?? null);
+                      dispatch({ type: "activate", id: focused, tab: { ...newTab({ kind: "paper" }), key } });
+                    }}
+                  >
+                    找回原文草稿 · {drafts.get(drafts.targets().next().value ?? "")?.text.slice(0, 22) || "来源冲突"}
+                  </Button>
+                </InlineMessage>
+              ) : null,
+            )}
+            {Array.from(documents.drafts.values(), (draft) =>
+              !tabs.some((t) => t.path === draft.path) && isDirty(draft) ? (
+                <InlineMessage key={draft.id}>
+                  <Button onClick={() => void openPath(draft.path)}>找回草稿 · {draft.path}</Button>
+                </InlineMessage>
+              ) : null,
+            )}
+          </div>
+          {!!session.drafts.damaged.length && (
+            <InlineMessage variant="error" className="notice">
+              部分草稿格式损坏，无法直接恢复。
+              <Button onClick={() => setCopies(session.drafts.damaged)}>查看可复制内容</Button>
+            </InlineMessage>
+          )}
+        </>
+      )}
+      {closeRequest && <DraftCloseDialog request={closeRequest} />}
+      {copies && (
+        <Modal open title="取回草稿" onClose={() => setCopies(undefined)}>
+          <div className="tw:grid tw:max-h-[55vh] tw:gap-3 tw:overflow-auto">
+            {copies.map((item) => (
+              <CopyDraft key={item.id} draft={item} />
+            ))}
+          </div>
+        </Modal>
+      )}
       {project && workspaceWarning && (
         <InlineMessage variant="error" className="notice">
           <span className="tw:min-w-0 tw:flex-1 tw:py-1">{workspaceWarning.message}</span>
+          {session?.drafts.hasContent && (
+            <Button
+              onClick={() =>
+                void session.drafts
+                  .snapshot({ ...workspace, ...session.positions }, { copyOnly: true })
+                  .then(setCopies, (e) => setError((e as Error).message))
+              }
+            >
+              查看可复制内容
+            </Button>
+          )}
           {workspaceWarning.retry && <Button onClick={() => workspaceSession.current?.save()}>重试保存</Button>}
         </InlineMessage>
       )}

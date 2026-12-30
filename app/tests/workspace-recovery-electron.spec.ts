@@ -212,3 +212,244 @@ test("损坏的最新现场只在读者选择后切回完整上一份", async ()
   expect(await fs.readFile(broken, "utf8")).toBe("{");
   expect(await manifest(root)).toBe(original);
 });
+
+test("B7 Markdown 外改后，关闭最后视图默认保留，搬迁后先对照最新磁盘内容", async () => {
+  const { root, id } = await project();
+  await open(root);
+  await button("编辑", left()).click();
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("未保存的笔记");
+  await fs.writeFile(path.join(root, "notes/实验.md"), "外部版本");
+  await expect(button("查看双方内容")).toBeVisible();
+  await button("关闭 实验.md").click();
+  await expect(button("保留并关闭")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(editor(left())).toContainText("未保存的笔记");
+  await button("关闭 实验.md").click();
+  await button("保留并关闭").click();
+  await expect(button("找回草稿 · notes/实验.md")).toBeVisible();
+  await desktop.close();
+  const moved = path.join(sandbox, "新位置");
+  await fs.rename(root, moved);
+  const file = path.join(moved, "notes/实验.md");
+  await fs.writeFile(file, "最新磁盘内容");
+  await launch();
+  await open(moved);
+  await button("找回草稿 · notes/实验.md").click();
+  await expect(page.getByLabel("我的未保存内容")).toHaveValue("未保存的笔记" + note);
+  await expect(page.getByLabel("当前磁盘内容")).toHaveValue("最新磁盘内容");
+  await button("关闭 实验.md").click();
+  await button("放弃并离开").click();
+  await button("所有工程").click();
+  await expect(button("打开工程文件夹")).toBeVisible();
+  expect((await snapshot(moved, id)).drafts ?? []).toHaveLength(0);
+  expect(await fs.readFile(file, "utf8")).toBe("最新磁盘内容");
+});
+
+test("B7 写入失败阻止关闭，原记录不变，输入可复制并能重试", async () => {
+  const { root, id } = await project();
+  await open(root);
+  await button("编辑", left()).click();
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("第一份输入");
+  await fs.writeFile(path.join(root, "notes/实验.md"), "外部内容");
+  await expect(button("查看双方内容")).toBeVisible();
+  await expect.poll(async () => (await snapshot(root, id)).drafts?.[0].payload).toContain("第一份输入");
+  const file = pointer(root);
+  const backup = path.join(sandbox, "保留原指针.json");
+  const saved = await fs.readFile(file, "utf8");
+  await fs.rename(file, backup);
+  await fs.mkdir(file);
+  try {
+    await editor(left()).press("Control+Home");
+    await page.keyboard.insertText("最后一次输入");
+    await button("关闭 实验.md").click();
+    await button("保留并关闭").click();
+    await expect(page.getByText(/保存工作区时遇到问题/)).toBeVisible();
+    await expect(editor(left())).toContainText("最后一次输入");
+    await button("查看可复制内容").click();
+    await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(/最后一次输入第一份输入/);
+    await expect(button("复制草稿")).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await button("关闭 实验.md").click();
+    await button("放弃并离开").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(editor(left())).toContainText("最后一次输入第一份输入");
+    expect(await fs.readFile(backup, "utf8")).toBe(saved);
+  } finally {
+    await fs.rmdir(file);
+    await fs.rename(backup, file);
+  }
+  await button("重试保存").click();
+  await expect(button("重试保存")).toHaveCount(0);
+  await expect.poll(async () => (await snapshot(root, id)).drafts?.[0].payload).toContain("最后一次输入第一份输入");
+  const closed = desktop.waitForEvent("close");
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].destroy());
+  await closed;
+  await launch();
+  await open(root);
+  await expect(page.getByLabel("我的未保存内容")).toHaveValue("最后一次输入第一份输入" + note);
+  expect(await fs.readFile(path.join(root, "notes/实验.md"), "utf8")).toBe("外部内容");
+});
+
+test("B7 取消创建工程后，原笔记继续自动保存", async () => {
+  const { root } = await project();
+  await open(root);
+  await button("编辑", left()).click();
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("继续保存");
+  await button("从 arXiv 新建工程").click();
+  const dialog = page.getByRole("dialog", { name: "从 arXiv 新建工程" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => fs.readFile(path.join(root, "notes/实验.md"), "utf8")).toBe("继续保存" + note);
+});
+
+test("B7 保存一直失败时取消离开能取回草稿，也可明确离开且不损伤旧记录", async () => {
+  const { root, id } = await project();
+  await open(root);
+  await button("编辑", left()).click();
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("上次输入");
+  const file = path.join(root, "notes/实验.md");
+  await fs.writeFile(file, "磁盘版本");
+  await expect(button("查看双方内容")).toBeVisible();
+  await expect.poll(async () => (await snapshot(root, id)).drafts?.[0].payload).toContain("上次输入");
+  const backup = path.join(sandbox, "原指针.json");
+  await fs.rename(pointer(root), backup);
+  await fs.mkdir(pointer(root));
+  try {
+    await editor(left()).press("Control+Home");
+    await page.keyboard.insertText("未能保存");
+    await button("所有工程").click();
+    const dialog = page.getByRole("dialog", { name: "工作区未能保存" });
+    await expect(dialog).toContainText("复制");
+    await page.keyboard.press("Escape");
+    await expect(editor(left())).toContainText("未能保存上次输入");
+    await button("查看可复制内容").click();
+    await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(/未能保存上次输入/);
+    await page.keyboard.press("Escape");
+    await button("所有工程").click();
+    await button("仍然离开", dialog).click();
+    await expect(button("打开工程文件夹")).toBeVisible();
+  } finally {
+    await fs.rmdir(pointer(root));
+    await fs.rename(backup, pointer(root));
+  }
+  const saved = (await snapshot(root, id)).drafts?.[0].payload;
+  expect(saved).toContain("上次输入");
+  expect(saved).not.toContain("未能保存");
+  expect(await fs.readFile(file, "utf8")).toBe("磁盘版本");
+});
+
+test("B7 输入不再变动，离开仍会核对被另一实例更新的恢复现场", async () => {
+  const { root, id } = await project();
+  await open(root);
+  await button("编辑", left()).click();
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("仅本窗口的编辑");
+  const file = path.join(root, "notes/实验.md");
+  await fs.writeFile(file, "外部版本");
+  await expect(button("查看双方内容")).toBeVisible();
+  await expect.poll(async () => (await snapshot(root, id)).drafts?.[0].payload).toContain("仅本窗口的编辑");
+  await saveWorkspace(root, id, (await openWorkspace(root, id)).base, layout("记录.md"));
+  const external = JSON.parse(await fs.readFile(pointer(root), "utf8")).selected;
+  await button("所有工程").click();
+  await expect(button("打开工程文件夹")).toBeVisible();
+  const { recovery } = await openWorkspace(root, id);
+  if (recovery.status !== "choose") throw new Error("缺少离开时保留的本窗口草稿");
+  expect(recovery.options).toHaveLength(2);
+  expect(JSON.parse(await fs.readFile(pointer(root), "utf8")).selected).toEqual(external);
+  await open(root);
+  const own = recovery.options.find((entry) => entry.drafts === 1)!;
+  await button("恢复这份现场 · " + own.id.slice(0, 8)).click();
+  await expect(page.getByLabel("我的未保存内容")).toHaveValue("仅本窗口的编辑" + note);
+  await expect(page.getByLabel("当前磁盘内容")).toHaveValue("外部版本");
+});
+
+test("B7 运行时发现竞争，后续输入仍能单独保留并在重开时选择", async () => {
+  const { root, id, original } = await project();
+  await open(root);
+  await button("编辑", left()).click();
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("第一份输入");
+  const file = path.join(root, "notes/实验.md");
+  await fs.writeFile(file, "外部版本");
+  await expect(button("查看双方内容")).toBeVisible();
+  await expect.poll(async () => (await snapshot(root, id)).drafts?.[0].payload).toContain("第一份输入");
+  const other = await saveWorkspace(root, id, (await openWorkspace(root, id)).base, layout("记录.md"));
+  expect(other.recovery.status).toBe("ready");
+  const saved = JSON.parse(await fs.readFile(pointer(root), "utf8")).selected;
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("竞争后");
+  await expect(page.getByText(/当前输入已单独保留/)).toBeVisible();
+  await editor(left()).press("Control+Home");
+  await page.keyboard.insertText("最后输入");
+  await button("所有工程").click();
+  await expect(button("打开工程文件夹")).toBeVisible();
+  const { recovery } = await openWorkspace(root, id);
+  if (recovery.status !== "choose") throw new Error("应保留竞争现场");
+  expect(recovery.options).toHaveLength(2);
+  expect(JSON.parse(await fs.readFile(pointer(root), "utf8")).selected).toEqual(saved);
+  const own = recovery.options.find((entry) => entry.drafts === 1)!;
+  expect(own.id).not.toBe(saved.id);
+  await open(root);
+  const dialog = page.getByRole("dialog", { name: "选择要恢复的工作区" });
+  await expect(dialog).toContainText("1 份草稿");
+  await button("恢复这份现场 · " + own.id.slice(0, 8), dialog).click();
+  await expect(page.getByLabel("我的未保存内容")).toHaveValue("最后输入竞争后第一份输入" + note);
+  await expect(page.getByLabel("当前磁盘内容")).toHaveValue("外部版本");
+  expect(await fs.readFile(file, "utf8")).toBe("外部版本");
+  expect(await manifest(root)).toBe(original);
+});
+
+test("B7 单份草稿索引损坏时可复制完整原文，不自动套用损坏的现场", async () => {
+  const { root, id } = await project();
+  const first = await saveWorkspace(root, id, null, layout("记录.md"));
+  const draft = {
+    id: crypto.randomUUID(),
+    title: "实验.md",
+    kind: "markdown" as const,
+    payload: JSON.stringify({ version: 1, text: "最后一次未发布的编辑" }),
+  };
+  await saveWorkspace(root, id, first.base, { ...layout("实验.md"), drafts: [draft] });
+  const before = await fs.readFile(pointer(root), "utf8");
+  const session = JSON.parse(before).selected.id;
+  const directory = path.join(root, ".paper30min/workspace/sessions", session, "drafts", draft.id);
+  await fs.writeFile(path.join(directory, "record.json"), "{");
+  await open(root);
+  const dialog = page.getByRole("dialog", { name: "选择要恢复的工作区" });
+  await expect(dialog.getByRole("textbox")).toHaveValue(/最后一次未发布的编辑/);
+  await expect(button("复制草稿", dialog)).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: /恢复这份现场/ })).toHaveCount(1);
+  expect(await fs.readFile(pointer(root), "utf8")).toBe(before);
+  await dialog.getByRole("button", { name: /恢复这份现场/ }).click();
+  await expect(preview(left())).toHaveText("一些记录");
+  expect(await fs.readFile(path.join(directory, "payload.json"), "utf8")).toBe(draft.payload);
+  expect(await fs.readFile(path.join(root, "notes/实验.md"), "utf8")).toBe(note);
+});
+
+test("B7 草稿载荷损坏时允许复制同一现场的完好内容，不自动套用", async () => {
+  const { root, id } = await project();
+  const first = await saveWorkspace(root, id, null, layout("记录.md"));
+  const drafts = ["可取回内容", "损坏内容"].map((text) => ({
+    id: crypto.randomUUID(),
+    title: "实验.md",
+    kind: "markdown" as const,
+    payload: JSON.stringify({ version: 1, text }),
+  }));
+  await saveWorkspace(root, id, first.base, { ...layout("实验.md"), drafts });
+  const before = await fs.readFile(pointer(root), "utf8");
+  const session = JSON.parse(before).selected.id;
+  const broken = path.join(root, ".paper30min/workspace/sessions", session, "drafts", drafts[1].id, "payload.json");
+  await fs.writeFile(broken, "{");
+  await open(root);
+  const dialog = page.getByRole("dialog", { name: "选择要恢复的工作区" });
+  await expect(dialog.getByRole("textbox")).toHaveValue(/可取回内容/);
+  await expect(button("复制草稿", dialog)).toBeEnabled();
+  expect(await fs.readFile(pointer(root), "utf8")).toBe(before);
+  await dialog.getByRole("button", { name: /恢复这份现场/ }).click();
+  await expect(preview(left())).toHaveText("一些记录");
+  expect(await fs.readFile(broken, "utf8")).toBe("{");
+});

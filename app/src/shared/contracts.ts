@@ -830,6 +830,7 @@ export interface ProjectChangeBatch {
 }
 
 export interface Desktop {
+  watchWindowClose(flush: () => Promise<boolean>): () => void;
   parsing<T>(command: ParsingCommand): Promise<T>;
   agent<T>(command: AgentCommand): Promise<T>;
   watchAgent(listener: (update: ChatUpdate) => void): () => void;

@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { restoreSource, sourceDraft } from "../src/renderer/reader/source-draft";
+import type { SourcePreview } from "../src/renderer/reader/ConflictHost";
 import { projectSentenceText } from "../src/shared/document/anchor";
 import { appendRemovedTombstones, createDocumentChangeset } from "../src/shared/document/changeset";
 import {
@@ -107,7 +109,7 @@ test("document-core 显式恢复已本地删除的同一逻辑单元时撤销对
   expect(() => assertDocumentMergePublishable(resolved, resolved.baseRevision)).not.toThrow();
 });
 
-test("document-core 父章节删除与子单元保留产生 structure 冲突，不静默改挂其他章节", () => {
+function removedSectionFixture() {
   const base = testSelectionTree(randomUUID());
   const secondSection = addSecondSection(base);
   moveSecondUnit(base, secondSection);
@@ -118,6 +120,30 @@ test("document-core 父章节删除与子单元保留产生 structure 冲突，�
   delete candidate.sections[secondSection];
 
   const unresolved = mergeDocumentTrees({ base, current, candidate, ...revisions() });
+  return { unresolved, secondSection };
+}
+
+test("document-core 重开时按已选结果核对冲突，采用删除后不再要求处理已消失的父级冲突", () => {
+  const { unresolved } = removedSectionFixture();
+  const conflict = `unit:${selectionIds.secondUnit}`;
+  const resolved = resolveDocumentMergeConflict(unresolved, conflict, "candidate");
+  const candidate = { ...unresolved, root: "project", sourceSnapshotId: randomUUID() };
+  const preview: SourcePreview = { candidate, warnings: [], source: { kind: "arxiv", canonicalId: "2501.00001v2" } };
+  const draft = sourceDraft("paper", { ...preview, candidate: { ...candidate, ...resolved } });
+  expect(draft.conflicts.map(({ id }) => id)).not.toContain(`unit-parent:${selectionIds.secondUnit}`);
+  const restored = restoreSource(draft, preview, candidate.baseRevision).candidate;
+  expect(restored.resolutions).toEqual({ [conflict]: "candidate" });
+  expect(restored.document).toEqual(resolved.document);
+  expect(() => restoreSource(draft, preview, randomUUID())).toThrow(/已变化/);
+  const changed = structuredClone(preview);
+  changed.candidate.current.sentences[selectionIds.thirdSentence].content = [{ kind: "text", text: "different" }];
+  expect(() => restoreSource(draft, changed, candidate.baseRevision)).toThrow(/已变化/);
+  draft.resolutions[`unit-parent:${selectionIds.secondUnit}`] = "current";
+  expect(() => restoreSource(draft, preview, candidate.baseRevision)).toThrow(/已变化/);
+});
+
+test("document-core 父章节删除与子单元保留产生 structure 冲突，不静默改挂其他章节", () => {
+  const { unresolved, secondSection } = removedSectionFixture();
   expect(unresolved.conflicts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ type: "deletion" }),

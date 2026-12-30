@@ -1,3 +1,4 @@
+import { unitLogicalText } from "../../shared/document/correction";
 import { Menu } from "@base-ui/react/menu";
 import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine } from "lucide-react";
 import { DocumentActions } from "../DocumentTabs";
@@ -5,6 +6,7 @@ import type { ResultCard } from "../../shared/results";
 import type { ResultDrafts } from "../useMarkdownDocuments";
 import { ReaderResults, resultAnchor, ResultIssues, useReaderResults, type OpenResult } from "./ReaderResults";
 import { ResultDialog, useResultMarks, positionAnchorSelector, type ResultTarget } from "./ResultMarks";
+import { sourceDraft, restoreSource, type SourceDraft } from "./source-draft";
 import type { CorrectionDrafts } from "./correction-draft";
 // Full 全文阅读器（SPEC-reader §1–2，paper-30min-qa3.1）。
 // 只消费 project-core current revision 的文档树投影；不读取 source-base、
@@ -552,6 +554,7 @@ export function FullReader({
   initial,
   drafts,
   toolbarHost,
+  prepareClose,
   onClose,
   onNewView,
   root,
@@ -572,6 +575,7 @@ export function FullReader({
   initial?: ReaderState;
   root: string;
   drafts: CorrectionDrafts;
+  prepareClose: (draft: SourceDraft, mode: "dismiss" | "return") => Promise<"keep" | "discard" | "cancel" | "failed">;
   toolbarHost: HTMLDivElement | null;
   onClose: () => void;
   onNewView: () => void;
@@ -623,8 +627,47 @@ export function FullReader({
   const correctionFocus = useRef(false);
   // 来源候选冲突宿主（SPEC-reader §9）：候选与 current 明确区分，逐项解决后发布。
   const [preview, setPreview] = useState<SourcePreview | null>(null);
-  const update = useArxivUpdate(state, setPreview);
-  const pdfUpdate = usePdfUpdate(state, setPreview);
+  const [sourceCloseFailure, setSourceCloseFailure] = useState<string>();
+  const [unavailable, setUnavailable] = useState<{ draft: SourceDraft; message: string }>();
+  function showCandidate(next: SourcePreview) {
+    const id = next.candidate.revisionId;
+    const saved = drafts.sources.get(id);
+    if (saved) {
+      try {
+        setPreview(restoreSource(saved, next, state!.revisionId));
+      } catch (e) {
+        setUnavailable({ draft: saved, message: (e as Error).message });
+      }
+      return;
+    }
+    if (next.candidate.conflicts.length) drafts.changeSource(id, sourceDraft(drafts.view, next));
+    setPreview(next);
+  }
+  async function reopenSource(draft: SourceDraft) {
+    try {
+      const candidate = await desktop.query({ type: "coreCandidateLoad", root, revisionId: draft.revisionId });
+      showCandidate({ candidate, source: draft.source, warnings: candidate.warnings });
+    } catch (e) {
+      setUnavailable({ draft, message: (e as Error).message });
+    }
+  }
+  async function closeSource(current: SourcePreview, mode: "return" | "dismiss") {
+    const id = current.candidate.revisionId;
+    const saved = drafts.sources.get(id);
+    if (saved) {
+      const action = await prepareClose(saved, mode);
+      if (action === "cancel") return;
+      if (action === "failed") {
+        setSourceCloseFailure(id);
+        return;
+      }
+      if (action === "discard" && drafts.sources.get(id) === saved) drafts.changeSource(id);
+    }
+    setSourceCloseFailure(undefined);
+    setPreview((latest) => (latest === current ? null : latest));
+  }
+  const update = useArxivUpdate(state, showCandidate);
+  const pdfUpdate = usePdfUpdate(state, showCandidate);
   const [localEpoch, setLocalEpoch] = useState(0);
   const [translations] = useState(() => {
     const session = new TranslationSession();
@@ -1490,20 +1533,91 @@ export function FullReader({
           />
         </Dialog>
       )}
+      {Array.from(drafts.sources.values(), (draft) => (
+        <InlineMessage key={draft.id}>
+          <Button onClick={() => void reopenSource(draft)}>
+            继续处理来源冲突 · {draft.source.kind === "arxiv" ? draft.source.canonicalId : draft.source.label}
+          </Button>
+          {draft.baseRevision !== state.revisionId && "正文已更新，请核对原选择。"}
+        </InlineMessage>
+      ))}
+      {unavailable && (
+        <Dialog
+          open
+          title="来源冲突草稿无法直接恢复"
+          description={unavailable.message}
+          onClose={() => setUnavailable(undefined)}
+          footer={
+            <Button
+              onClick={() => {
+                setUnavailable(undefined);
+                void reopenSource(unavailable.draft);
+              }}
+            >
+              重试读取候选
+            </Button>
+          }
+        >
+          <p>
+            草稿基线 {unavailable.draft.baseRevision}　当前正文 {state.revisionId}
+          </p>
+          <div className="tw:max-h-[50vh] tw:overflow-auto">
+            {unavailable.draft.conflicts.map(({ id, current, candidate, unitIds }) => (
+              <div key={id}>
+                <strong>
+                  原选择　
+                  {unavailable.draft.resolutions[id] === "current"
+                    ? "保留本地正文"
+                    : unavailable.draft.resolutions[id] === "candidate"
+                      ? "采用来源候选"
+                      : "尚未选择"}
+                </strong>
+                <label>
+                  原本地正文
+                  <textarea className="ui-input" readOnly value={current} />
+                </label>
+                <label>
+                  原来源候选
+                  <textarea className="ui-input" readOnly value={candidate} />
+                </label>
+                {unitIds.map((unitId) => (
+                  <label key={unitId}>
+                    当前正文
+                    <textarea
+                      className="ui-input"
+                      readOnly
+                      value={state.tree.units[unitId] ? unitLogicalText(state.tree, unitId) : "原段落已删除"}
+                    />
+                  </label>
+                ))}
+              </div>
+            ))}
+          </div>
+        </Dialog>
+      )}
       {update.picker}
       {pdfUpdate.dialog}
       {preview && (
         <ConflictHost
+          key={preview.candidate.revisionId}
           root={root}
           {...preview}
-          currentTree={state.tree}
-          onChange={(change) =>
-            setPreview((active) =>
-              active?.candidate.revisionId === preview.candidate.revisionId ? { ...active, ...change } : active,
-            )
+          failedDraft={
+            sourceCloseFailure === preview.candidate.revisionId
+              ? drafts.sources.get(preview.candidate.revisionId)
+              : undefined
           }
-          onClose={() => setPreview(null)}
+          currentTree={state.tree}
+          onChange={(change) => {
+            const next = { ...preview, ...change };
+            const id = next.candidate.revisionId;
+            if (change.candidate) drafts.changeSource(id, sourceDraft(drafts.view, next, drafts.sources.get(id)));
+            setPreview(next);
+          }}
+          onClose={(mode) => closeSource(preview, mode)}
           onPublished={() => {
+            drafts.changeSource(preview.candidate.revisionId);
+            setSourceCloseFailure(undefined);
             setPreview(null);
             setLocalEpoch((value) => value + 1);
           }}

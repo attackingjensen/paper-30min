@@ -330,7 +330,22 @@ async function start() {
     if (error) throw new Error(error);
   });
 
+  let watchClose = false;
+  let closing = false;
+  ipcMain.on("workspace:watchClose", (event, enabled) => {
+    if (event.senderFrame !== window.webContents.mainFrame) return;
+    watchClose = enabled === true;
+  });
+  ipcMain.on("workspace:closeReply", (event, saved) => {
+    if (!closing || event.senderFrame !== window.webContents.mainFrame) return;
+    closing = false;
+    if (saved !== true) return;
+    watchClose = false;
+    window.close();
+    watchClose = true;
+  });
   function createWindow() {
+    watchClose = closing = false;
     const hidden = process.env.PAPER30MIN_TEST_WINDOW === "hidden";
     window = new BrowserWindow({
       title: "Paper30Min",
@@ -350,6 +365,13 @@ async function start() {
         sandbox: true,
       },
     });
+    window.on("close", (event) => {
+      if (!watchClose || window.webContents.isCrashed()) return;
+      event.preventDefault();
+      if (closing) return;
+      closing = true;
+      window.webContents.send("workspace:close");
+    });
     window.webContents.on("will-prevent-unload", (event) => {
       const choice = dialog.showMessageBoxSync(window, {
         type: "warning",
@@ -363,7 +385,10 @@ async function start() {
     // renderer 重载或窗口关闭都会丢失未应答的确认对话框：按拒绝应答，操作不挂起。
     window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
       if (!isMainFrame) return;
-      if (!inPlace) stopWatching();
+      if (!inPlace) {
+        watchClose = closing = false;
+        stopWatching();
+      }
       for (const confirmationId of Array.from(pendingUploadConfirms.keys())) rejectUploadConfirm(confirmationId);
     });
     window.on("closed", () => {

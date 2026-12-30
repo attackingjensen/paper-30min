@@ -3,7 +3,11 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ChangeSet, EditorState } from "@codemirror/state";
 import type { DocumentTab, MarkdownFile, MarkdownSave, ProjectQuery } from "../shared/contracts";
 
+import type { WorkspaceSession } from "./workspace-session";
+
 export interface MarkdownDraft {
+  id: string;
+  restored?: boolean;
   path: string;
   file?: MarkdownFile;
   text: string;
@@ -36,11 +40,12 @@ const canSave = (draft: MarkdownDraft) => isDirty(draft) && !composing(draft) &&
 
 function scheduleSave(draft: MarkdownDraft, save: (draft: MarkdownDraft) => Promise<void>) {
   clearTimeout(draft.saveTimer);
-  if (canSave(draft)) draft.saveTimer = setTimeout(() => void save(draft), 600);
+  if (!draft.restored && canSave(draft)) draft.saveTimer = setTimeout(() => void save(draft), 600);
 }
 
-function createDraft(path: string, file?: MarkdownFile): MarkdownDraft {
+export function createDraft(path: string, file?: MarkdownFile): MarkdownDraft {
   return {
+    id: crypto.randomUUID(),
     path,
     file,
     text: file?.text ?? "",
@@ -55,27 +60,31 @@ export type ResultDrafts = Extract<ProjectQuery, { type: "coreResultCards" }>["d
 const noUnsavedDrafts: ResultDrafts = [];
 
 export function useMarkdownDocuments(
-  root: string | undefined,
+  session: WorkspaceSession | null,
   tabs: DocumentTab[],
-  confirmDiscard: () => Promise<boolean>,
+  confirmDiscard: (scope: "workspace" | "markdown") => Promise<boolean>,
   notifySaving: (message: string) => void,
 ) {
+  const root = session?.root;
   const [, render] = useReducer((n) => n + 1, 0);
   const store = useRef<{
-    root?: string;
+    session?: WorkspaceSession | null;
     drafts: Map<string, MarkdownDraft>;
     closingViews: Set<string>;
     unsavedDrafts?: ResultDrafts;
   }>({ drafts: new Map(), closingViews: new Set() });
-  if (store.current.root !== root) store.current = { root, drafts: new Map(), closingViews: new Set() };
+  if (store.current.session !== session)
+    store.current = { session, drafts: session?.drafts.markdown ?? new Map(), closingViews: new Set() };
   const { drafts, closingViews } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
     if (!alive()) return;
     const sources = [...drafts.values()].filter(isDirty).map(({ path, text }) => ({ path, text }));
+    const changed = sources.length || store.current.unsavedDrafts?.length;
     store.current.unsavedDrafts = sources.length ? sources : noUnsavedDrafts;
     render();
-  }, [alive, drafts]);
+    if (session?.managed && changed) session.save();
+  }, [alive, drafts, session]);
 
   const save = useCallback(
     async function save(draft: MarkdownDraft, overwrite?: MarkdownFile): Promise<void> {
@@ -94,6 +103,7 @@ export function useMarkdownDocuments(
         })
         .then(({ saved, file }) => {
           if (file && (saved || file.text === draft.text)) {
+            draft.restored = false;
             draft.file = file;
             draft.external = undefined;
           } else draft.external = file;
@@ -134,6 +144,7 @@ export function useMarkdownDocuments(
               draft.revision++;
             }
             draft.error = "";
+            draft.restored = false;
             draft.file = file;
             draft.external = undefined;
           } else if (file.version !== draft.file.version) {
@@ -174,11 +185,14 @@ export function useMarkdownDocuments(
       if (!draft) {
         draft = createDraft(tab.path!);
         drafts.set(tab.path!, draft);
+      }
+      if (!draft.views.size && (!draft.file || draft.restored)) {
+        draft.loading = true;
         void sync(draft);
       }
       if (!draft.views.has(tab.key)) {
         draft.views.set(tab.key, {
-          mode: tab.markdown?.mode ?? "read",
+          mode: tab.markdown?.mode ?? (draft.restored ? "edit" : "read"),
           scroll: tab.markdown?.scroll ?? 0,
           readScroll: tab.markdown?.readScroll ?? 0,
           cursor: tab.markdown?.cursor ?? 0,
@@ -191,6 +205,7 @@ export function useMarkdownDocuments(
 
   function changed(draft: MarkdownDraft) {
     if (!alive() || drafts.get(draft.path) !== draft) return;
+    draft.restored = false;
     scheduleSave(draft, save);
     notify();
   }
@@ -201,6 +216,7 @@ export function useMarkdownDocuments(
     [drafts],
   );
   useEffect(() => {
+    if (session?.managed) return;
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if ([...drafts.values()].some((d) => isDirty(d) || d.pendingSave || composing(d))) {
         event.preventDefault();
@@ -209,10 +225,11 @@ export function useMarkdownDocuments(
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [drafts]);
+  }, [drafts, session]);
 
   async function flush(path?: string) {
     const selected = path ? [drafts.get(path)].filter((d): d is MarkdownDraft => !!d) : [...drafts.values()];
+    if (selected.some((draft) => draft.restored && isDirty(draft))) return false;
     await Promise.all(
       selected.map(async (draft) => {
         do {
@@ -222,14 +239,36 @@ export function useMarkdownDocuments(
     );
     return !selected.some((draft) => isDirty(draft) || draft.pendingSave || composing(draft));
   }
+  function resume(draft: MarkdownDraft) {
+    if (alive() && draft.views.size && drafts.get(draft.path) === draft) scheduleSave(draft, save);
+  }
+
+  async function settle(path?: string) {
+    const selected = [...drafts.values()].filter((d) => !path || d.path === path);
+    for (const draft of selected) clearTimeout(draft.saveTimer);
+    await Promise.all(selected.flatMap((d) => (d.pendingSave ? [d.pendingSave] : [])));
+    for (const draft of selected) clearTimeout(draft.saveTimer);
+    if (selected.some(composing)) {
+      selected.forEach(resume);
+      notifySaving("请等输入完成后再关闭。");
+      return false;
+    }
+    return true;
+  }
   async function mayLeave(path?: string) {
+    if (session?.managed) {
+      if (!(await settle(path))) return false;
+      const leave = (await session.flush()) || (alive() && (await confirmDiscard("workspace")));
+      drafts.forEach(resume);
+      return leave && alive();
+    }
     if (await flush(path)) return true;
     const selected = path ? [drafts.get(path)].filter((d): d is MarkdownDraft => !!d) : [...drafts.values()];
     if (selected.some((d) => d.pendingSave || composing(d))) {
       notifySaving("请等输入或保存完成后再关闭。");
       return false;
     }
-    return !selected.some(isDirty) || (await confirmDiscard());
+    return !selected.some(isDirty) || (await confirmDiscard("markdown"));
   }
   return {
     drafts,
@@ -243,7 +282,7 @@ export function useMarkdownDocuments(
     },
     reload: (paths?: ReadonlySet<string>) => {
       for (const draft of drafts.values()) {
-        if (!paths || paths.has(draft.path)) void sync(draft);
+        if (draft.views.size && (!paths || paths.has(draft.path))) void sync(draft);
       }
     },
     changed,
@@ -259,15 +298,18 @@ export function useMarkdownDocuments(
     },
     flush,
     mayLeave,
-    async close(key: string, path: string) {
+    settle,
+    resume,
+    async close(key: string, path: string, keep: boolean) {
       const draft = drafts.get(path);
       if (!draft || closingViews.has(key)) return true;
-      if (draft.views.size === 1 && !(await mayLeave(path))) return false;
+      if (!session?.managed && draft.views.size === 1 && !(await mayLeave(path))) return false;
       // An effect for the previous tab list can run before the workspace commits the close.
       closingViews.add(key);
       if (!draft.views.delete(key) || draft.views.size) return true;
       clearTimeout(draft.saveTimer);
-      drafts.delete(path);
+      if (keep && isDirty(draft)) draft.restored = true;
+      else drafts.delete(path);
       if (isDirty(draft)) notify();
       return true;
     },

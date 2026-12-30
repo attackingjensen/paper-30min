@@ -357,6 +357,14 @@ export function MarkdownDocument({
           </span>
         )}
       </div>
+      {draft.restored && !conflict && !draft.error && (
+        <InlineMessage className="markdown-notice">
+          已恢复未保存的编辑。继续输入后将自动保存。
+          <Button onClick={onSave} disabled={saving}>
+            保存草稿到文件
+          </Button>
+        </InlineMessage>
+      )}
       {(draft.error || conflict || linkError) && (
         <div className="markdown-feedback">
           {missing}
@@ -364,6 +372,7 @@ export function MarkdownDocument({
             <MarkdownConflict
               key={pane.mode}
               text={draft.text}
+              restored={draft.restored}
               disk={draft.external.text}
               saving={saving}
               onEdit={() => switchMode(editing ? pane.mode : "edit")}
@@ -431,6 +440,7 @@ export function MarkdownDocument({
 }
 
 function MarkdownConflict({
+  restored,
   text,
   disk,
   saving,
@@ -438,12 +448,13 @@ function MarkdownConflict({
   onResolve,
 }: {
   text: string;
+  restored?: boolean;
   disk: string;
   saving: boolean;
   onEdit: () => void;
   onResolve: (action: "save" | "discard") => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!restored);
   return (
     <>
       <InlineMessage variant="warning" className="markdown-notice" role="alert">
