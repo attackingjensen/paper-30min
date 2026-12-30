@@ -75,6 +75,28 @@ test("Agent 原生批注与笔记独立，批注记录变化阻止写入，重�
   }
 });
 
+test("Agent 拒绝批注与停止生成分别记录原因，均不创建记录或追问", async () => {
+  const { requests, close } = await model([annotate("拒绝"), annotate("停止")]);
+  try {
+    const { root, revisionId } = await setup();
+    const sidecar = path.join(root, ".paper30min", "revisions", revisionId, "annotations.json");
+    for (const [label, count, reason] of [
+      ["拒绝并停止", 1, "读者已拒绝"],
+      ["停止回复", 2, "任务已停止"],
+    ] as const) {
+      await select();
+      await sendAnnotation();
+      await expect(approval()).toBeVisible({ timeout: 30000 });
+      await button(label).click();
+      await done(requests, count);
+      await expect(card("create_annotation").locator(".tool-output")).toContainText(reason);
+      await expect(fs.stat(sidecar)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  } finally {
+    close();
+  }
+});
+
 test("Agent 译文精确批注只写一次，确认前重译阻止旧选区落盘", async () => {
   test.setTimeout(90000);
   const { requests, close } = await model([annotate("精确译句"), annotate("过期译句")]);

@@ -116,6 +116,7 @@ test("Agent 读后局部替换，确认期间外改保留三方，拒绝和停�
       await expect(approval()).toBeVisible();
       await button(label).click();
       await done(requests, count);
+      await expect(card().locator(".tool-output")).toContainText(label === "拒绝并停止" ? "读者已拒绝" : "任务已停止");
       await expect(fs.stat(path.join(root, "notes/no.md"))).rejects.toMatchObject({ code: "ENOENT" });
     }
   } finally {
@@ -145,6 +146,8 @@ test("Agent 讨论与分支不继承授权，越权、空参数及重复请求�
     const first = await session.inputValue();
     await button("从此消息分支").last().click();
     await expect(session).not.toHaveValue(first);
+    await expect(card()).toHaveAttribute("data-status", "done");
+    await expect(card().locator(".tool-file")).toHaveText(note);
     for (let i = 2; i <= 5; i++) {
       await select();
       if (i <= 3) await button("发送消息").click();
@@ -158,6 +161,45 @@ test("Agent 讨论与分支不继承授权，越权、空参数及重复请求�
       expect(await fs.readFile(file)).toEqual(before);
       await expect(fs.stat(path.join(root, "notes/wrong.md"))).rejects.toMatchObject({ code: "ENOENT" });
     }
+  } finally {
+    close();
+  }
+});
+
+test("Agent 修正、成果和批注不能互相替代，也不能连带申请核验", async () => {
+  test.setTimeout(90000);
+  const wrong = [
+    [
+      "result",
+      "propose_correction",
+      { edit: { type: "unit-text", unitId: ids.unit, start: 4, expected: "first", text: "other" } },
+    ],
+    ["correction", "create_annotation", { comment: "越权批注" }],
+    ["annotation", "save_result", { path: note, content: "越权笔记" }],
+    ["result", "verify_source_pdf", { evidenceIds: [ids.unit] }],
+  ] as const;
+  const { requests, close } = await model(wrong.map(([, tool, args]) => ({ tool, args })));
+  try {
+    const { root, revisionId, file } = await setup();
+    const original = await fs.readFile(path.join(root, "paper30min.json"));
+    for (const [index, [choice, tool]] of wrong.entries()) {
+      await select();
+      if (choice === "result") await send();
+      else {
+        await intent().selectOption(choice);
+        await button("发送消息").click();
+      }
+      await done(requests, index + 1);
+      expect(requests[index].tools.map((item) => item.function.name)).not.toContain(tool);
+      await expect(card(tool)).toHaveAttribute("data-status", "error");
+    }
+    expect(await fs.readFile(path.join(root, "paper30min.json"))).toEqual(original);
+    for (const entry of [
+      file,
+      path.join(root, ".paper30min", "corrections"),
+      path.join(root, ".paper30min", "revisions", revisionId, "annotations.json"),
+    ])
+      await expect(fs.stat(entry)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     close();
   }

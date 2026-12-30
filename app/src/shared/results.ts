@@ -38,7 +38,6 @@ export interface ResultCard {
 }
 
 export function resultKind(relativePath: string): ResultCard["kind"] {
-  // 工程内相对路径使用正斜杠；只按首级目录归类。
   const folder = relativePath.split("/")[0];
   return folder === "notes"
     ? "note"

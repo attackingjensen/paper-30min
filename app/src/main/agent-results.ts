@@ -4,7 +4,7 @@ import Type from "typebox";
 import Schema from "typebox/schema";
 import { hasMarkdownOccurrence } from "../shared/markdown-references.js";
 import { checkedSelections } from "./chat-materials.js";
-import { requireTurn, type AgentTurn, type CurrentAgentTurn } from "./agent-turn.js";
+import { actionFailure, requireTurn, type AgentTurn, type CurrentAgentTurn } from "./agent-turn.js";
 import { redactData } from "./agent-tools.js";
 import { readCurrentContent } from "./project-core.js";
 import type { AgentProject, ProjectService } from "./project-service.js";
@@ -170,12 +170,12 @@ export function createResultTool(
           secrets,
         );
       } catch (error) {
-        const message = signal?.aborted ? "任务已停止。" : (error as Error).message;
+        const { reason, aborted } = actionFailure(error, signal);
         return redactData(
           {
             terminate: true,
-            content: [{ type: "text", text: "未保存成果。" + message }],
-            details: { failed: true, aborted: signal?.aborted, conflict },
+            content: [{ type: "text", text: "未保存成果。" + reason }],
+            details: { failed: true, aborted, conflict },
           },
           secrets,
         );

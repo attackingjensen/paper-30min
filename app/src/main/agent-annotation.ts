@@ -5,7 +5,7 @@ import { mutateAnnotation } from "./annotations/commands.js";
 import { readAnnotationStore } from "./annotations/store.js";
 import { confirmSelections } from "./agent-results.js";
 import { redactData } from "./agent-tools.js";
-import { requireTurn, type CurrentAgentTurn } from "./agent-turn.js";
+import { actionFailure, requireTurn, type CurrentAgentTurn } from "./agent-turn.js";
 import type { AgentProject, ProjectService } from "./project-service.js";
 
 const parameters = Type.Object(
@@ -75,12 +75,12 @@ export function createAnnotationTool(
           secrets,
         );
       } catch (error) {
-        const reason = signal?.aborted ? "任务已停止。" : (error as Error).message;
+        const { reason, aborted } = actionFailure(error, signal);
         return redactData(
           {
             terminate: true,
             content: [{ type: "text", text: "未创建批注。" + reason }],
-            details: { failed: true, aborted: signal?.aborted },
+            details: { failed: true, aborted },
           },
           secrets,
         );
