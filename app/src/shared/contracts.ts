@@ -843,6 +843,7 @@ export interface ProjectChangeBatch {
 }
 
 export interface Desktop {
+  guardResultWrite(guard: (root: string, path: string, reserve: boolean) => boolean): () => void;
   parsing<T>(command: ParsingCommand): Promise<T>;
   agent<T>(command: AgentCommand): Promise<T>;
   watchAgent(listener: (update: ChatUpdate) => void): () => void;
@@ -936,9 +937,12 @@ export interface ChatTool {
   output: string;
   details?: unknown;
 }
-export type AgentIntent = { kind: "correction"; basis: "local" | "source" };
+export type AgentIntent =
+  | { kind: "correction"; basis: "local" | "source" }
+  | { kind: "result"; path: string; format: "note" | "explanation" | "memory" }
+  | { kind: "annotation" };
 export interface AgentAction {
-  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify" | "correction";
+  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify" | "correction" | "result" | "annotation";
   target: string;
   preview: string;
 }
@@ -991,5 +995,5 @@ export type AgentCommand =
       selections?: ChatSelection[];
       attachments?: ChatAttachment[];
     }
-  | { type: "decide"; root: string; id: string; requestId: string; allow: boolean }
+  | { type: "decide"; root: string; id: string; requestId: string; allow: boolean; reservedPath?: string }
   | { type: "stop"; root: string; id: string };

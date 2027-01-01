@@ -37,6 +37,17 @@ export interface ResultCard {
   occurrences: (ResultLocation & { ordinal: number })[];
 }
 
+export function resultKind(relativePath: string): ResultCard["kind"] {
+  const folder = relativePath.split("/")[0];
+  return folder === "notes"
+    ? "note"
+    : folder === "explanations"
+      ? "explanation"
+      : folder === "memories"
+        ? "memory"
+        : "markdown";
+}
+
 export const resultIssues = {
   invalid: "链接格式或版本无效",
   "wrong-paper": "链接属于另一篇论文",

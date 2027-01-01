@@ -5,6 +5,9 @@ import type { SourceReadTask } from "./source-task.js";
 export interface AgentTurn {
   intent?: AgentIntent;
   source?: SourceReadTask;
+  baseline?: string | null;
+  closed?: boolean;
+  reads?: Map<string, import("./project-service.js").AgentFile>;
   selections: readonly ChatSelection[];
   approve(action: AgentAction, signal?: AbortSignal): Promise<void>;
 }

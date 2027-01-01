@@ -308,6 +308,15 @@
   outline-offset: -2px;
   box-shadow: none;
 }
+.turn-action {
+  @apply tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:py-1;
+}
+.turn-action input {
+  @apply tw:min-w-0 tw:flex-[1_1_170px];
+}
+.turn-action small {
+  @apply tw:text-muted;
+}
 .composer textarea {
   @apply tw:block tw:w-full tw:resize-y tw:border-0 tw:bg-transparent tw:px-1 tw:py-1 tw:text-control;
   min-height: 68px;

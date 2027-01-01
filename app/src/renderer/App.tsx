@@ -924,6 +924,7 @@ export function App() {
           <MarkdownDocument
             key={JSON.stringify([root, current.key])}
             pane={view}
+            savingResult={documents.reserved.has(draft.path.toLowerCase())}
             root={root}
             draft={draft}
             onChange={() => documents.changed(draft)}

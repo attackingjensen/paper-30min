@@ -45,7 +45,12 @@ async function readSidecar(root: string, revisionId: string) {
 }
 
 /** 在工程锁内复核 current 和文件字节，冲突时保留原文件。 */
-export async function writeAnnotationStore(root: string, sidecar: AnnotationSidecar, expectedHash: string | null) {
+export async function writeAnnotationStore(
+  root: string,
+  sidecar: AnnotationSidecar,
+  expectedHash: string | null,
+  guard?: { beforeCommit: () => Promise<void>; signal?: AbortSignal },
+) {
   root = await fs.realpath(root);
   parseAnnotationSidecar(sidecar, sidecar.revisionId);
   return withProjectWriteLock(root, async () => {
@@ -57,7 +62,11 @@ export async function writeAnnotationStore(root: string, sidecar: AnnotationSide
         throw new Error("批注侧车基线冲突，请重新读取。");
     };
     await verify();
-    await atomicJson(path.join(directory, "annotations.json"), sidecar, verify);
+    await atomicJson(path.join(directory, "annotations.json"), sidecar, async () => {
+      await guard?.beforeCommit();
+      await verify();
+      guard?.signal?.throwIfAborted();
+    });
     return readAnnotationStore(root, sidecar.revisionId);
   });
 }

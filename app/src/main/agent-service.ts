@@ -33,13 +33,15 @@ import { modelSnapshot, requireModel } from "./model-config.js";
 import type { ModelConfig } from "./agent-settings.js";
 import { ProjectService, type AgentProject } from "./project-service.js";
 import { withProjectWriteLock } from "./project-writer.js";
-import { createProjectTools, redactData } from "./agent-tools.js";
+import { createProjectTools, redact, redactData } from "./agent-tools.js";
 import type { ChatTool } from "../shared/contracts.js";
 import { createWebTools } from "./web-tools.js";
 import { createPdfTools, createSourcePdfTool } from "./pdf-tools.js";
 import { createDocumentTool } from "./document-tool.js";
 import { createSourceTools } from "./source-tools.js";
 import { SourceReadTask } from "./source-task.js";
+import { createAnnotationTool, annotationSchema } from "./agent-annotation.js";
+import { createResultTool, resultSchema } from "./agent-results.js";
 import { createCorrectionTool, proposalSchema } from "./agent-correction.js";
 import { createVerificationTool, verificationAnchor } from "./agent-verification.js";
 import { ActionRejected, type AgentTurn, type CurrentAgentTurn } from "./agent-turn.js";
@@ -83,7 +85,8 @@ interface Conversation {
   unsent?: string[];
   pendingInputs?: PendingInput[];
   turn?: AgentTurn;
-  decision?: (allow: boolean) => void;
+  decision?: (allow: boolean | "busy") => void;
+  releaseResult?: () => void;
   actionRequested?: boolean;
 }
 
@@ -135,6 +138,7 @@ function thinkingOf(message: { content: unknown }) {
     : "";
 }
 
+const singleActionTools = new Set(["propose_correction", "save_result", "create_annotation"]);
 const deniedAction = "paper30min.action-denied";
 const denied = "未提交本次操作。请仅使用本轮授权的工具与选区，单独提交一项有效修改。";
 
@@ -217,6 +221,8 @@ function guardedStream(
         if (terminal) return;
         const turn = config.current();
         const allowed = (name: string) => {
+          if (name === "save_result") return turn?.intent?.kind === "result";
+          if (name === "create_annotation") return turn?.intent?.kind === "annotation";
           if (name === "propose_correction") return turn?.intent?.kind === "correction";
           if (name === "verify_source_pdf") return !turn?.intent;
           return !config.attachments || !["write", "edit", "bash"].includes(name);
@@ -271,13 +277,16 @@ function guardedStream(
             const calls = event.message.content.filter((block) => block.type === "toolCall");
             const invalid = calls.some((call) => {
               if (!allowed(call.name)) return true;
-              if (call.name !== "propose_correction") return false;
-              return (
-                config.current() !== turn ||
-                calls.length !== 1 ||
-                event.reason === "length" ||
-                !proposalSchema.Check(call.arguments)
-              );
+              if (!singleActionTools.has(call.name)) return false;
+              if (config.current() !== turn || calls.length !== 1 || event.reason === "length") return true;
+              if (call.name === "save_result")
+                return (
+                  !resultSchema.Check(call.arguments) ||
+                  turn?.intent?.kind !== "result" ||
+                  call.arguments.path !== turn.intent.path
+                );
+              if (call.name === "create_annotation") return !annotationSchema.Check(call.arguments);
+              return !proposalSchema.Check(call.arguments);
             });
             if (invalid) {
               output.push({
@@ -583,6 +592,8 @@ export class AgentService {
           createSourcePdfTool(() => c.turn?.source, selected.vision === true, secrets),
           createVerificationTool(current, secrets),
           createCorrectionTool(current, secrets),
+          createResultTool(project, this.projects, current, secrets),
+          createAnnotationTool(project, this.projects, current, secrets),
           ...files.filter((tool) => tool.name === "read"),
         ]
       : files;
@@ -632,9 +643,15 @@ export class AgentService {
           const live = (): boolean => active() && c.turn === turn;
           const turn: AgentTurn = {
             intent: input.intent,
+            baseline: input.baseline,
             selections: input.selections,
             approve: async (action, signal) => {
               if (!live()) throw new Error("任务已停止。");
+              if (
+                (action.kind === "result" || action.kind === "annotation") &&
+                (redact(action.preview, secrets) !== action.preview || redact(action.target, secrets) !== action.target)
+              )
+                throw new Error("操作内容包含凭据信息，无法安全预览或保存。");
               c.actionRequested = true;
               await this.approve(c, project, redactData(action, secrets), signal);
               if (!live()) throw new Error("任务已停止。");
@@ -718,6 +735,7 @@ export class AgentService {
         event.type === "tool_execution_end"
       ) {
         if (event.type === "tool_execution_start") this.sync(c);
+        if (event.type === "tool_execution_end" && event.toolName === "save_result") c.releaseResult?.();
         const message = c.state.messages.findLast((m) => m.tools?.some((t) => t.id === event.toolCallId));
         const tool = message?.tools?.find((t) => t.id === event.toolCallId);
         if (tool) {
@@ -769,8 +787,15 @@ export class AgentService {
         typeof command.allow !== "boolean"
       )
         throw new Error("这项操作已结束或不属于当前会话。");
+      const approval = c.state.approval;
       c.state.approval = undefined;
-      c.decision(command.allow);
+      if (command.allow && approval.kind === "result") {
+        const held = Promise.withResolvers<void>();
+        c.releaseResult = held.resolve;
+        c.decision(command.reservedPath === approval.target ? true : "busy");
+        await held.promise;
+        c.releaseResult = undefined;
+      } else c.decision(command.allow);
       if (!command.allow) {
         c.state.error = "已拒绝本次操作，回复已停止。";
         await this.stop(c);
@@ -827,7 +852,7 @@ export class AgentService {
     };
     await checkProject();
     if (c.decision) throw new Error("请先完成上一项操作的确认。");
-    const answer = Promise.withResolvers<boolean | null>();
+    const answer = Promise.withResolvers<boolean | "busy" | null>();
     const cancel = () => answer.resolve(null);
     lifetime.addEventListener("abort", cancel, { once: true });
     c.decision = answer.resolve;
@@ -835,6 +860,7 @@ export class AgentService {
     this.emit(c);
     try {
       const allowed = await answer.promise;
+      if (allowed === "busy") throw new Error("文件正在编辑、保存或有未处理的草稿，请先处理后重新发送。");
       if (allowed === false) throw new ActionRejected();
       if (!allowed || lifetime.aborted || c.state.stopping || this.closing) throw new Error("任务已停止。");
       await checkProject();
@@ -887,7 +913,7 @@ export class AgentService {
       const original = c.manager.getSessionFile()!;
       const proposal =
         entry.message.role === "assistant" &&
-        entry.message.content.find((block) => block.type === "toolCall" && block.name === "propose_correction");
+        entry.message.content.find((block) => block.type === "toolCall" && singleActionTools.has(block.name));
       const result =
         proposal && proposal.type === "toolCall"
           ? c.manager
@@ -980,6 +1006,7 @@ export class AgentService {
           c.manager.appendMessage({ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() });
         }
         c.state.stopping = true;
+        c.releaseResult?.();
         c.turn = undefined;
         c.actionRequested = false;
         await this.preserveQueued(c, [...(c.unsent ?? []), ...(c.session?.clearQueue().followUp ?? [])]);
