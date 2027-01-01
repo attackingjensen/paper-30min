@@ -81,9 +81,13 @@ jobs:
           if-no-files-found: warn
 
   electron:
-    name: v2 / windows-latest
+    name: v2 / windows-latest (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     defaults:
       run:
         working-directory: app
@@ -106,16 +110,17 @@ jobs:
 
       # Linux 运行完整非 Electron；这些用例还验证 Windows 目录联接。
       - name: Run Windows-specific non-Electron tests
+        if: ${{ matrix.shard == 1 }}
         run: npm run test:fast -- --grep "公共工程写入保护基线、取消与所有权|受管写入不跟随 sources 目录链接|工程文件发现区分工作区与成果范围|成果磁盘扫描逐文件解析|project-core-writer"
 
       - name: Run Windows Electron tests
-        run: npm run test:electron
+        run: npm run test:electron -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Upload Electron test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: electron-test-evidence-windows-latest
+          name: electron-test-evidence-windows-latest-shard-${{ matrix.shard }}
           path: |
             app/playwright-report/
             app/test-results/*.png
