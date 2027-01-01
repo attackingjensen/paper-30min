@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2027-01-01T12:54:22Z'
-updated_date: '2027-01-01T13:09:06Z'
+updated_date: '2027-01-01T13:15:56Z'
 field_updated_at:
   status: '2027-01-01T12:54:36.714Z'
   assignee: '2027-01-01T12:54:36.714Z'
-  content: '2027-01-01T13:09:06.007Z'
+  content: '2027-01-01T13:15:56.985Z'
 labels: []
 dependencies: []
 references:
@@ -46,6 +46,8 @@ workflow_history:
 
 <!-- SECTION:PLAN:BEGIN -->
 使用原生 Playwright 分片，保留 Windows 专项单次执行及独立报告。对照主干测试清单与 Actions 实测。
+
+按最近一次成功主干 Electron 报告对当前用例做最长优先分配。共用单一历史快照，保留八片和无历史回退，核对真实运行覆盖。
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
