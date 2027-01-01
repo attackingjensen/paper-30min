@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2027-01-01T02:42:00Z'
+updated_date: '2027-01-01T03:26:55Z'
 field_updated_at:
   status: '2026-12-29T17:35:11.929Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2027-01-01T02:42:00.591Z'
+  content: '2027-01-01T03:26:55.107Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -70,6 +70,12 @@ modified_files:
   - app/tests/workspace-store.spec.ts
   - app/tests/agent-results-electron.spec.ts
   - app/tests/agent-correction-electron.spec.ts
+  - app/src/main/results/queries.ts
+  - app/src/renderer/PdfReader.tsx
+  - app/src/renderer/reader/ReaderResults.tsx
+  - app/tests/markdown-views-electron.spec.ts
+  - app/tests/reader-results-electron.spec.ts
+  - app/tests/result-cards.spec.ts
 type: feature
 ordinal: 14000
 workflow_history:
@@ -130,6 +136,8 @@ PR #240 的 8932bc9b 已通过 GitHub Electron CI（https://github.com/attacking
 最终候选 3d23d49 已推送原 PR #240，GitHub 确认 base 为 2241218 且无冲突。手工修正发布后原本立即读取 DOM，首轮 9/10 的现场显示正在读取正文。改为核对新版本和已就绪的目标句，保留全部断言，双进程重复 5/5，图片候选、手工修正、来源冲突及 Agent 写入等交叉用例复跑 10/10。格式、凭据、工程边界及类型感知检查通过。完整验收跟踪 https://github.com/attackingjensen/paper-30min/actions/runs/53076769625 。
 
 独立验证 b7_sync_verifier 已对 3d23d491780fa4ec8ff924c2ead20202e9fe3c64 给出 PASS+NOTES，4/4 验收通过。与 2241218 的真实 Electron 对照复核了两视图输入与版本推进、关闭笔记后审批 save_result、手工替换图与 Agent 候选并存。原图、候选、手工图分别为 31、53、79px。专项首轮 24/25，其中 1 项在故障注入前重命名目录出现 EPERM，最终提交串行复验 6/6 覆盖该例和 5 项修正选区。Ubuntu 与本机非桌面各 807/807 通过。未启用真实模型。
+
+3d23d49 本地完整回归共 807 项非桌面通过，桌面 330 通过、3 项 W2 跳过、1 项旧引用同时匹配打开失败与后台扫描提示。远端 Windows 首轮 330/1/3，Agent 等待审批前受控请求失败，本机同一例共 4 次通过，原提交远端重跑该项也通过。第二轮 Windows 329/2/3，定位到 Markdown 文件放回后后台读盘和点击重试竞争，以及 PDF 翻页中移动窗格时自动缩放采用了中途坐标。调整读取时机验证自动和手动请求，保留所有断言。150ms 滚动延迟对照在修复前连续 3 次退回第一页，改为缩放前完成目标页后连续 4 次停在第二页。后台成果扫描与旧引用操作分别给出刷新或重新定位提示，新增旧版本扫描断言。未放宽质量门槛。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
