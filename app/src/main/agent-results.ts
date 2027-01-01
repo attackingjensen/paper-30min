@@ -3,7 +3,7 @@ import { defineTool, generateUnifiedPatch, type AgentToolResult } from "@earendi
 import Type from "typebox";
 import Schema from "typebox/schema";
 import { hasMarkdownOccurrence } from "../shared/markdown-references.js";
-import { checkedSelections } from "./chat-materials.js";
+import { checkedSelections, checkResultPath } from "./chat-materials.js";
 import { actionFailure, requireTurn, type AgentTurn, type CurrentAgentTurn } from "./agent-turn.js";
 import { redactData } from "./agent-tools.js";
 import { readCurrentContent } from "./project-core.js";
@@ -31,6 +31,7 @@ export async function confirmSelections(
   if (!first || turn.selections.some((item) => item.blockTranslation)) throw new Error("请重新选取精确范围。");
   const document = await readCurrentContent(root, first.selection.baseRevision);
   await checkedSelections(document, turn.selections);
+  if (turn.intent?.kind === "result") await checkResultPath(root, turn.intent.path);
   signal?.throwIfAborted();
   if (current() !== turn) throw new Error("本轮操作已结束。");
 }
@@ -58,8 +59,11 @@ async function proposal(root: string, turn: AgentTurn, input: Type.Static<typeof
     throw new Error("请提交非空 Markdown，回链由阅读器生成。");
   const original = base ?? "";
   const offset = replaceText === undefined ? original.length : original.indexOf(replaceText);
-  if (replaceText !== undefined && (!replaceText.trim() || offset < 0 || offset !== original.lastIndexOf(replaceText)))
-    throw new Error("待替换的片段必须在已读文件中唯一匹配。");
+  if (
+    replaceText !== undefined &&
+    (!replaceText.isWellFormed() || !replaceText.trim() || offset < 0 || offset !== original.lastIndexOf(replaceText))
+  )
+    throw new Error("待替换的片段必须包含完整字符，并在已读文件中唯一匹配。");
   const newline = original.match(/\r\n|\n|\r/)?.[0] ?? "\n";
   const start = original.slice(0, offset);
   const end = original.slice(offset + (replaceText?.length ?? 0));

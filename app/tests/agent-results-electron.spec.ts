@@ -289,6 +289,66 @@ test("Agent 更新时保护同一文件的未保存输入，禁止绕过本轮�
   }
 });
 
+test("Agent 已有路径大小写不符时阻止请求，确认中改名也保留原件", async () => {
+  const { requests, close } = await model([{ path: note }, save("追加观察")]);
+  try {
+    const { file } = await setup();
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "原始笔记");
+    await select();
+    if (process.platform === "win32") {
+      for (const target of ["Notes/新建/一.md", "notes/发现.MD"]) {
+        await send(target);
+        await expect(page.locator(".agent-error")).toContainText("大小写");
+        await expect(page.getByLabel("成果路径")).toHaveValue(target);
+        expect(requests).toHaveLength(0);
+      }
+    }
+    await send();
+    await expect(approval()).toContainText("追加观察", { timeout: 30000 });
+    const moved = file.slice(0, -2) + "MD";
+    await fs.rename(file, moved);
+    await button("仅允许这一次").click();
+    await done(requests, 2);
+    await expect(card()).toHaveAttribute("data-status", "error");
+    await expect(card().locator(".tool-conflict")).toContainText("追加观察");
+    expect(await fs.readFile(moved, "utf8")).toBe("原始笔记");
+    expect(await fs.readdir(path.dirname(file))).toEqual(["发现.MD"]);
+  } finally {
+    close();
+  }
+});
+
+test("Agent 替换不能切断 Unicode 字符，完整字符仍可替换", async () => {
+  const { requests, close } = await model([
+    { path: note },
+    save("错误修改", note, "\ud83d"),
+    { path: note },
+    save("正确修改", note, "😀"),
+  ]);
+  try {
+    const { file } = await setup();
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "A😀B");
+    await select();
+    await send();
+    await expect(card()).toHaveAttribute("data-status", "error", { timeout: 15000 });
+    await done(requests, 2);
+    expect(await fs.readFile(file, "utf8")).toBe("A😀B");
+    await select();
+    await send();
+    await expect(approval()).toContainText("正确修改");
+    await button("仅允许这一次").click();
+    await done(requests, 4);
+    const updated = await fs.readFile(file, "utf8");
+    expect(updated).toMatch(/^A正确修改/);
+    expect(updated).toMatch(/B$/);
+    expect(updated).not.toContain("\ufffd");
+  } finally {
+    close();
+  }
+});
+
 test("Agent 提示目标路径实际归类，受管、越界和无效路径不发请求", async () => {
   const { requests, close } = await model();
   try {

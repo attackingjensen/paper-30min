@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { correctionScope } from "./correction-scope.js";
 import { documentContextLabel, type ChatAttachment } from "../shared/chat-input.js";
@@ -68,6 +69,20 @@ export async function chatMaterials(
     ...(await skills.list()).map((skill) => ({ kind: "skill" as const, value: skill.id, label: skill.name })),
   ];
 }
+
+export async function checkResultPath(root: string, relative: string) {
+  let current = root;
+  for (const part of relative.split("/")) {
+    current = path.join(current, part);
+    try {
+      if ((await realpath(current)) !== current) throw new Error("成果路径与磁盘不一致，请核对目录和文件名的大小写。");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+  }
+}
+
 async function prepareIntent(
   projects: ProjectService,
   root: string,
@@ -102,6 +117,7 @@ async function prepareIntent(
     throw new Error("请选择工程内普通 Markdown 路径。");
   const project = await projects.agentProject(root);
   const file = await projects.inspectAgentWrite(project, path.join(root, target), "");
+  await checkResultPath(project.root, target);
   const format = { note: "笔记", explanation: "精解", memory: "记忆卡片" }[intent.format];
   return {
     baseline: file?.version ?? null,
