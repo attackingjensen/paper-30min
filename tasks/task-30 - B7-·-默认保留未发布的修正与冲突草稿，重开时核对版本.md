@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2027-01-01T02:24:32Z'
+updated_date: '2027-01-01T02:32:04Z'
 field_updated_at:
   status: '2026-12-29T17:35:11.929Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2027-01-01T02:24:32.857Z'
+  content: '2027-01-01T02:32:04.785Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -20,6 +20,7 @@ references:
   - app/src/renderer/useMarkdownDocuments.ts
   - app/tests/reader-correction-electron.spec.ts
   - app/tests/reader-conflict-electron.spec.ts
+  - https://github.com/attackingjensen/paper-30min/pull/240
 documentation:
   - doc-9
   - doc-16
@@ -67,6 +68,7 @@ modified_files:
   - app/tests/reader-correction-electron.spec.ts
   - app/tests/workspace-recovery-electron.spec.ts
   - app/tests/workspace-store.spec.ts
+  - app/tests/agent-results-electron.spec.ts
 type: feature
 ordinal: 14000
 workflow_history:
@@ -121,6 +123,8 @@ B6 已合，按恢复会话实现独立输入、逐实例关闭和恢复。来�
 PR #240 的 8932bc9b 已通过 GitHub Electron CI（https://github.com/attackingjensen/paper-30min/actions/runs/52696194398）。Ubuntu 质量检查与 801/801 非桌面通过。Windows 平台专项 9/9，Electron 305 通过，3 个真实模型用例按配置跳过。首次 Windows 旧引用定位用例同时匹配文件打开失败和回链读取失败两条提示，304 通过、1 失败、3 跳过。该断言及两处提示主干均已有，本机两轮通过，原提交重跑一次通过，未改动此测试。最终本机 check:full 非桌面 801 通过，桌面 302 通过、3 跳过、3 项剪贴板断言读空（OpenClipboard 错误 5），该 3 项在远端两轮均通过。未启用真实模型或外部处理服务。已执行 finish 并核对两个目录均无到期验证产物。无未解评审线程。按用户要求暂不合并，保留 In Progress 等待合入，未发布。
 
 用户已授权解决 #240 冲突并在验收、独立验证及 CI 全部通过后自动合入，合入后清理，暂不发布版本。沿用 feat/task-30-draft-recovery 和 #240，将包含 TASK-39、40 的 main 2241218 合入 8932bc9。补验手工和 Agent 换图、保留关闭后 Agent 写入保护、关窗持久化、损坏恢复和外改基线。
+
+在用户授权合并后将 main 2241218 合入原分支，b3b8fc6 同时保留工程图与本地换图预览、关窗保存和 Agent 写入保护。新加 Windows Electron 交叉用例先复现重启后正文漏掉已关闭笔记的草稿引用，e54c68d 修复首次扫描后通过。已核对恢复输入、磁盘外改原文、成果卡及授权写入仍被拒绝。下一步按同一提交做独立复验、全量与 CI。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
