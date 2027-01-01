@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:58Z'
-updated_date: '2027-01-01T01:34:30Z'
+updated_date: '2027-01-01T01:39:10Z'
 field_updated_at:
   status: '2026-12-30T07:53:33.922Z'
   assignee: '2026-12-30T07:53:33.922Z'
-  content: '2027-01-01T01:34:30.710Z'
+  content: '2027-01-01T01:39:10.564Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -70,4 +70,6 @@ workflow_history:
 TASK-39 合入 abe9d5e 后，TASK-40 重新核对修正、成果、批注和 PDF 核验之间的授权边界。2ca64aa 的 Windows 生产 Electron 专项 23/23，额外受控联动 9/9，最小窗口 560×500 能完成保存确认。修复“拒绝”被误报为“停止”，分支保留历史回执。主机中断时的本机全量测试未完成，旧日志不作为通过依据。审查追加复现 Windows 已有目录和文件大小写不符仍发请求、替换半个 Unicode 代理对仍弹确认；754d5cd 修复后 2/2，确认期间文件仅变更大小写也保留改名后的文件和提案，完整字符可替换。静态、格式、架构、凭据和 17 条快速用例通过。C5 发现原锁内 Agent SDK 间接依赖 ws@8.23.1 的高危项，按公告 GHSA-25qv-j4h4-x525、GHSA-8862-65x6-997w 最小更新到 8.23.4，未改检查规则。
 
 PR #242 指向 main，最终提交 69d1849。在全新安装后，Agent SDK 的两个依赖方共用 ws@8.23.4，npm run check:dependencies 扫描 572 项，0 高危、0 严重，原 4 项低中危未增加。所有 7 条提交通过凭据检查。最终独立对照与本机全量回归、CI 53069738023 已启动。
+
+最终独立验收 PASS，对照主干 abe9d5e 和候选 69d1849。相同场景中越权保存、越权批注及普通讨论合计请求数从 5 降为 3，两侧无越权写入。隔离工作树按新锁全新安装及生产构建，Windows Electron 自建探针 4/4，草稿、重译、正文、批注记录竞争等官方专项 6/6。实测跨不同单元原译文双向定位精确，重开无追加请求，删除笔记和批注互不影响。重复文本替换、误读另一文件、跨轮及分支复用读取均失败且原件不变，同轮重读后追加一条真实链接并保留 CRLF。使用受控 localhost、合成材料，未调用真实模型。证据 ivf40-parent-probe、ivf40-final-probe 与 ivf40-final-electron 已归入 d5。Ubuntu CI 和本机非桌面 793/793 已通过。
 <!-- SECTION:NOTES:END -->
