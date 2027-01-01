@@ -14,7 +14,9 @@ await test("八片按耗时互补，每个用例只出现一次，发现顺序�
   const tests = ids.map((id) => spec(id, id));
   const durations = Object.fromEntries(ids.map((id) => [id, Number(id)]));
   const lists = ElectronShards.plan(tests, durations, 8);
-  assert.deepEqual(lists.flat().sort(), ids.map(line).sort());
+  const entries = lists.flat();
+  assert.equal(entries.length, ids.length);
+  assert.deepEqual(new Set(entries), new Set(ids.map(line)));
   for (const list of lists) {
     assert.equal(
       list.reduce((sum, entry) => sum + Number(entry.split(" › ").at(-1)), 0),
