@@ -1,15 +1,15 @@
 ---
 id: TASK-43
 title: E1 · 在正文旁打开同源、固定版 arXiv 或自选 PDF
-status: In Progress
+status: Done
 assignee:
   - '@steven123397'
 created_date: '2027-01-01T13:32:48Z'
-updated_date: '2027-01-01T14:29:16Z'
+updated_date: '2027-01-01T15:05:46Z'
 field_updated_at:
-  status: '2027-01-01T13:43:28.428Z'
+  status: '2027-01-01T15:05:46.351Z'
   assignee: '2027-01-01T13:43:28.428Z'
-  content: '2027-01-01T14:29:16.326Z'
+  content: '2027-01-01T15:05:46.351Z'
 labels: []
 milestone: m-5
 dependencies: []
@@ -38,6 +38,9 @@ workflow_history:
     status: In Progress
   - at: '2027-01-01T14:29:16Z'
     checked: {ac: [1, 2, 3, 4]}
+  - at: '2027-01-01T15:05:46Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -58,4 +61,6 @@ TASK-16、24、26 已支持同源页级定位、侧开与独立视图。读者�
 
 <!-- SECTION:NOTES:BEGIN -->
 PR https://github.com/attackingjensen/paper-30min/pull/244，20608bbf62。Windows npm run build 通过。test:fast 相关 188 项通过，test:electron 的 pdf-reference、pdf-mapping、workspace、desktop-pdf、reader-source 共 31 项通过。格式、lint、类型感知 lint、knip、架构、凭据及 floor-guard 通过。未跑全量回归、真实云服务或安装包。 格式 2 的五份 pdf-reference.json 已核对，来源逐文件摘要和正文版本均不变，上传、解析任务、核验记录均为零。纯 HTML 版本 6401a9b5-bf24-4c00-ba56-40b8f1747139 仅 GET /pdf/2401.01234v2 一次，离线重开没有新增请求。同源和自选零请求。取消、跨版本重定向、声明超限各一次请求，未访问 v3。覆盖缺失、替换、损坏、100 MiB、1000/1001 页、50 MiB 上传限制、选区锚点与译文副本恢复。
+
+PR #244 已以合并提交 f3f8c5f8716a4c655e84180361283eb98256e9d8 进入 main。8babd25 的 CI 10 项通过，Windows 分片 5/8 重跑 43 项通过。隔离复验主干及分支双栏翻页通过，分支 10 项对照和定位场景通过。隔离环境 GPU 子进程启动受限，仅复验进程使用 ELECTRON_DISABLE_SANDBOX=1。
 <!-- SECTION:NOTES:END -->
