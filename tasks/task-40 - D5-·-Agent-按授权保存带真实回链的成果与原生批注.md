@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:58Z'
-updated_date: '2027-01-01T02:03:50Z'
+updated_date: '2027-01-01T02:11:09Z'
 field_updated_at:
   status: '2027-01-01T02:03:50.301Z'
   assignee: '2026-12-30T07:53:33.922Z'
-  content: '2027-01-01T02:03:50.302Z'
+  content: '2027-01-01T02:11:09.570Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -105,6 +105,8 @@ PR #242 指向 main，最终提交 69d1849。在全新安装后，Agent SDK 的�
 最终 69d1849 本机 npm run check:full 退出 0。非桌面 793/793，Windows 生产 Electron 311 通过、3 跳过、0 失败，仅跳过既有 W2 真实模型三项。成果 15、批注 3、修正 7 条桌面用例全部通过。CI 53069738023 首次 Windows 作业在 workspace-electron.spec.ts:425 翻页仍为 1/2，其余 310 项通过，3 项跳过。PDF 翻页逻辑和该用例未改，隔离 QA 上 npm run test:electron -- workspace-electron.spec.ts:425 --workers=1 --repeat-each=5 为 5/5，完整本机套件该用例也通过。已在相同提交重跑原作业。
 
 GitHub Actions 53069738023 的 Windows 重跑通过，Ubuntu 通过，合并前无未解决的评审。回读 PR #242 已合入 main，2241218 与验收提交 69d1849 的完整文件树均为 f0cc547。主干隔离重建通过，npm run test:fast -- --workers=1 agent-results-intent.spec.ts session-drafts.spec.ts markdown-results.spec.ts agent-correction-store.spec.ts agent-correction.spec.ts 共 19/19，npm run test:electron -- --workers=2 agent-results-electron.spec.ts agent-annotation-electron.spec.ts agent-correction-electron.spec.ts workspace-electron.spec.ts:425 共 26/26，含双栏 PDF 翻页。证据 d5/evidence/integrated-main.log。本次未执行真实模型调用、打包、签名、安装或版本发布。
+
+主干最终回归通过。#242 落地后的 main 提交 2241218 在 GitHub Actions 53072931037 首次执行时 Ubuntu 与 Windows 均为 success。#241 落地提交 abe9d5e 的主干检查 52726765873 也均通过。已登记两次合入并按生命周期清理 scratch 和三棵临时工作树，保留验证证据与决策记录。未合并 TASK-30 的 #240，未发布版本。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
