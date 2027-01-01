@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2027-01-01T02:37:17Z'
+updated_date: '2027-01-01T02:42:00Z'
 field_updated_at:
   status: '2026-12-29T17:35:11.929Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2027-01-01T02:37:17.518Z'
+  content: '2027-01-01T02:42:00.591Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -128,6 +128,8 @@ PR #240 的 8932bc9b 已通过 GitHub Electron CI（https://github.com/attacking
 在用户授权合并后将 main 2241218 合入原分支，b3b8fc6 同时保留工程图与本地换图预览、关窗保存和 Agent 写入保护。新加 Windows Electron 交叉用例先复现重启后正文漏掉已关闭笔记的草稿引用，e54c68d 修复首次扫描后通过。已核对恢复输入、磁盘外改原文、成果卡及授权写入仍被拒绝。下一步按同一提交做独立复验、全量与 CI。
 
 最终候选 3d23d49 已推送原 PR #240，GitHub 确认 base 为 2241218 且无冲突。手工修正发布后原本立即读取 DOM，首轮 9/10 的现场显示正在读取正文。改为核对新版本和已就绪的目标句，保留全部断言，双进程重复 5/5，图片候选、手工修正、来源冲突及 Agent 写入等交叉用例复跑 10/10。格式、凭据、工程边界及类型感知检查通过。完整验收跟踪 https://github.com/attackingjensen/paper-30min/actions/runs/53076769625 。
+
+独立验证 b7_sync_verifier 已对 3d23d491780fa4ec8ff924c2ead20202e9fe3c64 给出 PASS+NOTES，4/4 验收通过。与 2241218 的真实 Electron 对照复核了两视图输入与版本推进、关闭笔记后审批 save_result、手工替换图与 Agent 候选并存。原图、候选、手工图分别为 31、53、79px。专项首轮 24/25，其中 1 项在故障注入前重命名目录出现 EPERM，最终提交串行复验 6/6 覆盖该例和 5 项修正选区。Ubuntu 与本机非桌面各 807/807 通过。未启用真实模型。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
