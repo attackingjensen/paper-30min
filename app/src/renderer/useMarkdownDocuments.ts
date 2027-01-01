@@ -60,6 +60,11 @@ export function createDraft(path: string, file?: MarkdownFile): MarkdownDraft {
 export type ResultDrafts = Extract<ProjectQuery, { type: "coreResultCards" }>["drafts"];
 const noUnsavedDrafts: ResultDrafts = [];
 
+function collectResultDrafts(drafts: Map<string, MarkdownDraft>): ResultDrafts {
+  const sources = [...drafts.values()].filter(isDirty).map(({ path, text }) => ({ path, text }));
+  return sources.length ? sources : noUnsavedDrafts;
+}
+
 export function useMarkdownDocuments(
   session: WorkspaceSession | null,
   tabs: DocumentTab[],
@@ -73,22 +78,25 @@ export function useMarkdownDocuments(
     drafts: Map<string, MarkdownDraft>;
     closingViews: Set<string>;
     reserved: Set<string>;
-    unsavedDrafts?: ResultDrafts;
-  }>({ drafts: new Map(), closingViews: new Set(), reserved: new Set() });
-  if (store.current.session !== session)
+    unsavedDrafts: ResultDrafts;
+  }>({ drafts: new Map(), closingViews: new Set(), reserved: new Set(), unsavedDrafts: noUnsavedDrafts });
+  if (store.current.session !== session) {
+    const drafts = session?.drafts.markdown ?? new Map<string, MarkdownDraft>();
     store.current = {
       session,
-      drafts: session?.drafts.markdown ?? new Map(),
+      drafts,
       closingViews: new Set(),
       reserved: new Set(),
+      unsavedDrafts: collectResultDrafts(drafts),
     };
+  }
   const { drafts, closingViews, reserved } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
     if (!alive()) return;
-    const sources = [...drafts.values()].filter(isDirty).map(({ path, text }) => ({ path, text }));
-    const changed = sources.length || store.current.unsavedDrafts?.length;
-    store.current.unsavedDrafts = sources.length ? sources : noUnsavedDrafts;
+    const sources = collectResultDrafts(drafts);
+    const changed = sources.length || store.current.unsavedDrafts.length;
+    store.current.unsavedDrafts = sources;
     render();
     if (session?.managed && changed) session.save();
   }, [alive, drafts, session]);
@@ -305,7 +313,7 @@ export function useMarkdownDocuments(
   return {
     drafts,
     reserved,
-    unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
+    unsavedDrafts: store.current.unsavedDrafts,
     changeMode(view: MarkdownView, mode: MarkdownView["mode"]) {
       view.mode = mode;
       render();
