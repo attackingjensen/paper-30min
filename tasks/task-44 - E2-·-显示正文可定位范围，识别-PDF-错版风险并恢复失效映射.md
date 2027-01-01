@@ -1,9 +1,14 @@
 ---
 id: TASK-44
 title: E2 · 显示正文可定位范围，识别 PDF 错版风险并恢复失效映射
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@steven123397'
 created_date: '2027-01-01T13:32:53Z'
+updated_date: '2027-01-01T13:59:26Z'
+field_updated_at:
+  status: '2027-01-01T13:59:26.224Z'
+  assignee: '2027-01-01T13:59:26.224Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -25,6 +30,9 @@ ordinal: 28000
 workflow_history:
   - at: '2027-01-01T13:32:59Z'
     status: To Do
+  - at: '2027-01-01T13:59:26Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
