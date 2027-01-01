@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T06:37:58Z'
-updated_date: '2027-01-01T01:39:10Z'
+updated_date: '2027-01-01T01:56:19Z'
 field_updated_at:
   status: '2026-12-30T07:53:33.922Z'
   assignee: '2026-12-30T07:53:33.922Z'
-  content: '2027-01-01T01:39:10.564Z'
+  content: '2027-01-01T01:56:19.863Z'
 labels: []
 milestone: m-4
 dependencies:
@@ -72,4 +72,6 @@ TASK-39 合入 abe9d5e 后，TASK-40 重新核对修正、成果、批注和 PDF
 PR #242 指向 main，最终提交 69d1849。在全新安装后，Agent SDK 的两个依赖方共用 ws@8.23.4，npm run check:dependencies 扫描 572 项，0 高危、0 严重，原 4 项低中危未增加。所有 7 条提交通过凭据检查。最终独立对照与本机全量回归、CI 53069738023 已启动。
 
 最终独立验收 PASS，对照主干 abe9d5e 和候选 69d1849。相同场景中越权保存、越权批注及普通讨论合计请求数从 5 降为 3，两侧无越权写入。隔离工作树按新锁全新安装及生产构建，Windows Electron 自建探针 4/4，草稿、重译、正文、批注记录竞争等官方专项 6/6。实测跨不同单元原译文双向定位精确，重开无追加请求，删除笔记和批注互不影响。重复文本替换、误读另一文件、跨轮及分支复用读取均失败且原件不变，同轮重读后追加一条真实链接并保留 CRLF。使用受控 localhost、合成材料，未调用真实模型。证据 ivf40-parent-probe、ivf40-final-probe 与 ivf40-final-electron 已归入 d5。Ubuntu CI 和本机非桌面 793/793 已通过。
+
+最终 69d1849 本机 npm run check:full 退出 0。非桌面 793/793，Windows 生产 Electron 311 通过、3 跳过、0 失败，仅跳过既有 W2 真实模型三项。成果 15、批注 3、修正 7 条桌面用例全部通过。CI 53069738023 首次 Windows 作业在 workspace-electron.spec.ts:425 翻页仍为 1/2，其余 310 项通过，3 项跳过。PDF 翻页逻辑和该用例未改，隔离 QA 上 npm run test:electron -- workspace-electron.spec.ts:425 --workers=1 --repeat-each=5 为 5/5，完整本机套件该用例也通过。已在相同提交重跑原作业。
 <!-- SECTION:NOTES:END -->
