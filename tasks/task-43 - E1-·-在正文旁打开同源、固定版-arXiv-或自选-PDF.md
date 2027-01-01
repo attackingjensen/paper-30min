@@ -1,9 +1,14 @@
 ---
 id: TASK-43
 title: E1 · 在正文旁打开同源、固定版 arXiv 或自选 PDF
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@steven123397'
 created_date: '2027-01-01T13:32:48Z'
+updated_date: '2027-01-01T13:43:28Z'
+field_updated_at:
+  status: '2027-01-01T13:43:28.428Z'
+  assignee: '2027-01-01T13:43:28.428Z'
 labels: []
 milestone: m-5
 dependencies: []
@@ -27,6 +32,9 @@ ordinal: 27000
 workflow_history:
   - at: '2027-01-01T13:32:50Z'
     status: To Do
+  - at: '2027-01-01T13:43:28Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
