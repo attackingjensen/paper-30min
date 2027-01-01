@@ -5,6 +5,8 @@ import type {
   PdfParseTaskRecord,
 } from "./parsing.js";
 import type { ArxivReference, ImportDiagnostic, PdfFallbackRequest } from "./arxiv.js";
+import type { PdfMapping } from "./pdf-mapping.js";
+import type { PdfReference, PdfReferenceChoice } from "./pdf-reference.js";
 
 import type { ChatAttachment } from "./chat-input.js";
 import type { ChatSelection } from "./chat-selection.js";
@@ -252,6 +254,14 @@ export type CoreCommand =
       }>;
     }
   | { type: "corePdfSnapshot"; root: string; source: string }
+  | {
+      type: "corePdfReference";
+      root: string;
+      baseRevision: string;
+      operationId: string;
+      choice: PdfReferenceChoice;
+    }
+  | { type: "corePdfMapping"; root: string; path: string; reference: PdfReference; baseRevision: string }
   | { type: "corePdfTasks"; root: string }
   | { type: "corePdfStop"; root: string; parseBatchId: string }
   | {
@@ -678,7 +688,7 @@ export type Command =
   | { type: "createNote"; root: string; name: string }
   | { type: "readAsset"; root: string; path: string }
   | { type: "saveReaderPosition"; root: string; tab: string; position: ReadingPosition }
-  | { type: "readPdf"; root: string; path: string }
+  | { type: "readPdf"; root: string; path: string; reference?: PdfReference }
   | { type: "saveWorkspace"; root: string; tabs: DocumentTab[]; active: string }
   | { type: "checkpointWorkspace"; root: string; sessionId: string; layout: import("./workspace.js").WorkspaceLayout }
   | { type: "chooseWorkspace"; root: string; sessionId: string; id: string | null }
@@ -728,6 +738,8 @@ const coreOperations = {
   coreCandidateLoad: "query",
   coreCandidateResolve: "command",
   corePdfSnapshot: "command",
+  corePdfReference: "command",
+  corePdfMapping: "query",
   corePdfTasks: "query",
   corePdfStop: "command",
   corePdfReconvert: "command",
@@ -806,6 +818,7 @@ interface QueryResults {
   coreCorrectionReview: import("./correction-review.js").CorrectionReview;
   coreCorrectionPreview: import("./document/correction.js").CorrectionPreview;
   coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string; warnings: ImportDiagnostic[] };
+  corePdfMapping: PdfMapping;
   corePdfTasks: PdfParseTaskRecord[];
   corePdfPreviewVerification: VerificationPreview;
   corePdfReadVerification: import("./verification.js").VerificationRecord[];

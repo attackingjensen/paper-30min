@@ -132,6 +132,7 @@ export interface ArxivFetchOptions {
   maxRetries?: number;
   /** 重定向上限，默认 5。 */
   maxRedirects?: number;
+  validateRedirect?: (url: URL) => void;
   /** 有界 Retry-After 等待上限，默认 30 秒。 */
   retryAfterCapMs?: number;
   /** 生产注入点：默认 undici 默认 dispatcher，不放宽 TLS。 */

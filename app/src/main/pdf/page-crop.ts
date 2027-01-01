@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { PNG } from "pngjs";
 import type { PdfDocumentObject, PdfTask } from "@embedpdf/models";
+import type { PdfEngine } from "@embedpdf/engines/pdfium";
 import type { ImportDiagnostic } from "../../shared/arxiv.js";
 import { validateRevisionAssetBudget } from "../project-core.js";
 
@@ -78,7 +79,7 @@ function boxEquals(a: PageBox, b: PageBox): boolean {
 }
 
 /** 区域可校准判定：任一事实缺失或不一致都拒绝，不产出虚假区域保证。 */
-function calibrate(
+export function calibrate(
   request: PdfCropRequest,
   page: {
     size: { width: number; height: number };
@@ -115,6 +116,50 @@ function calibrate(
   };
 }
 
+async function pdfEngine(signal?: AbortSignal) {
+  const wasmBinary = await fs.readFile(new URL(import.meta.resolve("@embedpdf/pdfium/pdfium.wasm")));
+  const [{ init }, { PdfEngine, PdfiumNative }] = await Promise.all([
+    import("@embedpdf/pdfium"),
+    import("@embedpdf/engines/pdfium"),
+  ]);
+  signal?.throwIfAborted();
+  return new PdfEngine(new PdfiumNative(await init({ wasmBinary })), {
+    imageConverter: async (getImage) => {
+      signal?.throwIfAborted();
+      const image = getImage();
+      const png = new PNG({ width: image.width, height: image.height });
+      png.data = Buffer.from(image.data);
+      return PNG.sync.write(png);
+    },
+  });
+}
+
+export async function withPdfPages<T>(
+  pdf: Uint8Array,
+  read: (engine: PdfEngine<Buffer>, doc: PdfDocumentObject) => Promise<T>,
+  signal?: AbortSignal,
+) {
+  const engine = await pdfEngine(signal);
+  try {
+    const content =
+      pdf.buffer instanceof ArrayBuffer && pdf.byteOffset === 0 && pdf.byteLength === pdf.buffer.byteLength
+        ? pdf.buffer
+        : new Uint8Array(pdf).buffer;
+    const doc = await engine
+      .openDocumentBuffer({ id: randomUUID(), content }, { normalizeRotation: false })
+      .toPromise()
+      .catch(() => null);
+    if (!doc) return null;
+    return await read(engine, doc);
+  } finally {
+    try {
+      await engine.closeAllDocuments().toPromise();
+    } finally {
+      await engine.destroy().toPromise();
+    }
+  }
+}
+
 export async function cropPdfPageRegions(input: {
   pdf: Uint8Array;
   requests: PdfCropRequest[];
@@ -129,122 +174,87 @@ export async function cropPdfPageRegions(input: {
   const uncalibrated = (key: string) => {
     warnings.push(warning("pdf-crop-region-uncalibrated", key));
   };
-  const wasmBinary = await fs.readFile(new URL(import.meta.resolve("@embedpdf/pdfium/pdfium.wasm")));
-  const [{ init }, { PdfEngine, PdfiumNative }] = await Promise.all([
-    import("@embedpdf/pdfium"),
-    import("@embedpdf/engines/pdfium"),
-  ]);
-  input.signal?.throwIfAborted();
-  // 每次调用独占 PDFium 实例；不缓存页面图像，派生资产以内容摘要寻址。
-  const engine = new PdfEngine(new PdfiumNative(await init({ wasmBinary })), {
-    imageConverter: async (getImage) => {
-      input.signal?.throwIfAborted();
-      const image = getImage();
-      const png = new PNG({ width: image.width, height: image.height });
-      png.data = Buffer.from(image.data);
-      return PNG.sync.write(png);
-    },
-  });
-  try {
-    const task = <T>(value: PdfTask<T>) => value.toPromise();
-    let doc: PdfDocumentObject;
-    try {
-      doc = await task(
-        engine.openDocumentBuffer(
-          {
-            id: randomUUID(),
-            content: input.pdf.buffer.slice(
-              input.pdf.byteOffset,
-              input.pdf.byteOffset + input.pdf.byteLength,
-            ) as ArrayBuffer,
-          },
-          // 不做旋转归一化：旋转页必须按原始事实拒绝校准。
-          { normalizeRotation: false },
-        ),
-      );
-    } catch {
-      for (const request of input.requests) uncalibrated(request.key);
+  const result = await withPdfPages(
+    input.pdf,
+    async (engine, doc) => {
+      const task = <T>(value: PdfTask<T>) => value.toPromise();
+      const byPath = new Map<string, PdfCropAsset>();
+      for (const request of input.requests) {
+        input.signal?.throwIfAborted();
+        const page = doc.pages[request.page - 1];
+        if (!page) {
+          uncalibrated(request.key);
+          continue;
+        }
+        const rect = calibrate(request, page);
+        if (!rect) {
+          uncalibrated(request.key);
+          continue;
+        }
+        const scale = request.scale ?? DEFAULT_SCALE;
+        if (!Number.isFinite(scale) || scale <= 0) {
+          uncalibrated(request.key);
+          continue;
+        }
+        const deviceWidth = Math.max(1, Math.round(rect.width * scale));
+        const deviceHeight = Math.max(1, Math.round(rect.height * scale));
+        if (deviceWidth * deviceHeight > PIXEL_BUDGET) {
+          warnings.push(warning("pdf-crop-budget-exceeded", request.key));
+          continue;
+        }
+        let png: Uint8Array;
+        try {
+          input.signal?.throwIfAborted();
+          if (input.renderFailure?.(request.key)) throw new Error("pdf-crop-render-failed");
+          png = await task(
+            engine.renderPageRect(
+              doc,
+              page,
+              {
+                origin: { x: rect.x, y: rect.y },
+                size: { width: rect.width, height: rect.height },
+              },
+              { scaleFactor: scale, rotation: 0, dpr: 1 },
+            ),
+          );
+        } catch {
+          // 单请求渲染失败降级 warning，不拖垮整篇导入；本机中断继续抛出。
+          input.signal?.throwIfAborted();
+          warnings.push(warning("pdf-crop-render-failed", request.key));
+          continue;
+        }
+        const sha256 = createHash("sha256").update(png).digest("hex");
+        const relative = `assets/${sha256}.png`;
+        const shared = byPath.get(relative);
+        if (shared) {
+          // 相同区域不同块别名：共享同一内容寻址资产，只登记一次，但每个别名都可引用。
+          assetByKey.set(request.key, shared);
+          continue;
+        }
+        try {
+          validateRevisionAssetBudget([
+            ...[...byPath.values()].map((entry) => ({ path: entry.path, size: entry.bytes.byteLength })),
+            { path: relative, size: png.byteLength },
+          ]);
+        } catch {
+          warnings.push(warning("pdf-crop-budget-exceeded", request.key));
+          continue;
+        }
+        const asset: PdfCropAsset = {
+          key: request.key,
+          path: relative,
+          sha256,
+          mime: "image/png",
+          bytes: new Uint8Array(png),
+        };
+        byPath.set(relative, asset);
+        assetByKey.set(request.key, asset);
+        assets.push(asset);
+      }
       return { assets, assetByKey, warnings };
-    }
-    const byPath = new Map<string, PdfCropAsset>();
-    for (const request of input.requests) {
-      input.signal?.throwIfAborted();
-      const page = doc.pages[request.page - 1];
-      if (!page) {
-        uncalibrated(request.key);
-        continue;
-      }
-      const rect = calibrate(request, page);
-      if (!rect) {
-        uncalibrated(request.key);
-        continue;
-      }
-      const scale = request.scale ?? DEFAULT_SCALE;
-      if (!Number.isFinite(scale) || scale <= 0) {
-        uncalibrated(request.key);
-        continue;
-      }
-      const deviceWidth = Math.max(1, Math.round(rect.width * scale));
-      const deviceHeight = Math.max(1, Math.round(rect.height * scale));
-      if (deviceWidth * deviceHeight > PIXEL_BUDGET) {
-        warnings.push(warning("pdf-crop-budget-exceeded", request.key));
-        continue;
-      }
-      let png: Uint8Array;
-      try {
-        input.signal?.throwIfAborted();
-        if (input.renderFailure?.(request.key)) throw new Error("pdf-crop-render-failed");
-        png = await task(
-          engine.renderPageRect(
-            doc,
-            page,
-            {
-              origin: { x: rect.x, y: rect.y },
-              size: { width: rect.width, height: rect.height },
-            },
-            { scaleFactor: scale, rotation: 0, dpr: 1 },
-          ),
-        );
-      } catch {
-        // 单请求渲染失败降级 warning，不拖垮整篇导入；本机中断继续抛出。
-        input.signal?.throwIfAborted();
-        warnings.push(warning("pdf-crop-render-failed", request.key));
-        continue;
-      }
-      const sha256 = createHash("sha256").update(png).digest("hex");
-      const relative = `assets/${sha256}.png`;
-      const shared = byPath.get(relative);
-      if (shared) {
-        // 相同区域不同块别名：共享同一内容寻址资产，只登记一次，但每个别名都可引用。
-        assetByKey.set(request.key, shared);
-        continue;
-      }
-      try {
-        validateRevisionAssetBudget([
-          ...[...byPath.values()].map((entry) => ({ path: entry.path, size: entry.bytes.byteLength })),
-          { path: relative, size: png.byteLength },
-        ]);
-      } catch {
-        warnings.push(warning("pdf-crop-budget-exceeded", request.key));
-        continue;
-      }
-      const asset: PdfCropAsset = {
-        key: request.key,
-        path: relative,
-        sha256,
-        mime: "image/png",
-        bytes: new Uint8Array(png),
-      };
-      byPath.set(relative, asset);
-      assetByKey.set(request.key, asset);
-      assets.push(asset);
-    }
-    return { assets, assetByKey, warnings };
-  } finally {
-    try {
-      await engine.closeAllDocuments().toPromise();
-    } finally {
-      await engine.destroy().toPromise();
-    }
-  }
+    },
+    input.signal,
+  );
+  if (!result) for (const request of input.requests) uncalibrated(request.key);
+  return { assets, assetByKey, warnings };
 }

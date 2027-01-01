@@ -502,6 +502,27 @@
 .pdf-message span {
   @apply tw:min-w-0 tw:flex-[1_1_200px];
 }
+.pdf-pair {
+  @apply tw:min-w-0 tw:flex-[1_1_180px] tw:break-all tw:text-text;
+}
+.pdf-mapping {
+  @apply tw:shrink-0 tw:overflow-auto tw:px-3 tw:py-1 tw:text-control tw:text-text-secondary;
+  max-height: 32%;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.pdf-mapping summary {
+  @apply tw:cursor-pointer tw:text-text;
+}
+.pdf-mapping ol {
+  @apply tw:list-decimal tw:pl-6;
+}
+.pdf-mapping li {
+  @apply tw:py-1;
+}
+.pdf-mapping-warning {
+  color: var(--warning);
+}
 @container (width >= 640px) {
   .pdf-tools,
   .pdf-context:has(> .pdf-tools:only-child) {

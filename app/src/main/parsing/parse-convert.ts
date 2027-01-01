@@ -210,7 +210,7 @@ function nullableBbox(value: unknown): [number, number, number, number] | null {
   return value as [number, number, number, number];
 }
 
-function validateFacts(value: unknown): PdfParseFactsFile {
+export function validateFacts(value: unknown): PdfParseFactsFile {
   const record = objectValue(value);
   if (record.formatVersion !== 1 || !Array.isArray(record.pages)) fatal("pdf-convert-snapshot-invalid");
   const pageCount = record.pageCount;

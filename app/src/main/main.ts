@@ -235,9 +235,22 @@ async function start() {
     if (!isProjectQuery(query)) throw new Error("查询不能执行工程命令。");
     return request(query);
   });
+  async function choose(kind: string) {
+    if (!["folder", "pdf"].includes(kind)) throw new Error("无效的选择类型。");
+    const result = await dialog.showOpenDialog(window, {
+      properties: kind === "folder" ? ["openDirectory"] : ["openFile"],
+      filters: kind === "pdf" ? [{ name: "PDF", extensions: ["pdf"] }] : undefined,
+    });
+    return result.canceled ? null : result.filePaths[0];
+  }
   ipcMain.handle("project:command", async (event, command: Command) => {
     trusted(event);
     if (isProjectQuery(command)) throw new Error("请使用工程查询通道。");
+    if (command.type === "corePdfReference" && command.choice?.kind === "local") {
+      const source = await choose("pdf");
+      if (!source) return null;
+      command = { ...command, choice: { kind: "local", source } };
+    }
     command = withArxivFixtureEndpoint(command, {
       baseUrl: process.env.PAPER30MIN_ARXIV_BASE_URL,
       testWindow: process.env.PAPER30MIN_TEST_WINDOW,
@@ -299,14 +312,9 @@ async function start() {
     }
     return request({ type: "agent", command });
   });
-  ipcMain.handle("project:choose", async (event, kind: string) => {
+  ipcMain.handle("project:choose", (event, kind: string) => {
     trusted(event);
-    if (!["folder", "pdf"].includes(kind)) throw new Error("无效的选择类型。");
-    const result = await dialog.showOpenDialog(window, {
-      properties: kind === "folder" ? ["openDirectory"] : ["openFile"],
-      filters: kind === "pdf" ? [{ name: "PDF", extensions: ["pdf"] }] : undefined,
-    });
-    return result.canceled ? null : result.filePaths[0];
+    return choose(kind);
   });
   ipcMain.handle("project:openFile", async (event, root: string, relative: string) => {
     trusted(event);

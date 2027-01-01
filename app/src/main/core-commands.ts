@@ -22,6 +22,8 @@ import { publishDocumentCorrections } from "./document/correction.js";
 import { candidateWarnings, loadUpdateCandidate, resolveStoredCandidateConflict } from "./document/candidate-store.js";
 import { createVerification, previewVerification, readVerificationRecords } from "./pdf/verification.js";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
+import { preparePdfReference } from "./pdf/reference.js";
+import { readPdfMapping } from "./pdf/mapping.js";
 import { importArxivPdfFallback } from "./pdf/fallback-import.js";
 import {
   findBatchParseSnapshot,
@@ -181,6 +183,8 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       const candidate = await loadUpdateCandidate({ root: command.root, revisionId: command.revisionId });
       return { ...candidateSummary(candidate), warnings: candidateWarnings(candidate) };
     }
+    case "corePdfMapping":
+      return readPdfMapping(command);
     case "corePdfTasks": {
       const records = await listBaiduPdfParseTasks(command.root);
       for (const task of records) {
@@ -294,6 +298,10 @@ export async function dispatchCoreCommand(
       return mergePublish(command);
     case "corePdfSnapshot":
       return snapshotLocalPdf({ root: command.root, source: command.source });
+    case "corePdfReference": {
+      const baseUrl = process.env.PAPER30MIN_ARXIV_BASE_URL;
+      return preparePdfReference(command, task!.signal, fixtureGate(baseUrl) ? baseUrl : undefined);
+    }
     case "corePdfStop":
       return { stopped: stopBaiduPdfParse(command.root, command.parseBatchId) };
     case "corePdfReconvert":

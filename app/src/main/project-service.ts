@@ -2,6 +2,8 @@ import * as fs from "node:fs/promises";
 import { isProjectQuery } from "../shared/contracts.js";
 import { constants } from "node:fs";
 import { snapshotLocalPdf } from "./pdf/snapshot.js";
+import { readPdfReference } from "./pdf/reference.js";
+import { pdfReferenceDirectory } from "../shared/pdf-reference.js";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { releaseProjectWriter, retainProjectWriter, withProjectWriteLock } from "./project-writer.js";
@@ -535,6 +537,7 @@ export class ProjectService {
 
   private async resolve(root: string, relative: string) {
     relativePath(relative);
+    if (relative.toLowerCase().startsWith(pdfReferenceDirectory + "/")) throw new Error("请从正文打开受管对照 PDF。");
     const realRoot = await fs.realpath(root);
     let cursor = realRoot;
     for (const part of relative.split("/")) {
@@ -847,6 +850,7 @@ export class ProjectService {
       return { bytes: new Uint8Array(bytes), mime };
     }
     if (command.type === "readPdf") {
+      if (command.reference !== undefined) return readPdfReference(root, command.path, command.reference);
       const file = await this.resolve(root, command.path);
       const handle = await fs.open(file, "r");
       try {
@@ -885,6 +889,7 @@ export class ProjectService {
       if (
         command.path.startsWith("paper/revisions/") ||
         command.path.startsWith("sources/") ||
+        command.destination.toLowerCase().startsWith(pdfReferenceDirectory + "/") ||
         command.destination.startsWith("paper/revisions/") ||
         command.destination.startsWith("sources/")
       )

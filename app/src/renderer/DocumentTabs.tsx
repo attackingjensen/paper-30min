@@ -16,7 +16,17 @@ import { useTabDrag } from "./useTabDrag";
 import { IconButton } from "./ui/Button";
 import { isDirty, type MarkdownDraft } from "./useMarkdownDocuments";
 
-function DocumentMenu({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
+function DocumentMenu({
+  label,
+  icon,
+  children,
+  onBeforeOpen,
+}: {
+  label: string;
+  icon: ReactNode;
+  children: ReactNode;
+  onBeforeOpen?: () => void;
+}) {
   const [returnFocus, setReturnFocus] = useState(true);
   return (
     <Menu.Root
@@ -27,7 +37,11 @@ function DocumentMenu({ label, icon, children }: { label: string; icon: ReactNod
         if (selected) trigger.focus({ preventScroll: true });
       }}
     >
-      <Menu.Trigger render={<IconButton label={label}>{icon}</IconButton>} />
+      <Menu.Trigger
+        onPointerDownCapture={onBeforeOpen}
+        onKeyDownCapture={onBeforeOpen}
+        render={<IconButton label={label}>{icon}</IconButton>}
+      />
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} collisionPadding={8} className="tw:z-10">
           <Menu.Popup aria-label={label} className="choice-menu document-menu" finalFocus={returnFocus}>
@@ -40,18 +54,20 @@ function DocumentMenu({ label, icon, children }: { label: string; icon: ReactNod
 }
 
 export function DocumentActions({
+  onBeforeOpen,
   onExternal,
   onNewView,
   onClose,
   children,
 }: {
+  onBeforeOpen?: () => void;
   onExternal?: () => void;
   onNewView?: () => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
   return (
-    <DocumentMenu label="更多操作" icon={<MoreHorizontal />}>
+    <DocumentMenu label="更多操作" icon={<MoreHorizontal />} onBeforeOpen={onBeforeOpen}>
       {children}
       {onNewView && (
         <Menu.Item className="choice-row" onClick={onNewView}>
