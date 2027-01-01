@@ -17,6 +17,8 @@ import { ViewportPlugin } from "@embedpdf/plugin-viewport";
 import { ZoomPlugin, type ZoomScope } from "@embedpdf/plugin-zoom";
 import wasmUrl from "@embedpdf/pdfium/pdfium.wasm?url";
 import type { PdfSource, PdfPosition } from "../shared/contracts";
+import { referenceLabel, type PdfReference } from "../shared/pdf-reference";
+import { PdfMappingPanel } from "./PdfMappingPanel";
 import { Button, IconButton } from "./ui/Button";
 import { EmptyState, InlineMessage } from "./ui/Feedback";
 
@@ -97,6 +99,9 @@ export function PdfReader({
   initialSource,
   onOpened,
   managedOriginal,
+  reference,
+  pairing,
+  paperKey,
   target,
   onReturn,
   position,
@@ -109,6 +114,9 @@ export function PdfReader({
   initialSource?: PdfSource;
   onOpened?: (error?: string) => void;
   managedOriginal: boolean;
+  reference?: PdfReference;
+  pairing?: string;
+  paperKey?: string;
   target?: PageTarget;
   onReturn?: () => void;
   position?: PdfPosition;
@@ -128,7 +136,7 @@ export function PdfReader({
     }
     let disposed = false;
     void window.desktop
-      .query({ type: "readPdf", root, path })
+      .query({ type: "readPdf", root, path, reference })
       .then((source) => {
         if (disposed) return;
         setView((previous) => {
@@ -149,7 +157,7 @@ export function PdfReader({
           "",
         );
         setView((previous) =>
-          !managedOriginal && previous.kind === "ready"
+          !managedOriginal && !reference && previous.kind === "ready"
             ? { ...previous, notice: { variant: "error", message: `无法读取磁盘 PDF，当前内容已保留。${message}` } }
             : { kind: "error", message },
         );
@@ -157,18 +165,27 @@ export function PdfReader({
     return () => {
       disposed = true;
     };
-  }, [root, path, managedOriginal, revision, retry]);
+  }, [root, path, managedOriginal, reference, revision, retry]);
   const notice =
     view.kind === "error"
       ? { variant: "error" as const, message: `${managedOriginal ? "原页不可用" : "PDF 打开失败"}。${view.message}` }
       : view.kind === "ready"
         ? view.notice
         : undefined;
-  const back = onReturn && (
-    <Button variant="ghost" onClick={onReturn}>
-      <ArrowLeft />
-      返回正文
-    </Button>
+  const back = (reference || onReturn) && (
+    <>
+      {reference && (
+        <span className="pdf-pair" aria-label="PDF 对照身份">
+          {referenceLabel(reference)} · {pairing}
+        </span>
+      )}
+      {onReturn && (
+        <Button variant="ghost" onClick={onReturn}>
+          <ArrowLeft />
+          返回正文
+        </Button>
+      )}
+    </>
   );
   return (
     <section className="pdf-workspace" aria-label="PDF 查看器">
@@ -199,6 +216,19 @@ export function PdfReader({
           position={location.current}
           target={target}
           back={back}
+          mapping={
+            reference &&
+            paperKey &&
+            !onOpened && (
+              <PdfMappingPanel
+                key={JSON.stringify([paperKey, reference])}
+                root={root}
+                path={path}
+                reference={reference}
+                revision={revision}
+              />
+            )
+          }
           onPosition={(next) => {
             location.current = next;
             onPosition(next);
@@ -217,6 +247,7 @@ function PdfDocument({
   position,
   target,
   back,
+  mapping,
   onPosition,
 }: {
   source: PdfSource;
@@ -226,6 +257,7 @@ function PdfDocument({
   position?: PdfPosition;
   target?: PageTarget;
   back: ReactNode;
+  mapping: ReactNode;
   onPosition: (p: PdfPosition) => void;
 }) {
   const cleanup = useRef<(() => void) | null>(null);
@@ -455,6 +487,7 @@ function PdfDocument({
           </IconButton>
         </div>
       </div>
+      {mapping}
       <div className="pdf-reader" ref={host}>
         <PDFViewer
           config={config}

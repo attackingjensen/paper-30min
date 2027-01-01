@@ -8,6 +8,7 @@ const taskTypes: Record<TaskCommand["type"], true> = {
   coreTranslationFillGaps: true,
   coreTranslationUpdateStale: true,
   coreTranslationRetranslate: true,
+  corePdfReference: true,
   corePdfImport: true,
   corePdfResume: true,
   corePdfReparse: true,

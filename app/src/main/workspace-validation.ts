@@ -1,9 +1,11 @@
 import Schema from "typebox/schema";
 import { DocumentAnchorSchema } from "../shared/document/anchor.js";
+import { PdfReferenceSchema, referencePath } from "../shared/pdf-reference.js";
 import { readingProjection, type WorkspaceDraft, type WorkspaceLayout } from "../shared/workspace.js";
 import { relativePath, validateReading } from "./reading-state.js";
 
 const anchorSchema = Schema.Compile(DocumentAnchorSchema);
+const referenceSchema = Schema.Compile(PdfReferenceSchema);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const draftBudget = 64 * 1024 * 1024;
@@ -117,6 +119,7 @@ export function validateLayout(value: unknown): WorkspaceLayout {
 
   const paneIds = new Set<string>();
   const tabs = new Map<string, { kind: unknown; path: unknown }>();
+  const pairedPapers = new Set<string>();
   let focusedActive: unknown;
   for (const value of layout.panes) {
     const pane = fields(value, ["id", "tabs", "active"]);
@@ -131,19 +134,32 @@ export function validateLayout(value: unknown): WorkspaceLayout {
       throw new Error("工作区活动页签与窗格不一致。");
 
     for (const value of pane.tabs) {
-      const tab = fields(value, ["key", "title", "kind"], ["path", "markdown"]);
+      const tab = fields(value, ["key", "title", "kind"], ["path", "markdown", "pair"]);
       if (!safeKey(tab.key) || tabs.has(tab.key) || typeof tab.title !== "string")
         throw new Error("工作区页签标识无效或重复。");
       if (tab.kind === "file") {
-        const file = filePath(tab.path);
-        if (tab.markdown !== undefined) {
-          fields(tab.markdown, ["mode", "scroll", "cursor"], ["readScroll", "selectionAnchor"]);
-          if (!/\.(md|markdown)$/i.test(file)) throw new Error("Markdown 位置必须引用 Markdown 页签。");
+        if (tab.pair !== undefined) {
+          const pair = fields(tab.pair, ["paperKey", "reference"]);
+          if (
+            tab.markdown !== undefined ||
+            (pair.paperKey !== null && !safeKey(pair.paperKey)) ||
+            !referenceSchema.Check(pair.reference) ||
+            referencePath(pair.reference) !== tab.path
+          )
+            throw new Error("工作区 PDF 对照身份或路径无效。");
+          if (pair.paperKey !== null) pairedPapers.add(pair.paperKey);
+        } else {
+          const file = filePath(tab.path);
+          if (tab.markdown !== undefined) {
+            fields(tab.markdown, ["mode", "scroll", "cursor"], ["readScroll", "selectionAnchor"]);
+            if (!/\.(md|markdown)$/i.test(file)) throw new Error("Markdown 位置必须引用 Markdown 页签。");
+          }
         }
         if (tab.key === "paper" || tab.key === "notes") throw new Error("文件页签使用了虚拟文档标识。");
       } else if (tab.kind === "paper" || tab.kind === "notes") {
         if (
           tab.path !== undefined ||
+          tab.pair !== undefined ||
           tab.markdown !== undefined ||
           (tab.key === "paper" && tab.kind !== "paper") ||
           (tab.key === "notes" && tab.kind !== "notes")
@@ -152,6 +168,9 @@ export function validateLayout(value: unknown): WorkspaceLayout {
       } else throw new Error("工作区页签类型无效。");
       tabs.set(tab.key, { kind: tab.kind, path: tab.path });
     }
+  }
+  for (const key of pairedPapers) {
+    if (tabs.get(key)?.kind !== "paper") throw new Error("PDF 对照的正文视图不存在。");
   }
   if (typeof layout.focused !== "string" || !paneIds.has(layout.focused)) throw new Error("工作区焦点窗格不存在。");
   if (

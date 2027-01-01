@@ -5,6 +5,7 @@ import type {
   SavedTab as WorkspaceTab,
   WorkspaceLayout,
 } from "../shared/workspace";
+import { referenceLabel } from "../shared/pdf-reference";
 import type { ResultOccurrence } from "../shared/results";
 import type { ResultTarget } from "./reader/ResultMarks";
 
@@ -29,7 +30,7 @@ export interface Workspace extends Pick<WorkspaceLayout, "focused" | "ratio" | "
 type Action =
   | { type: "reset"; workspace: Workspace }
   | { type: "focus"; id: PaneId }
-  | { type: "activate"; id: PaneId; tab: WorkspaceTab; target?: Destination }
+  | { type: "activate"; id: PaneId; tab: WorkspaceTab; target?: Destination; keepFocus?: boolean }
   | { type: "close"; key: string }
   | { type: "move"; key: string; to: TabPlacement }
   | { type: "resize"; ratio: number }
@@ -38,7 +39,13 @@ type Action =
 
 export function newTab(address: DocumentAddress, duplicate = false): WorkspaceTab {
   const title =
-    address.kind === "file" ? address.path.split("/").at(-1)! : address.kind === "paper" ? "原始论文" : "笔记";
+    address.kind === "file"
+      ? address.pair
+        ? referenceLabel(address.pair.reference)
+        : address.path.split("/").at(-1)!
+      : address.kind === "paper"
+        ? "原始论文"
+        : "笔记";
   const key =
     address.kind === "file"
       ? crypto.randomUUID()
@@ -71,7 +78,21 @@ export function openDestination(workspace: Workspace, source: PaneId, address: D
   const other = workspace.panes.find((pane) => pane.id !== source);
   for (const pane of side === "new" ? [] : side ? [other, origin] : [origin, other]) {
     if (!pane) continue;
-    const matches = pane.tabs.filter((tab) => tab.kind === address.kind && tab.path === address.path);
+    const matches = pane.tabs.filter((tab) => {
+      if (tab.kind !== address.kind || tab.path !== address.path) return false;
+      if (tab.kind !== "file" || address.kind !== "file") return true;
+      if (!address.pair) return !tab.pair;
+      const { reference, paperKey } = address.pair;
+      return (
+        pane !== origin &&
+        tab.pair?.paperKey === paperKey &&
+        tab.pair.reference.kind === reference.kind &&
+        tab.pair.reference.sourceSnapshotId === reference.sourceSnapshotId &&
+        tab.pair.reference.sha256 === reference.sha256 &&
+        (reference.kind !== "local" ||
+          (tab.pair.reference.kind === "local" && tab.pair.reference.name === reference.name))
+      );
+    });
     if (matches.length) {
       const tab = matches.sort((a, b) => workspace.recent.indexOf(a.key) - workspace.recent.indexOf(b.key))[0];
       return { id: pane.id, tab };
@@ -153,12 +174,24 @@ export function workspaceReducer(workspace: Workspace, action: Action): Workspac
             return { ...pane, tabs, active: tab.key, target };
           })
         : [workspace.panes[0], { id, tabs: [tab], active: tab.key, target }];
-      return focus({ ...workspace, panes }, id);
+      const updated = focus({ ...workspace, panes }, id);
+      return action.keepFocus ? focus(updated, workspace.focused) : updated;
     }
     case "move":
       return moveTab(workspace, action.key, action.to);
     case "close": {
-      const remaining = mapPanes(workspace, (pane) => withoutTab(pane, action.key));
+      const remaining = mapPanes(workspace, (pane) => {
+        const rest = withoutTab(pane, action.key);
+        if (!rest.tabs.some((tab) => tab.kind === "file" && tab.pair?.paperKey === action.key)) return rest;
+        return {
+          ...rest,
+          tabs: rest.tabs.map((tab) =>
+            tab.kind === "file" && tab.pair?.paperKey === action.key
+              ? { ...tab, pair: { ...tab.pair, paperKey: null } }
+              : tab,
+          ),
+        };
+      });
       const [first, second] = remaining;
       const panes: Workspace["panes"] =
         second && !first.tabs.length ? [second] : !second?.tabs.length ? [first] : remaining;

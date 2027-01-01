@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import path from "node:path";
 import type { ProjectChange, ProjectHead } from "../shared/contracts.js";
+import { pdfReferenceDirectory } from "../shared/pdf-reference.js";
 import { manifestName } from "./project-files.js";
 import { indexBudget, indexDigest, managedDirectory, readBytes } from "./translation/files.js";
 
@@ -43,6 +44,10 @@ export class ProjectChanges {
         revisionId: index[1],
         language: index[2] === "zh" ? "zh" : "en",
       });
+      return;
+    }
+    if (path.startsWith(pdfReferenceDirectory + "/") && path.endsWith(".pdf")) {
+      this.objects.set(path, { kind: "document", path });
       return;
     }
     if (path.split("/").some((part) => part.startsWith(".") || part === "node_modules")) return;

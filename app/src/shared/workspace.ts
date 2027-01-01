@@ -1,7 +1,10 @@
 import type { DocumentTab, ReadingState } from "./contracts.js";
+import type { PdfReference } from "./pdf-reference.js";
 
 export type PaneId = "a" | "b";
-export type DocumentAddress = { kind: "file"; path: string } | { kind: "paper" | "notes"; path?: undefined };
+export type DocumentAddress =
+  | { kind: "file"; path: string; pair?: { paperKey: string | null; reference: PdfReference } }
+  | { kind: "paper" | "notes"; path?: undefined };
 export type SavedTab = DocumentTab & DocumentAddress;
 
 export interface SavedPane {

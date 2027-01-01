@@ -1,6 +1,7 @@
 import { unitLogicalText } from "../../shared/document/correction";
 import { Menu } from "@base-ui/react/menu";
-import { ArrowLeft, FileSearch, FileText, MessageSquareText, PencilLine } from "lucide-react";
+import { ArrowLeft, Columns2, FileSearch, FileText, FolderOpen, MessageSquareText, PencilLine } from "lucide-react";
+import type { PdfReferenceChoice } from "../../shared/pdf-reference";
 import { DocumentActions } from "../DocumentTabs";
 import type { ResultCard } from "../../shared/results";
 import type { ResultDrafts } from "../useMarkdownDocuments";
@@ -566,6 +567,7 @@ export function FullReader({
   onOpenResult,
   resultTarget,
   onLocateResult,
+  onReference,
   originalPdf,
   onAsk,
   savedPosition = null,
@@ -587,6 +589,7 @@ export function FullReader({
   onOpenResult: OpenResult;
   resultTarget?: ResultTarget;
   onLocateResult: (card: ResultCard) => void;
+  onReference: (choice: PdfReferenceChoice, revisionId: string) => void;
   originalPdf?: { sourceSnapshotId: string; open: (page: number) => void };
   /** 解释/提问进入右侧持续对话；reader 不创建问答卡、不直接发送模型请求。 */
   onAsk?: (action: SelectionQuestion) => void;
@@ -603,6 +606,7 @@ export function FullReader({
   const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
+  const menuSelection = useRef<Range | null>(null);
   const [verification, setVerification] = useState<VerificationRecord[] | { error: string } | null>(null);
   const [verificationTarget, setVerificationTarget] = useState<{
     revisionId: string;
@@ -1270,7 +1274,7 @@ export function FullReader({
       </InlineMessage>
     );
 
-  const { facts, blocks, tree, snapshot } = state;
+  const { facts, blocks, tree, snapshot, context } = state;
   const selectedSource = toolbar?.selection?.view.kind === "source" && toolbar.selection.originalAnchors[0];
   const translationBusy = translationState.waiting || translationState.running;
   const matchedPdf =
@@ -1313,6 +1317,17 @@ export function FullReader({
     drafts.select(unit);
   }
 
+  function comparePdf(choice: PdfReferenceChoice) {
+    viewport.current?.save();
+    const range = menuSelection.current;
+    if (range && !range.collapsed && articleRef.current?.contains(range.commonAncestorContainer)) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+    onReference(choice, context.revision.revisionId);
+  }
+
   const controls = correctingUnit ? (
     <>
       <Button variant="ghost" onClick={() => drafts.select(null)}>
@@ -1349,6 +1364,10 @@ export function FullReader({
         <span>批注{annotations.length ? ` · ${annotations.length}` : ""}</span>
       </Button>
       <DocumentActions
+        onBeforeOpen={() => {
+          const selection = window.getSelection();
+          menuSelection.current = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+        }}
         onClose={onClose}
         onNewView={() => {
           viewport.current?.save();
@@ -1366,6 +1385,12 @@ export function FullReader({
         </Menu.Item>
         <Menu.Item className="choice-row" onClick={() => locateOriginal()}>
           <FileText /> 定位原页
+        </Menu.Item>
+        <Menu.Item className="choice-row" onClick={() => comparePdf({ kind: "auto" })}>
+          <Columns2 /> 在侧边对照 PDF
+        </Menu.Item>
+        <Menu.Item className="choice-row" onClick={() => comparePdf({ kind: "local" })}>
+          <FolderOpen /> 自选 PDF 对照
         </Menu.Item>
         <Menu.Item className="choice-row" onClick={() => setPanelOpen(true)}>
           <FileSearch /> 来源与诊断

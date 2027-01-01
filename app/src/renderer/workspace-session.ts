@@ -77,7 +77,7 @@ export class WorkspaceSession {
 
   savePdf(tab: Extract<WorkspaceTab, { kind: "file" }>, position: PdfPosition) {
     this.positions.pdfViews[tab.key] = position;
-    this.positions.pdf[tab.path] = position;
+    if (!tab.pair) this.positions.pdf[tab.path] = position;
     this.save({ type: "savePdfPosition", root: this.root, path: tab.path, tab: tab.key, position });
   }
 

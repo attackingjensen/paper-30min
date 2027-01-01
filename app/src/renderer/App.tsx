@@ -1,5 +1,6 @@
 import { CopyDraft, DraftCloseDialog, type CloseRequest, type CloseChoice } from "./DraftDialogs";
 import type { WorkspaceDraft } from "../shared/workspace";
+import { referencePath, type PdfReferenceChoice, type PreparedPdfReference } from "../shared/pdf-reference";
 import type { DraftOwner } from "./workspace-drafts";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
@@ -170,8 +171,15 @@ export function App() {
   const navigationRequest = useRef(0);
   const pendingResult = useRef<((change: ProjectChange) => void) | null>(null);
   const [loading, setLoading] = useState<{ id: PaneId; pdf?: OpeningPdf } | null>(null);
+  const [comparison, setComparison] = useState<{ operationId: string; kind: PdfReferenceChoice["kind"] }>();
   function nextRequest() {
     pendingResult.current = null;
+    if (comparison?.kind === "auto") {
+      void desktop
+        .invoke({ type: "coreTaskCancel", operationId: comparison.operationId })
+        .catch((error: Error) => setError(error.message));
+    }
+    setComparison(undefined);
     setLoading(null);
     return ++navigationRequest.current;
   }
@@ -372,6 +380,13 @@ export function App() {
         case "recover":
           recover = true;
           break;
+        case "current":
+          if (comparison || loading?.pdf?.tab.pair) {
+            nextRequest();
+            setError("正文已更新，请重新打开对照 PDF。");
+          }
+          for (const tab of tabs) if (tab.kind === "file" && tab.pair) paths.add(tab.path);
+          break;
         case "translation":
           dispatch({ type: "translation", revisionId: change.revisionId, language: change.language });
           break;
@@ -443,12 +458,45 @@ export function App() {
     dispatch({ type: "move", key, to });
   }
 
+  async function comparePdf(pane: Pane, choice: PdfReferenceChoice, baseRevision: string) {
+    if (!root || !session || session !== workspaceSession.current) return;
+    const request = nextRequest();
+    const operationId = crypto.randomUUID();
+    setComparison({ operationId, kind: choice.kind });
+    setError("");
+    try {
+      const prepared = await desktop.invoke<PreparedPdfReference | null>({
+        type: "corePdfReference",
+        root,
+        operationId,
+        choice,
+        baseRevision,
+      });
+      if (request !== navigationRequest.current || session !== workspaceSession.current || !prepared) return;
+      const { reference, source } = prepared;
+      await openDocument(
+        { kind: "file", path: referencePath(reference), pair: { paperKey: pane.active, reference } },
+        pane.id,
+        true,
+        { compared: source },
+      );
+    } catch (error) {
+      if (request === navigationRequest.current && session === workspaceSession.current) {
+        const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
+        setError(`无法打开对照 PDF。${message}`);
+      }
+    } finally {
+      if (request === navigationRequest.current) setComparison(undefined);
+    }
+  }
+
   async function openDocument(
     address: DocumentAddress,
     source: PaneId,
     side: boolean | "new" = false,
     destination?:
       | { location: ResultLocation }
+      | { compared: PdfSource }
       | { page: number }
       | { url: string; source?: { draft: MarkdownDraft; text: string } },
   ) {
@@ -526,8 +574,9 @@ export function App() {
         }
         setError("");
         if (layout.overlay) setRight(false);
-        opening.current = ready;
-        dispatch({ type: "activate", id, tab, target });
+        const keepFocus = !!destination && "compared" in destination;
+        if (!keepFocus) opening.current = ready;
+        dispatch({ type: "activate", id, tab, target, keepFocus });
       };
       const visible = panes.some((pane) => pane.active === tab.key);
       if (destination && "location" in destination && tab.kind === "file") {
@@ -577,9 +626,12 @@ export function App() {
             documents.open(path, file);
           }
         } else if (/\.pdf$/i.test(path)) {
-          const source = await desktop.query({ type: "readPdf", root, path });
+          const source =
+            destination && "compared" in destination
+              ? destination.compared
+              : await desktop.query({ type: "readPdf", root, path, reference: tab.pair?.reference });
           if (!valid()) return;
-          const position = side === "new" ? saved.pdfViews[origin] : saved.pdf[path];
+          const position = side === "new" ? saved.pdfViews[origin] : tab.pair ? undefined : saved.pdf[path];
           if (!existing && position) saved.pdfViews[tab.key] = position;
           setLoading({ id, pdf: { tab, target, source, finish } });
           return;
@@ -875,14 +927,28 @@ export function App() {
     const missingCurrent = !!current?.path && !files.some((file) => file.path === current.path && !file.directory);
     const fileBusy = busy || loading?.id === pane.id;
     const external =
-      current?.kind === "file" && !missingCurrent && !fileBusy
+      current?.kind === "file" && !current.pair && !missingCurrent && !fileBusy
         ? () => void run(() => desktop.openFile(root, current.path))
         : undefined;
     const pending = loading?.id === pane.id ? loading.pdf : undefined;
     function pdfView(tab: OpeningPdf["tab"], preparing?: OpeningPdf) {
       const { path } = tab;
-      const managedOriginal = path === pdfPath;
+      const managedOriginal = tab.pair ? tab.pair.reference.kind === "original" : path === pdfPath;
       const target = preparing ? preparing.target : pane.target;
+      const paperPane = tab.pair?.paperKey
+        ? panes.find((candidate) => candidate.tabs.some((item) => item.key === tab.pair?.paperKey))
+        : undefined;
+      const paper = paperPane?.tabs.find((item) => item.key === tab.pair?.paperKey);
+      const pairing =
+        paper && paperPane
+          ? `配对${paperPane === panes[0] ? "左" : "右"}侧第 ${paperPane.tabs.indexOf(paper) + 1} 个页签「${paper.title}」`
+          : "配对正文已关闭";
+      function returnToPaper() {
+        if (paper && paperPane) {
+          selectTab(paperPane.id, paper);
+          opening.current = { key: paper.key, request: navigationRequest.current };
+        } else if (!tab.pair) void openDocument({ kind: "paper" }, pane.id);
+      }
       return (
         <PdfReader
           key={tab.key}
@@ -892,8 +958,11 @@ export function App() {
           initialSource={preparing?.source}
           onOpened={preparing?.finish}
           managedOriginal={managedOriginal}
+          reference={tab.pair?.reference}
+          pairing={pairing}
+          paperKey={paper?.key}
           target={target && "page" in target ? target : undefined}
-          onReturn={managedOriginal && !pdfRecovery ? () => void openDocument({ kind: "paper" }, pane.id) : undefined}
+          onReturn={paper || (!tab.pair && managedOriginal && !pdfRecovery) ? returnToPaper : undefined}
           revision={`${readerRefresh}/${fileRefresh[path] ?? 0}`}
           position={saved.pdfViews[tab.key]}
           onPosition={(position) => {
@@ -917,6 +986,7 @@ export function App() {
             toolbarHost={readerToolbar}
             onClose={() => void closeTab(current.key)}
             onNewView={() => void openDocument(current, pane.id, "new")}
+            onReference={(choice, revisionId) => void comparePdf(pane, choice, revisionId)}
             root={root}
             epoch={readerRefresh}
             initialLanguage={initialLanguage}
@@ -1012,7 +1082,7 @@ export function App() {
       }
       if (current.kind === "file") {
         const path = current.path;
-        if (/\.pdf$/i.test(path) && (!missingCurrent || path === pdfPath)) return pdfView(current);
+        if (/\.pdf$/i.test(path) && (current.pair || !missingCurrent || path === pdfPath)) return pdfView(current);
         const revision = `${readerRefresh}/${fileRefresh[path] ?? 0}`;
         return (
           <FilePreview
@@ -1074,7 +1144,7 @@ export function App() {
                 <Plus /> 新建笔记
               </Button>
             )}
-            {current?.kind === "file" && current.path !== pdfPath && !missingCurrent && (
+            {current?.kind === "file" && !current.pair && current.path !== pdfPath && !missingCurrent && (
               <IconButton
                 label="改名或移动"
                 disabled={fileBusy}
@@ -1092,9 +1162,9 @@ export function App() {
                 onNewView={
                   current.kind === "file" &&
                   (isMarkdown(current.path) || /\.pdf$/i.test(current.path)) &&
-                  !missingCurrent &&
+                  (current.pair || !missingCurrent) &&
                   !fileBusy
-                    ? () => void openDocument({ kind: "file", path: current.path }, pane.id, "new")
+                    ? () => void openDocument({ kind: "file", path: current.path, pair: current.pair }, pane.id, "new")
                     : undefined
                 }
                 onClose={() => void closeTab(current.key)}
@@ -1179,6 +1249,21 @@ export function App() {
               ) : null,
             )}
           </div>
+          {comparison && (
+            <InlineMessage className="notice">
+              正在准备对照 PDF…
+              {comparison.kind === "auto" && (
+                <Button
+                  onClick={() => {
+                    nextRequest();
+                    setError("已取消 PDF 下载或打开操作。");
+                  }}
+                >
+                  取消下载
+                </Button>
+              )}
+            </InlineMessage>
+          )}
           {!!session.drafts.damaged.length && (
             <InlineMessage variant="error" className="notice">
               部分草稿格式损坏，无法直接恢复。

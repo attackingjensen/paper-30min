@@ -169,6 +169,7 @@ async function attempt(startUrl: string, options: ArxivFetchOptions): Promise<Ar
       const next = validateHop(new URL(location, current).href, "redirect", allowFixtureLoopback);
       // HTTP 只能规范化为 HTTPS（真实 arXiv host）；回环 fixture 保持 http。
       if (next.protocol === "http:" && next.hostname.toLowerCase() === "arxiv.org") next.protocol = "https:";
+      options.validateRedirect?.(next);
       current = next;
       continue;
     }
