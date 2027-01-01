@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@steven123397'
 created_date: '2027-01-01T13:32:53Z'
-updated_date: '2027-01-01T14:29:19Z'
+updated_date: '2027-01-01T14:30:44Z'
 field_updated_at:
   status: '2027-01-01T13:59:26.224Z'
   assignee: '2027-01-01T13:59:26.224Z'
-  content: '2027-01-01T14:29:19.317Z'
+  content: '2027-01-01T14:30:44.979Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -56,4 +56,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 PR https://github.com/attackingjensen/paper-30min/pull/244，20608bbf62。Windows npm run build 通过。test:fast 相关 188 项通过，test:electron 的 pdf-reference、pdf-mapping、workspace、desktop-pdf、reader-source 共 31 项通过。格式、lint、类型感知 lint、knip、架构、凭据及 floor-guard 通过。未跑全量回归、真实云服务或安装包。 自选 0/10 仅手动、2/10 提醒并须确认且重开重置、3/10 和 4/10 不提示，同源 2/10 不设门槛。Windows 可见窗口核对 20% 提醒及配对。已测校准图表、重复/倒序、旋转、不可校准、页级、修订、替换、缓存损坏/中断/超 256 MiB 重建、单页超 5 万词项及全篇 500 万计数边界。跨页断开的文本不推测区域。跟随许可不等于自动滚动，后者属 TASK-46。
+
+词项预算针对 PDFium 实际提取文本。超宽单行样本未触发上限，改用页内 250 行各 201 词项验证超限降级，不保证页面外文字可提取。
 <!-- SECTION:NOTES:END -->
