@@ -84,16 +84,16 @@ async function setup() {
   return { root, revisionId, tree, sourcePath: path.join(root, source.snapshot.path, "paper.pdf") };
 }
 async function select(whole = false) {
-  await page.evaluate(
-    ({ ids, whole }) => {
-      const node = (id: string) =>
-        document.querySelector(`.full-reader [data-sentence-id="${id}"] [data-start="0"]`)!.firstChild!;
-      const end = node(ids.thirdSentence);
-      window
-        .getSelection()!
-        .setBaseAndExtent(whole ? node(ids.sentence) : end, 0, end, whole ? end.textContent!.length : 4);
+  const target = page.locator(`.full-reader [data-sentence-id="${ids.thirdSentence}"] [data-start="0"]`);
+  await target.evaluate(
+    (element, { first, whole }) => {
+      const end = element.firstChild!;
+      const start = whole
+        ? document.querySelector(`.full-reader [data-sentence-id="${first}"] [data-start="0"]`)!.firstChild!
+        : end;
+      window.getSelection()!.setBaseAndExtent(start, 0, end, whole ? end.textContent!.length : 4);
     },
-    { ids, whole },
+    { first: ids.sentence, whole },
   );
   await page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "提问" }).click();
   await expect(intent()).toHaveValue("discussion");
@@ -304,6 +304,7 @@ test("Agent 手工草稿和修正候选分开保存，独立发布使旧候选�
     await expect(cards().last()).toContainText("版本失效");
     const published = await current(root);
     expect(published).not.toBe(revisionId);
+    await expect(page.locator(".full-reader")).toHaveAttribute("data-revision-id", published);
     const session = page.getByLabel("会话", { exact: true });
     const id = await session.inputValue();
     await select();
