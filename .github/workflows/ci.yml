@@ -66,6 +66,9 @@ jobs:
       - name: Typecheck and build
         run: npm run build
 
+      - name: Test Electron shard planning
+        run: node --test scripts/electron-shards.test.mjs
+
       - name: Run non-Electron tests
         run: npm run test:fast
 
@@ -80,10 +83,48 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  history:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      durations: ${{ steps.history.outputs.durations }}
+    steps:
+      - name: Read Electron timings from the last successful main run
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob globstar
+          dir="$RUNNER_TEMP/electron-history"
+          durations='{}'
+          if run=$(timeout 10s gh run list --workflow ci.yml --branch main --event push --status success --limit 1 \
+              --json databaseId --jq '.[0].databaseId // empty') && [[ -n "$run" ]] &&
+              timeout 30s gh run download "$run" --pattern 'electron-test-evidence-windows-latest*' --dir "$dir"; then
+            files=("$dir"/**/timing/electron.json)
+            if (( ${#files[@]} )); then
+              durations=$(jq -cs '
+                [.[] | recurse(.suites[]?) | .specs[]? | .id as $id | .tests[].results[]
+                 | select(.status == "passed" and (.duration | type == "number" and . > 0))
+                 | {key: $id, value: .duration}] | from_entries' "${files[@]}") || durations='{}'
+            fi
+          fi
+          if [[ "$durations" == '{}' ]]; then
+            echo "::warning::No usable main Electron timings. Using native Playwright sharding."
+          fi
+          echo "Main run $run: $(jq length <<< "$durations") Electron timings"
+          echo "durations=$durations" >> "$GITHUB_OUTPUT"
+
   electron:
-    name: v2 / windows-latest
+    name: v2 / windows-latest (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: history
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     defaults:
       run:
         working-directory: app
@@ -106,16 +147,28 @@ jobs:
 
       # Linux 运行完整非 Electron；这些用例还验证 Windows 目录联接。
       - name: Run Windows-specific non-Electron tests
+        if: ${{ matrix.shard == 1 }}
         run: npm run test:fast -- --grep "公共工程写入保护基线、取消与所有权|受管写入不跟随 sources 目录链接|工程文件发现区分工作区与成果范围|成果磁盘扫描逐文件解析|project-core-writer"
 
+      - name: Balance Electron tests by duration
+        id: plan
+        if: ${{ needs.history.outputs.durations && needs.history.outputs.durations != '{}' }}
+        env:
+          ELECTRON_DURATIONS: ${{ needs.history.outputs.durations }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+        run: npm run test:electron -- --list --reporter=./scripts/electron-shards.mjs
+
       - name: Run Windows Electron tests
-        run: npm run test:electron
+        env:
+          SELECTION: ${{ steps.plan.outputs.selection || format('--shard={0}/{1}', matrix.shard, strategy.job-total) }}
+        run: npm run test:electron -- "$env:SELECTION"
 
       - name: Upload Electron test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: electron-test-evidence-windows-latest
+          name: electron-test-evidence-windows-latest-shard-${{ matrix.shard }}
           path: |
             app/playwright-report/
             app/test-results/*.png
