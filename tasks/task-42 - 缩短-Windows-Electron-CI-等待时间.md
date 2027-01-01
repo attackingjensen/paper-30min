@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2027-01-01T12:54:22Z'
-updated_date: '2027-01-01T13:15:56Z'
+updated_date: '2027-01-01T13:38:40Z'
 field_updated_at:
   status: '2027-01-01T12:54:36.714Z'
   assignee: '2027-01-01T12:54:36.714Z'
-  content: '2027-01-01T13:15:56.985Z'
+  content: '2027-01-01T13:38:40.097Z'
 labels: []
 dependencies: []
 references:
@@ -19,6 +19,8 @@ documentation:
   - doc-17
 modified_files:
   - .github/workflows/ci.yml
+  - app/scripts/electron-shards.mjs
+  - app/scripts/electron-shards.test.mjs
 ordinal: 26000
 workflow_history:
   - at: '2027-01-01T12:54:23Z'
@@ -54,4 +56,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 主干 53085728292 用时 845 秒。分支 53141883064 和 PR 53142469388 分别 195、210 秒。三轮均通过 807+9+331，跳过 3。Playwright 清单 334 项逐项一致。按 112 次首轮成功预计每月少等 12.85 小时，费用不变。八机并发会增加机器用时。未做五轮交替，不能证明稳定四倍。等待评审，未合并。
+
+9fefe9e 按最近成功主干的 331 项耗时均衡八片。真实清单和八份成功报告 334 个 ID、状态与主干一致。历史负载 146 至 252 秒收窄至 183 至 189 秒，不代表实际提速。四项单测、类型感知 lint 和变更文件格式通过。本机全仓格式另报既有文件，Linux 格式通过。53145105499 首轮两个桌面断言失败，同提交仅重跑 5、6 后十项通过，未改用例。已 finish ci-win-243。PR 未合并。
 <!-- SECTION:NOTES:END -->
