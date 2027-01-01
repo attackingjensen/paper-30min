@@ -330,10 +330,14 @@ function PdfDocument({
       timer = setTimeout(flush, 150);
     };
     const offResize = viewport.onViewportResize((e) => {
+      if (e.documentId !== documentId || !e.metrics.clientWidth || !e.metrics.clientHeight) return;
       // A restored numeric zoom needs a request after measurement to release the layout gate in 2.15.1.
-      if (e.documentId === documentId && !initialized && e.metrics.clientWidth > 0 && e.metrics.clientHeight > 0) {
+      if (!initialized) {
         initialized = true;
         zoom.forDocument(documentId).requestZoom(saved!.zoom);
+      } else if (restored && manager.isDocumentOpen(documentId)) {
+        const { isChanging, targetPage } = pages.getPageChangeState();
+        if (isChanging) pages.scrollToPage({ pageNumber: targetPage, behavior: "instant" });
       }
     });
     const offPage = pages.onPageChange((event) => {

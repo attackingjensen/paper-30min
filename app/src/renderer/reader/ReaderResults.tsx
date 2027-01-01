@@ -68,7 +68,8 @@ export function useReaderResults(
         },
         (reason: Error) => {
           if (!active) return;
-          setSnapshot({ reader, error: reason.message });
+          const error = reason.message.replace(/^Error invoking remote method '[^']+': Error: /, "");
+          setSnapshot({ reader, error });
         },
       );
     }, 120);
