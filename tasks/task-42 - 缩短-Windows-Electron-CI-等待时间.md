@@ -1,15 +1,15 @@
 ---
 id: TASK-42
 title: 缩短 Windows Electron CI 等待时间
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2027-01-01T12:54:22Z'
-updated_date: '2027-01-01T13:38:40Z'
+updated_date: '2027-01-01T14:35:31Z'
 field_updated_at:
-  status: '2027-01-01T12:54:36.714Z'
+  status: '2027-01-01T14:35:31.156Z'
   assignee: '2027-01-01T12:54:36.714Z'
-  content: '2027-01-01T13:38:40.097Z'
+  content: '2027-01-01T14:35:31.157Z'
 labels: []
 dependencies: []
 references:
@@ -30,6 +30,9 @@ workflow_history:
     status: In Progress
   - at: '2027-01-01T13:09:06Z'
     checked: {ac: [1, 2]}
+  - at: '2027-01-01T14:35:31Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -59,3 +62,9 @@ workflow_history:
 
 9fefe9e 按最近成功主干的 331 项耗时均衡八片。真实清单和八份成功报告 334 个 ID、状态与主干一致。历史负载 146 至 252 秒收窄至 183 至 189 秒，不代表实际提速。四项单测、类型感知 lint 和变更文件格式通过。本机全仓格式另报既有文件，Linux 格式通过。53145105499 首轮两个桌面断言失败，同提交仅重跑 5、6 后十项通过，未改用例。已 finish ci-win-243。PR 未合并。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #243 已合入 main，提交 231a6482。十项检查通过，独立比对两端 334 个用例明细一致，四项分片单测通过。两项桌面断言经重跑通过，未证明稳定四倍。
+<!-- SECTION:FINAL_SUMMARY:END -->
