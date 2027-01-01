@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2027-01-01T04:02:49Z'
+updated_date: '2027-01-01T04:17:49Z'
 field_updated_at:
   status: '2027-01-01T04:02:49.334Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2027-01-01T04:02:49.335Z'
+  content: '2027-01-01T04:17:49.647Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -145,6 +145,10 @@ PR #240 的 8932bc9b 已通过 GitHub Electron CI（https://github.com/attacking
 PR #240 已于 2027-01-01 04:01 UTC 合入 main，提交 969431a3f5f78f59cbebaaf188ad7bf16da2e256。合入前确认 main 为 2241218，PR 头为 5082d9f，无冲突、未解决评审和待完成检查。主干文件树与最终验收提交一致（de2f185）。最终增量独立复验 PASS+NOTES，6 项契约、16 项桌面专项通过。对照前版复核 160ms 和 220ms 延迟下跨栏翻页保持第二页，以及自动刷新中的 Markdown 手动重试、原件与换行。此前隔离复验的故障准备临时占用已复测通过。Windows 本机 npm run check:full 通过 807 项非桌面、331 项 Electron，失败和不稳定项均为 0，3 项真实模型按默认配置跳过。依赖审计无高危和严重问题，4 项低或中等风险。
 
 https://github.com/attackingjensen/paper-30min/actions/runs/53082214180 最终通过。Ubuntu 质量检查和 807 项测试通过，Windows 平台 9 项、桌面 331 项通过，3 项真实模型按配置跳过。首轮 Windows 329 项桌面通过，原生对话排队和改名后光标 2 项失败。原提交下两项本机单进程各 3 次、双进程各 6 次通过，保留断言与失败追踪，单独重跑 Windows 作业一次通过。未发起真实模型请求或版本发布。
+
+合并后在 main 969431a 的独立工作树重新构建，工作区与竞争恢复、草稿、成果及 Agent 修正契约 55/55，Windows Electron 集成 48/48，无重试、失败或跳过。覆盖 B7 全部场景、TASK-39/40 的修正候选与成果写入、跨栏翻页、手动重试、旧引用和两项此前 Windows 上的波动。主干 CI https://github.com/attackingjensen/paper-30min/actions/runs/53085728292 首轮通过，Ubuntu 质量检查和 807 项非桌面测试通过，Windows 平台专项 9 项和桌面 331 项通过，3 项真实模型测试按默认配置跳过。
+
+已复核 TASK-24 至 TASK-41 共 18 张任务均为 Done，71/71 项验收，TASK-30 记录的 44 个文件与合入差异一致。已完成 b7、b7-verify 和 v2-final 的验证清理，b7、v2-final 登记 #240 合并时间，保留有效证据和决策记录。移除两棵工作树及其依赖、构建与测试副本，回收 3 个到期证据目录的 261 个文件，清理预览无到期项。未发布版本。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
