@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2026-12-30T07:11:08Z'
+updated_date: '2027-01-01T02:24:32Z'
 field_updated_at:
   status: '2026-12-29T17:35:11.929Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2026-12-30T07:11:08.290Z'
+  content: '2027-01-01T02:24:32.857Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -119,6 +119,8 @@ B6 已合，按恢复会话实现独立输入、逐实例关闭和恢复。来�
 独立 PR #240 已提交 https://github.com/attackingjensen/paper-30min/pull/240 ，目标 main，5 个提交，未开启自动合并。Ubuntu CI 已通过。另用隔离的生产 Electron 在一份草稿载荷损坏的场景下点击复制按钮，模拟系统拒绝后可完整选中多行文本，再模拟成功核对实际传给剪贴板接口的字串，含中文、空行和特殊字符。原文件、工程清单、完整与损坏载荷、当前指针均不变，选择完整上代并正常退出。验证不写用户剪贴板。四个临时开发和验收工作树已收回。
 
 PR #240 的 8932bc9b 已通过 GitHub Electron CI（https://github.com/attackingjensen/paper-30min/actions/runs/52696194398）。Ubuntu 质量检查与 801/801 非桌面通过。Windows 平台专项 9/9，Electron 305 通过，3 个真实模型用例按配置跳过。首次 Windows 旧引用定位用例同时匹配文件打开失败和回链读取失败两条提示，304 通过、1 失败、3 跳过。该断言及两处提示主干均已有，本机两轮通过，原提交重跑一次通过，未改动此测试。最终本机 check:full 非桌面 801 通过，桌面 302 通过、3 跳过、3 项剪贴板断言读空（OpenClipboard 错误 5），该 3 项在远端两轮均通过。未启用真实模型或外部处理服务。已执行 finish 并核对两个目录均无到期验证产物。无未解评审线程。按用户要求暂不合并，保留 In Progress 等待合入，未发布。
+
+用户已授权解决 #240 冲突并在验收、独立验证及 CI 全部通过后自动合入，合入后清理，暂不发布版本。沿用 feat/task-30-draft-recovery 和 #240，将包含 TASK-39、40 的 main 2241218 合入 8932bc9。补验手工和 Agent 换图、保留关闭后 Agent 写入保护、关窗持久化、损坏恢复和外改基线。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
