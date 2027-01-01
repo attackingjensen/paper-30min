@@ -52,10 +52,16 @@ export async function validateSelection(
 }
 
 /** The sidecar hash protects the complete read/modify/write against concurrent edits. */
-export async function mutateAnnotation(root: string, revisionId: string, mutation: AnnotationMutation) {
+export async function mutateAnnotation(
+  root: string,
+  revisionId: string,
+  mutation: AnnotationMutation,
+  guard?: { expectedHash: string | null; beforeCommit: () => Promise<void>; signal?: AbortSignal },
+) {
   const opened = await openProject(root);
   if (opened.currentRevision?.revisionId !== revisionId) throw new Error("批注 revision 已变化。");
   const { sidecar, hash } = await readAnnotationStore(opened.root, revisionId);
+  if (guard && guard.expectedHash !== hash) throw new Error("批注记录已变化，本次输入已保留，请重新确认。");
   const now = new Date().toISOString();
   if (mutation.action === "create") {
     if (mutation.kind !== "highlight" && mutation.kind !== "note") throw new Error("批注类型无效。");
@@ -90,5 +96,5 @@ export async function mutateAnnotation(root: string, revisionId: string, mutatio
       });
     }
   } else throw new Error("批注操作无效。");
-  return writeAnnotationStore(opened.root, sidecar, hash);
+  return writeAnnotationStore(opened.root, sidecar, hash, guard);
 }

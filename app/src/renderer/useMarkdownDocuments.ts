@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ChangeSet, EditorState } from "@codemirror/state";
@@ -71,11 +72,17 @@ export function useMarkdownDocuments(
     session?: WorkspaceSession | null;
     drafts: Map<string, MarkdownDraft>;
     closingViews: Set<string>;
+    reserved: Set<string>;
     unsavedDrafts?: ResultDrafts;
-  }>({ drafts: new Map(), closingViews: new Set() });
+  }>({ drafts: new Map(), closingViews: new Set(), reserved: new Set() });
   if (store.current.session !== session)
-    store.current = { session, drafts: session?.drafts.markdown ?? new Map(), closingViews: new Set() };
-  const { drafts, closingViews } = store.current;
+    store.current = {
+      session,
+      drafts: session?.drafts.markdown ?? new Map(),
+      closingViews: new Set(),
+      reserved: new Set(),
+    };
+  const { drafts, closingViews, reserved } = store.current;
   const alive = useCallback(() => store.current.drafts === drafts, [drafts]);
   const notify = useCallback(() => {
     if (!alive()) return;
@@ -203,6 +210,31 @@ export function useMarkdownDocuments(
     }
   }, [root, tabs, drafts, closingViews, notify, sync]);
 
+  useEffect(
+    () =>
+      window.desktop.guardResultWrite((directory, target, reserve) => {
+        if (!alive() || directory !== root) return false;
+        const key = target.toLowerCase();
+        const open = [...drafts.values()].filter((draft) => draft.path.toLowerCase() === key);
+        if (reserve) {
+          if (
+            reserved.has(key) ||
+            open.some((d) => isDirty(d) || d.pendingSave || composing(d) || d.external !== undefined || d.loading)
+          )
+            return false;
+          reserved.add(key);
+          flushSync(render);
+        } else {
+          void Promise.all(open.map((d) => sync(d))).finally(() => {
+            reserved.delete(key);
+            if (alive()) render();
+          });
+        }
+        return true;
+      }),
+    [alive, drafts, reserved, root, sync],
+  );
+
   function changed(draft: MarkdownDraft) {
     if (!alive() || drafts.get(draft.path) !== draft) return;
     draft.restored = false;
@@ -272,6 +304,7 @@ export function useMarkdownDocuments(
   }
   return {
     drafts,
+    reserved,
     unsavedDrafts: store.current.unsavedDrafts ?? noUnsavedDrafts,
     changeMode(view: MarkdownView, mode: MarkdownView["mode"]) {
       view.mode = mode;

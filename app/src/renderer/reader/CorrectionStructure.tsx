@@ -163,13 +163,13 @@ export function FigureComparison({
   root: string;
   revisionId: string;
   figure?: Figure;
-  replacement?: Blob;
+  replacement?: Blob | NonNullable<Figure["asset"]>;
   recoveryFile?: File;
 }) {
   const image = recoveryFile ?? replacement;
   const [asset, setAsset] = useState<{ image: Blob; url: string; extension?: string }>();
   useEffect(() => {
-    if (!image) return;
+    if (!(image instanceof Blob)) return;
     let active = true;
     let url: string | undefined;
     const show = (extension?: string) => {
@@ -186,27 +186,29 @@ export function FigureComparison({
     };
   }, [image, recoveryFile]);
   const original = figure?.asset;
+  function revisionImage(source: NonNullable<Figure["asset"]>, alt: string) {
+    const path = `paper/revisions/${revisionId}/${source.path}`;
+    return (
+      <>
+        <img alt={alt} src={"paper30min://project/image?" + new URLSearchParams({ root, path })} />
+        <small>
+          {source.mime} · {source.sha256.slice(0, 12)}
+        </small>
+      </>
+    );
+  }
   return (
     <div className="correction-images">
       {figure && (
         <figure>
           <figcaption>原图</figcaption>
-          {original ? (
-            <>
-              <img
-                alt="原图"
-                src={
-                  "paper30min://project/image?" +
-                  new URLSearchParams({ root, path: `paper/revisions/${revisionId}/${original.path}` })
-                }
-              />
-              <small>
-                {original.mime} · {original.sha256.slice(0, 12)}
-              </small>
-            </>
-          ) : (
-            <span>{figure.warning ?? "原图缺失"}</span>
-          )}
+          {original ? revisionImage(original, "原图") : <span>{figure.warning ?? "原图缺失"}</span>}
+        </figure>
+      )}
+      {image && !(image instanceof Blob) && (
+        <figure>
+          <figcaption>替换后</figcaption>
+          {revisionImage(image, "替换后的图片")}
         </figure>
       )}
       {asset && image === asset.image && (

@@ -36,6 +36,8 @@ ipcRenderer.on("project:changed", (_event, batch: ProjectChangeBatch) => {
   for (const listener of entry.listeners) listener(changes);
 });
 
+let guard: Parameters<Desktop["guardResultWrite"]>[0] | undefined;
+
 const desktop: Desktop = {
   watchWindowClose(flush) {
     const close = async () => {
@@ -50,7 +52,25 @@ const desktop: Desktop = {
     };
   },
   parsing: <T,>(command: ParsingCommand) => ipcRenderer.invoke("parsing:command", command) as Promise<T>,
-  agent: <T,>(command: AgentCommand) => ipcRenderer.invoke("agent:command", command) as Promise<T>,
+  guardResultWrite(check) {
+    guard = check;
+    return () => {
+      if (guard === check) guard = undefined;
+    };
+  },
+  agent: async <T,>(command: AgentCommand): Promise<T> => {
+    if (command.type !== "decide" || !command.allow || !command.reservedPath)
+      return ipcRenderer.invoke("agent:command", command);
+    const check = guard;
+    const { root, reservedPath } = command;
+    if (!check?.(root, reservedPath, true))
+      return ipcRenderer.invoke("agent:command", { ...command, reservedPath: undefined });
+    try {
+      return await ipcRenderer.invoke("agent:command", command);
+    } finally {
+      check(root, reservedPath, false);
+    }
+  },
   watchAgent: (listener) => {
     const changed = (_event: Electron.IpcRendererEvent, update: ChatUpdate) => listener(update);
     ipcRenderer.on("agent:changed", changed);

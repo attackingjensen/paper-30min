@@ -22,6 +22,7 @@ import {
   CircleStop,
   Clock3,
 } from "lucide-react";
+import { CorrectionCard } from "./reader/CorrectionCard";
 import { AgentMessage } from "./AgentMessage";
 import { AgentReferences } from "./AgentReferences";
 import { modelServiceLabel, selectConfiguredModel, useModelCatalog } from "./useModelCatalog";
@@ -30,8 +31,103 @@ import { Button, IconButton } from "./ui/Button";
 import { InlineMessage } from "./ui/Feedback";
 import type { ChatAttachment } from "../shared/chat-input";
 import "./agent.css";
-import type { AgentCommand, ChatSession, ChatUpdate, DocumentTab, ThinkingLevel, ChatTool } from "../shared/contracts";
+import type {
+  AgentCommand,
+  AgentIntent,
+  ChatSession,
+  ChatUpdate,
+  DocumentTab,
+  ThinkingLevel,
+  ChatTool,
+} from "../shared/contracts";
+import { resultKind } from "../shared/results";
 import { mergeChatUpdate } from "../shared/chat-updates";
+
+function operation(value: string): AgentIntent | undefined {
+  switch (value) {
+    case "correction":
+    case "source-correction":
+      return { kind: "correction", basis: value === "source-correction" ? "source" : "local" };
+    case "result":
+      return { kind: "result", format: "note", path: "" };
+    case "annotation":
+      return { kind: "annotation" };
+  }
+}
+
+function TurnAction({
+  drafts,
+  view,
+  pending,
+}: {
+  drafts: SessionDrafts;
+  view: ReturnType<SessionDrafts["snapshot"]>;
+  pending: boolean;
+}) {
+  const { intent, selections } = view;
+  if (!selections.length) return null;
+  if (selections.some(({ reference }) => reference.blockTranslation)) {
+    return <small>整块译文不支持精确回链，目前仅可讨论。请重新选取译句。</small>;
+  }
+  const sourceOnly = selections.every(({ reference }) => reference.selection.view.kind === "source");
+  const choice =
+    intent?.kind === "correction" && intent.basis === "source" ? "source-correction" : (intent?.kind ?? "discussion");
+  return (
+    <div className="turn-action">
+      <select
+        aria-label="本轮操作"
+        disabled={pending}
+        value={choice}
+        onChange={(e) => drafts.edit({ intent: operation(e.target.value) })}
+      >
+        <option value="discussion">仅讨论</option>
+        {sourceOnly && <option value="correction">修正原文 · 本地建议</option>}
+        {sourceOnly && <option value="source-correction">修正原文 · 核对来源</option>}
+        <option value="result">保存成果</option>
+        <option value="annotation" disabled={selections.length !== 1}>
+          创建批注
+        </option>
+      </select>
+      {intent?.kind === "result" && (
+        <>
+          <select
+            aria-label="成果类型"
+            disabled={pending}
+            value={intent.format}
+            onChange={(e) => drafts.edit({ intent: { ...intent, format: e.target.value as typeof intent.format } })}
+          >
+            <option value="note">笔记</option>
+            <option value="explanation">精解</option>
+            <option value="memory">记忆卡片</option>
+          </select>
+          <input
+            className="ui-input"
+            aria-label="成果路径"
+            disabled={pending}
+            placeholder={
+              { note: "notes/笔记.md", explanation: "explanations/精解.md", memory: "memories/卡片.md" }[intent.format]
+            }
+            value={intent.path}
+            onChange={(e) => drafts.edit({ intent: { ...intent, path: e.target.value } })}
+          />
+        </>
+      )}
+      {intent && (
+        <small>
+          仅本轮 · {view.selections.length} 个选区
+          {intent.kind === "result" &&
+            intent.path &&
+            (/^tmp\//i.test(intent.path)
+              ? " · 临时文件不生成成果卡"
+              : " · 按路径归为" +
+                { note: "笔记", explanation: "精解", memory: "记忆卡片", markdown: "普通 Markdown" }[
+                  resultKind(intent.path)
+                ])}
+        </small>
+      )}
+    </div>
+  );
+}
 
 const actionLabels = {
   write: "写入工程文件",
@@ -40,6 +136,9 @@ const actionLabels = {
   search: "向 Exa 发送搜索请求",
   fetch: "通过 Exa 读取外部网页",
   verify: "登记 Agent 的 PDF 核验",
+  correction: "提交修正候选（不会发布）",
+  result: "保存成果",
+  annotation: "创建批注",
 };
 
 export function AgentPanel({
@@ -227,7 +326,14 @@ export function AgentPanel({
   }
   async function decide(allow: boolean) {
     if (!current?.approval) return;
-    await command({ type: "decide", root, id: current.id, requestId: current.approval.id, allow });
+    await command({
+      type: "decide",
+      root,
+      id: current.id,
+      requestId: current.approval.id,
+      allow,
+      reservedPath: current.approval.kind === "result" ? current.approval.target : undefined,
+    });
   }
   async function send() {
     if ((!text.trim() && !attachments.length) || pending || restoring || current?.stopping) return;
@@ -246,6 +352,7 @@ export function AgentPanel({
         id: submitted.active,
         text,
         tab: tab?.path || tab?.title || "未打开页签",
+        intent: submitted.intent,
         selections: submitted.selections.map(({ reference }) => reference),
         attachments,
       })
@@ -346,7 +453,7 @@ export function AgentPanel({
             )}
             <AgentMessage text={m.text} preview={m.preview} role={m.role} onError={setError} />
             {m.tools?.map((tool) => (
-              <ToolProcess key={tool.id} tool={tool} onOpenFile={onOpenFile} />
+              <ToolProcess key={tool.id} root={root} tool={tool} onOpenFile={onOpenFile} />
             ))}
             {m.status === "error" && (
               <small>
@@ -428,6 +535,7 @@ export function AgentPanel({
         </div>
         <div className="composer">
           <AgentReferences key={active} root={root} drafts={drafts} view={view} onOpenFile={onOpenFile} />
+          <TurnAction drafts={drafts} view={view} pending={pending || !!current?.stopping} />
           {mention && (
             <div
               ref={mentionList}
@@ -600,9 +708,10 @@ export function AgentPanel({
   );
 }
 
-function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: string) => void }) {
+function ToolProcess({ root, tool, onOpenFile }: { root: string; tool: ChatTool; onOpenFile: (path: string) => void }) {
   const details = tool.details as
     | {
+        candidateId?: string;
         artifacts?: string[];
         pdf?: { path: string; page: number; pageCount: number };
         sourceReport?: { checked: string[]; unchecked: string[] };
@@ -614,6 +723,8 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
         };
       }
     | undefined;
+  if (tool.name === "propose_correction" && tool.status === "done" && details?.candidateId)
+    return <CorrectionCard root={root} candidateId={details.candidateId} tool={tool} />;
   const args = tool.arguments as
     | {
         path?: string;
@@ -642,6 +753,9 @@ function ToolProcess({ tool, onOpenFile }: { tool: ChatTool; onOpenFile: (path: 
               read_source_asset: "查阅来源原始图片",
               read_source_pdf: "查阅固定 PDF 原页",
               verify_source_pdf: "登记 PDF 核验",
+              propose_correction: "提交修正候选",
+              save_result: "保存成果",
+              create_annotation: "创建批注",
               read_pdf: "读取 PDF 原文",
               write: "写入文件",
               edit: "编辑文件",

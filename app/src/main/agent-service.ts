@@ -33,15 +33,18 @@ import { modelSnapshot, requireModel } from "./model-config.js";
 import type { ModelConfig } from "./agent-settings.js";
 import { ProjectService, type AgentProject } from "./project-service.js";
 import { withProjectWriteLock } from "./project-writer.js";
-import { createProjectTools, redactData } from "./agent-tools.js";
+import { createProjectTools, redact, redactData } from "./agent-tools.js";
 import type { ChatTool } from "../shared/contracts.js";
 import { createWebTools } from "./web-tools.js";
 import { createPdfTools, createSourcePdfTool } from "./pdf-tools.js";
 import { createDocumentTool } from "./document-tool.js";
 import { createSourceTools } from "./source-tools.js";
 import { SourceReadTask } from "./source-task.js";
+import { createAnnotationTool, annotationSchema } from "./agent-annotation.js";
+import { createResultTool, resultSchema } from "./agent-results.js";
+import { createCorrectionTool, proposalSchema } from "./agent-correction.js";
 import { createVerificationTool, verificationAnchor } from "./agent-verification.js";
-import type { AgentTurn, CurrentAgentTurn } from "./agent-turn.js";
+import { ActionRejected, type AgentTurn, type CurrentAgentTurn } from "./agent-turn.js";
 import { chatMaterials, prepareChatInput } from "./chat-materials.js";
 import { splitDocumentContext, type ChatAttachment } from "../shared/chat-input.js";
 import { ProductSkills } from "./product-skills.js";
@@ -82,7 +85,8 @@ interface Conversation {
   unsent?: string[];
   pendingInputs?: PendingInput[];
   turn?: AgentTurn;
-  decision?: (allow: boolean) => void;
+  decision?: (allow: boolean | "busy") => void;
+  releaseResult?: () => void;
   actionRequested?: boolean;
 }
 
@@ -133,6 +137,15 @@ function thinkingOf(message: { content: unknown }) {
         .join("")
     : "";
 }
+
+const singleActionTools = new Set(["propose_correction", "save_result", "create_annotation"]);
+const deniedAction = "paper30min.action-denied";
+const denied = "未提交本次操作。请仅使用本轮授权的工具与选区，单独提交一项有效修改。";
+
+function actionDenied(message: AssistantMessage) {
+  return message.diagnostics?.some((diagnostic) => diagnostic.type === deniedAction);
+}
+
 function failure(message?: string) {
   if (/context.{0,30}(length|window|limit)|too many tokens|maximum context/i.test(message ?? ""))
     return "context_length_exceeded：上下文超过模型窗口，请压缩后继续。";
@@ -206,12 +219,20 @@ function guardedStream(
     void (async () => {
       try {
         if (terminal) return;
+        const turn = config.current();
+        const allowed = (name: string) => {
+          if (name === "save_result") return turn?.intent?.kind === "result";
+          if (name === "create_annotation") return turn?.intent?.kind === "annotation";
+          if (name === "propose_correction") return turn?.intent?.kind === "correction";
+          if (name === "verify_source_pdf") return !turn?.intent;
+          return !config.attachments || !["write", "edit", "bash"].includes(name);
+        };
         const messages = context.messages.map((message) => {
           if (message.role === "system" && message.toolsAdded) {
-            const turn = config.current();
             return {
               ...message,
               toolsAdded: message.toolsAdded.filter((tool) => {
+                if (!allowed(tool.name)) return false;
                 if (tool.name === "read_pdf") return config.attachments?.size !== 0;
                 if (tool.name === "verify_source_pdf") return !!verificationAnchor(turn);
                 return true;
@@ -251,7 +272,36 @@ function guardedStream(
               ? "context_length_exceeded：上下文超过模型窗口，请压缩后继续。"
               : failure(event.error.errorMessage);
             terminal = true;
-          } else if (event.type === "done") terminal = true;
+          } else if (event.type === "done") {
+            terminal = true;
+            const calls = event.message.content.filter((block) => block.type === "toolCall");
+            const invalid = calls.some((call) => {
+              if (!allowed(call.name)) return true;
+              if (!singleActionTools.has(call.name)) return false;
+              if (config.current() !== turn || calls.length !== 1 || event.reason === "length") return true;
+              if (call.name === "save_result")
+                return (
+                  !resultSchema.Check(call.arguments) ||
+                  turn?.intent?.kind !== "result" ||
+                  call.arguments.path !== turn.intent.path
+                );
+              if (call.name === "create_annotation") return !annotationSchema.Check(call.arguments);
+              return !proposalSchema.Check(call.arguments);
+            });
+            if (invalid) {
+              output.push({
+                type: "error",
+                reason: "error",
+                error: {
+                  ...redactData(event.message, config.secrets),
+                  stopReason: "error",
+                  errorMessage: denied,
+                  diagnostics: [{ type: deniedAction, timestamp: Date.now() }],
+                },
+              });
+              break;
+            }
+          }
           output.push(redactData(event, config.secrets));
         }
       } catch {
@@ -348,6 +398,7 @@ export class AgentService {
       if (m.role !== "user" && m.role !== "assistant") continue;
       // Provider IDs may repeat in later turns; results belong to preceding calls.
       pending.clear();
+      const blocked = m.role === "assistant" && actionDenied(m);
       const status =
         m.role === "assistant" && ["error", "aborted"].includes(m.stopReason)
           ? (m.stopReason as "error" | "aborted")
@@ -366,8 +417,8 @@ export class AgentService {
                   id: block.id,
                   name: block.name,
                   arguments: block.arguments,
-                  status: "aborted",
-                  output: "工具未完成",
+                  status: blocked ? "error" : "aborted",
+                  output: blocked ? denied : "工具未完成",
                 };
                 pending.set(block.id, tool);
                 return [tool];
@@ -540,6 +591,9 @@ export class AgentService {
           ...createSourceTools(() => c.turn?.source, selected.vision === true, secrets),
           createSourcePdfTool(() => c.turn?.source, selected.vision === true, secrets),
           createVerificationTool(current, secrets),
+          createCorrectionTool(current, secrets),
+          createResultTool(project, this.projects, current, secrets),
+          createAnnotationTool(project, this.projects, current, secrets),
           ...files.filter((tool) => tool.name === "read"),
         ]
       : files;
@@ -588,9 +642,16 @@ export class AgentService {
         if (active() && input?.prompt === userText) {
           const live = (): boolean => active() && c.turn === turn;
           const turn: AgentTurn = {
+            intent: input.intent,
+            baseline: input.baseline,
             selections: input.selections,
             approve: async (action, signal) => {
               if (!live()) throw new Error("任务已停止。");
+              if (
+                (action.kind === "result" || action.kind === "annotation") &&
+                (redact(action.preview, secrets) !== action.preview || redact(action.target, secrets) !== action.target)
+              )
+                throw new Error("操作内容包含凭据信息，无法安全预览或保存。");
               c.actionRequested = true;
               await this.approve(c, project, redactData(action, secrets), signal);
               if (!live()) throw new Error("任务已停止。");
@@ -674,6 +735,7 @@ export class AgentService {
         event.type === "tool_execution_end"
       ) {
         if (event.type === "tool_execution_start") this.sync(c);
+        if (event.type === "tool_execution_end" && event.toolName === "save_result") c.releaseResult?.();
         const message = c.state.messages.findLast((m) => m.tools?.some((t) => t.id === event.toolCallId));
         const tool = message?.tools?.find((t) => t.id === event.toolCallId);
         if (tool) {
@@ -695,7 +757,7 @@ export class AgentService {
         }
       }
       if (event.type === "message_end" && event.message.role === "assistant" && event.message.stopReason === "error")
-        c.state.error = failure(event.message.errorMessage);
+        c.state.error = actionDenied(event.message) ? denied : failure(event.message.errorMessage);
     });
   }
   async dispatch(command: SessionCommand, readSettings: ReadSettings) {
@@ -725,9 +787,16 @@ export class AgentService {
         typeof command.allow !== "boolean"
       )
         throw new Error("这项操作已结束或不属于当前会话。");
+      const approval = c.state.approval;
       c.state.approval = undefined;
-      if (command.allow) c.decision(true);
-      else {
+      if (command.allow && approval.kind === "result") {
+        const held = Promise.withResolvers<void>();
+        c.releaseResult = held.resolve;
+        c.decision(command.reservedPath === approval.target ? true : "busy");
+        await held.promise;
+        c.releaseResult = undefined;
+      } else c.decision(command.allow);
+      if (!command.allow) {
         c.state.error = "已拒绝本次操作，回复已停止。";
         await this.stop(c);
       }
@@ -783,15 +852,17 @@ export class AgentService {
     };
     await checkProject();
     if (c.decision) throw new Error("请先完成上一项操作的确认。");
-    const answer = Promise.withResolvers<boolean>();
-    const cancel = () => answer.resolve(false);
+    const answer = Promise.withResolvers<boolean | "busy" | null>();
+    const cancel = () => answer.resolve(null);
     lifetime.addEventListener("abort", cancel, { once: true });
     c.decision = answer.resolve;
     c.state.approval = { ...action, id: randomUUID() };
     this.emit(c);
     try {
-      if (!(await answer.promise) || lifetime.aborted || c.state.stopping || this.closing)
-        throw new Error("任务已停止。");
+      const allowed = await answer.promise;
+      if (allowed === "busy") throw new Error("文件正在编辑、保存或有未处理的草稿，请先处理后重新发送。");
+      if (allowed === false) throw new ActionRejected();
+      if (!allowed || lifetime.aborted || c.state.stopping || this.closing) throw new Error("任务已停止。");
       await checkProject();
     } finally {
       lifetime.removeEventListener("abort", cancel);
@@ -840,7 +911,23 @@ export class AgentService {
       const entry = c.manager.getEntry(command.messageId);
       if (!entry || entry.type !== "message") throw new Error("无法从此消息创建分支。");
       const original = c.manager.getSessionFile()!;
-      const branched = c.manager.createBranchedSession(entry.id);
+      const proposal =
+        entry.message.role === "assistant" &&
+        entry.message.content.find((block) => block.type === "toolCall" && singleActionTools.has(block.name));
+      const result =
+        proposal && proposal.type === "toolCall"
+          ? c.manager
+              .getBranch()
+              .find(
+                (item) =>
+                  item.parentId === entry.id &&
+                  item.type === "message" &&
+                  item.message.role === "toolResult" &&
+                  item.message.toolName === proposal.name &&
+                  item.message.toolCallId === proposal.id,
+              )
+          : undefined;
+      const branched = c.manager.createBranchedSession(result?.id ?? entry.id);
       if (!branched) throw new Error("请先发送消息再分支。");
       const next = this.add(project, SessionManager.open(branched, dir, root));
       // Pi changes the manager to the branch file; preserve the original conversation's event revision.
@@ -919,6 +1006,7 @@ export class AgentService {
           c.manager.appendMessage({ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() });
         }
         c.state.stopping = true;
+        c.releaseResult?.();
         c.turn = undefined;
         c.actionRequested = false;
         await this.preserveQueued(c, [...(c.unsent ?? []), ...(c.session?.clearQueue().followUp ?? [])]);

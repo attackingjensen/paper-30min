@@ -60,26 +60,11 @@ export function createProjectTools(
   current: CurrentAgentTurn,
 ): ToolDefinition[] {
   const { root, sessionId } = project;
-  const reads = new WeakMap<AgentTurn, Map<string, AgentFile>>();
+
   const key = (file: string) => path.resolve(file).toLowerCase();
   const check = (signal?: AbortSignal) => {
     signal?.throwIfAborted();
     if (!active()) throw new Error("任务已停止。");
-  };
-  const read = async (file: string) => {
-    check();
-    const turn = requireTurn(current);
-    const value = await service.readAgentFile(root, file, sessionId);
-    check();
-    try {
-      new TextDecoder("utf8", { fatal: true }).decode(value.bytes);
-    } catch {
-      throw new Error("read 当前支持 UTF-8 文本，二进制材料请在阅读器中查看。");
-    }
-    const baselines = reads.get(turn) ?? new Map<string, AgentFile>();
-    baselines.set(key(file), value);
-    reads.set(turn, baselines);
-    return value.bytes;
   };
   const write = async (
     turn: AgentTurn,
@@ -113,19 +98,51 @@ export function createProjectTools(
     if (turn !== current()) throw new Error("本轮请求已结束。");
     const saved = await service.writeAgentFile(root, file, content, version, signal, sessionId);
     if (!saved.saved) return conflict(saved.file);
-    reads.get(turn)?.delete(key(file));
+    turn.reads?.delete(key(file));
     return { path: target, patch: patch.slice(0, 50000) };
   };
-  const reader = createReadToolDefinition(root, {
-    operations: {
-      readFile: read,
-      access: async () => {
-        check();
-      },
+  const reader: ReturnType<typeof createReadToolDefinition> = {
+    ...createReadToolDefinition(root),
+    description:
+      "Read a UTF-8 text file within the current project (maximum 2 MiB). Supports offset and limit; output is truncated by Pi. PDF/image tools are delivered separately.",
+    async execute(id, args, signal, update, context) {
+      check(signal);
+      const turn = requireTurn(current);
+      const { offset, limit } = args;
+      if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 1))
+        throw new Error("read 的 offset 必须是正整数。");
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
+        throw new Error("read 的 limit 必须是正整数。");
+      let baseline: { file: string; value: AgentFile } | undefined;
+      const native = createReadToolDefinition(root, {
+        operations: {
+          async readFile(file) {
+            check(signal);
+            const value = await service.readAgentFile(root, file, sessionId);
+            check(signal);
+            try {
+              new TextDecoder("utf8", { fatal: true }).decode(value.bytes);
+            } catch {
+              throw new Error("read 当前支持 UTF-8 文本，二进制材料请在阅读器中查看。");
+            }
+            baseline = { file, value };
+            return value.bytes;
+          },
+          access: async () => {
+            check(signal);
+          },
+        },
+      });
+      const result = await native.execute(id, args, signal, update, context);
+      check(signal);
+      if (turn !== current()) throw new Error("本轮请求已结束。");
+      if (baseline && !result.details?.truncation?.firstLineExceedsLimit) {
+        turn.reads ??= new Map();
+        turn.reads.set(key(baseline.file), baseline.value);
+      }
+      return result;
     },
-  });
-  reader.description =
-    "Read a UTF-8 text file within the current project (maximum 2 MiB). Supports offset and limit; output is truncated by Pi. PDF/image tools are delivered separately.";
+  };
   // Each invocation carries its own cancellation signal and write callback.
   const mutations = [createWriteToolDefinition(root), createEditToolDefinition(root)].map((definition) => ({
     ...definition,
@@ -159,7 +176,7 @@ export function createProjectTools(
                     check(signal);
                   },
                   readFile: async (file: string) => {
-                    baseline = reads.get(turn)?.get(key(file));
+                    baseline = turn.reads?.get(key(file));
                     if (!baseline) throw new Error("edit 前必须先 read 文件。");
                     return baseline.bytes;
                   },
@@ -168,7 +185,7 @@ export function createProjectTools(
         const result = await native.execute(id, args, signal, update, context);
         if (!prepared) throw new Error("未生成文件变更。");
         const kind = definition.name === "write" ? "write" : "edit";
-        baseline ??= reads.get(turn)?.get(key(prepared.file));
+        baseline ??= turn.reads?.get(key(prepared.file));
         change = await write(turn, kind, prepared.file, prepared.content, baseline, controller);
         return redactData({ ...result, details: { ...result.details, change } }, secrets);
       } catch (error) {

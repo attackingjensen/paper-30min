@@ -117,6 +117,7 @@ interface PdfParseSourceFacts {
 export type PdfParseSourceSnapshotRecord = SourceSnapshotRecord & PdfParseSourceFacts;
 
 export type ProjectRevisionRecord = Record<string, unknown> & {
+  agentCorrection?: { candidateId: string; impact: import("./document/correction.js").CorrectionPreview["impact"] };
   formatVersion: 1;
   revisionId: string;
   projectId: string;
@@ -213,6 +214,15 @@ export type CoreCommand =
       revisionId: string;
       tree: "document" | "source-base";
     }
+  | { type: "coreCorrectionReview"; root: string; candidateId: string; refresh?: boolean }
+  | ({ type: "coreCorrectionDecide"; root: string; candidateId: string } & (
+      | { action: "reject" }
+      | {
+          action: "publish";
+          expectedImpact: import("./document/correction.js").CorrectionPreview["impact"];
+          confirmed: string[];
+        }
+    ))
   | {
       type: "coreCorrectionPreview";
       root: string;
@@ -700,6 +710,8 @@ const coreOperations = {
   coreReadRevision: "query",
   coreReadRevisionContext: "query",
   coreReadDocument: "query",
+  coreCorrectionReview: "query",
+  coreCorrectionDecide: "command",
   coreCorrectionPreview: "query",
   coreCorrectionPublish: "command",
   coreMergePublish: "command",
@@ -791,6 +803,7 @@ interface QueryResults {
   coreReadRevision: ProjectRevisionRecord;
   coreReadRevisionContext: ProjectRevisionContext;
   coreReadDocument: DocumentTree;
+  coreCorrectionReview: import("./correction-review.js").CorrectionReview;
   coreCorrectionPreview: import("./document/correction.js").CorrectionPreview;
   coreCandidateLoad: DocumentMergeResult & { root: string; sourceSnapshotId: string; warnings: ImportDiagnostic[] };
   corePdfTasks: PdfParseTaskRecord[];
@@ -831,6 +844,7 @@ export interface ProjectChangeBatch {
 
 export interface Desktop {
   watchWindowClose(flush: () => Promise<boolean>): () => void;
+  guardResultWrite(guard: (root: string, path: string, reserve: boolean) => boolean): () => void;
   parsing<T>(command: ParsingCommand): Promise<T>;
   agent<T>(command: AgentCommand): Promise<T>;
   watchAgent(listener: (update: ChatUpdate) => void): () => void;
@@ -924,8 +938,12 @@ export interface ChatTool {
   output: string;
   details?: unknown;
 }
+export type AgentIntent =
+  | { kind: "correction"; basis: "local" | "source" }
+  | { kind: "result"; path: string; format: "note" | "explanation" | "memory" }
+  | { kind: "annotation" };
 export interface AgentAction {
-  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify";
+  kind: "write" | "edit" | "shell" | "search" | "fetch" | "verify" | "correction" | "result" | "annotation";
   target: string;
   preview: string;
 }
@@ -974,8 +992,9 @@ export type AgentCommand =
       id: string;
       text: string;
       tab?: string;
+      intent?: AgentIntent;
       selections?: ChatSelection[];
       attachments?: ChatAttachment[];
     }
-  | { type: "decide"; root: string; id: string; requestId: string; allow: boolean }
+  | { type: "decide"; root: string; id: string; requestId: string; allow: boolean; reservedPath?: string }
   | { type: "stop"; root: string; id: string };

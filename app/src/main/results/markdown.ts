@@ -1,6 +1,6 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
-import type { ResultLocation, ResultOccurrence } from "../../shared/results.js";
+import { resultKind, type ResultLocation, type ResultOccurrence } from "../../shared/results.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
 export const resultFileByteLimit = 8 * 1024 * 1024;
@@ -92,16 +92,7 @@ export function parseResultMarkdown(relativePath: string, source: string) {
     for (const link of found) links.push({ ...link, excerpt });
   }
   for (const { evidence } of links) evidence.matches = matches.get(occurrenceKey(evidence))!;
-  // 工程内相对路径使用正斜杠；只按首级目录归类。
-  const folder = relativePath.split("/")[0];
-  const kind =
-    folder === "notes"
-      ? "note"
-      : folder === "explanations"
-        ? "explanation"
-        : folder === "memories"
-          ? "memory"
-          : "markdown";
+  const kind = resultKind(relativePath);
   return { title: title || path.posix.basename(relativePath), kind, links } as const;
 }
 

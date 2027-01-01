@@ -1,3 +1,4 @@
+import { reviewCandidate, decideCandidate } from "./correction-candidate.js";
 import { publishRevision } from "./revision-publication.js";
 import type { ProjectService } from "./project-service.js";
 import {
@@ -167,6 +168,8 @@ async function queryCore(command: Extract<CoreCommand, ProjectQuery>) {
       return readRevisionContext(command.root, command.revisionId);
     case "coreReadDocument":
       return readRevisionDocument(command.root, command.revisionId, command.tree);
+    case "coreCorrectionReview":
+      return reviewCandidate(command, command.refresh === true);
     case "coreCorrectionPreview":
       return previewDocumentCorrections({
         root: command.root,
@@ -268,6 +271,8 @@ export async function dispatchCoreCommand(
       });
     case "coreCommit":
       return publishRevision(command);
+    case "coreCorrectionDecide":
+      return decideCandidate(command);
     case "coreCorrectionPublish":
       return publishDocumentCorrections({
         root: command.root,
