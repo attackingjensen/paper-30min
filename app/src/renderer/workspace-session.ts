@@ -1,6 +1,7 @@
 import type { OpenedProject, PdfPosition, ProjectCommand } from "../shared/contracts";
 import type { ReadingPosition } from "../shared/reader/position";
 import type { SavedPane, ViewPositions, WorkspaceLayout, WorkspaceRecovery } from "../shared/workspace";
+import { WorkspaceDrafts, type DraftOwner } from "./workspace-drafts";
 import type { MarkdownDraft } from "./useMarkdownDocuments";
 import { newTab, singlePane, workspaceSnapshot, type Pane, type Workspace, type WorkspaceTab } from "./workspace";
 
@@ -37,11 +38,14 @@ export class WorkspaceSession {
   readonly positions: ViewPositions;
   readonly initial: Workspace;
   private readonly id: string;
-  private readonly managed: boolean;
+  readonly managed: boolean;
+  readonly drafts: WorkspaceDrafts;
+  private pending = Promise.resolve(true);
+  private readonly discarding = new Set<DraftOwner>();
   private workspace: Workspace;
-  private drafts: ReadonlyMap<string, MarkdownDraft> = new Map();
   private request = 0;
   private submitted?: string;
+  private warning?: WorkspaceWarning;
 
   constructor(
     project: OpenedProject,
@@ -52,6 +56,7 @@ export class WorkspaceSession {
     this.id = project.session.id;
     this.managed = !!project.workspace;
     const layout = project.workspace?.status === "ready" ? project.workspace.layout : undefined;
+    this.drafts = new WorkspaceDrafts(layout, () => this.save());
     const path = pendingPdf ?? project.manifest.paper.path;
     this.initial = this.workspace =
       layout ?? restoreTabs(project, newTab(path ? { kind: "file", path } : { kind: "paper" }), !!pendingPdf);
@@ -65,9 +70,8 @@ export class WorkspaceSession {
     }
   }
 
-  update(workspace: Workspace, drafts: ReadonlyMap<string, MarkdownDraft>) {
+  update(workspace: Workspace) {
     this.workspace = workspace;
-    this.drafts = drafts;
     this.save();
   }
 
@@ -89,8 +93,8 @@ export class WorkspaceSession {
       ratio,
       recent,
     } = this.workspace;
-    const first = savePane(left, this.drafts);
-    const panes: WorkspaceLayout["panes"] = right ? [first, savePane(right, this.drafts)] : [first];
+    const first = savePane(left, this.drafts.markdown);
+    const panes: WorkspaceLayout["panes"] = right ? [first, savePane(right, this.drafts.markdown)] : [first];
     const { pdf, pdfViews, reader } = this.positions;
     const open = new Set(recent);
     return {
@@ -105,29 +109,62 @@ export class WorkspaceSession {
   }
 
   save(legacyPosition?: Extract<ProjectCommand, { type: "savePdfPosition" | "saveReaderPosition" }>) {
-    const layout = this.snapshot();
-    if (this.managed) {
-      const signature = JSON.stringify(layout);
-      if (signature === this.submitted) return;
-      this.submitted = signature;
-    }
     const request = ++this.request;
-    const command: ProjectCommand = this.managed
-      ? { type: "checkpointWorkspace", root: this.root, sessionId: this.id, layout }
-      : (legacyPosition ?? { type: "saveWorkspace", root: this.root, ...workspaceSnapshot(layout) });
-    void window.desktop.invoke<WorkspaceRecovery | undefined>(command).then(
-      (result) => {
-        if (request !== this.request) return;
-        if (result?.status === "choose")
-          this.notify({ message: result.message + " 请重新打开工程选择要接续的现场。", retry: false });
-        else this.notify();
-      },
-      (error: Error) => {
-        if (request !== this.request) return;
+    this.pending = this.managed
+      ? this.pending.then(() => request === this.request && this.persist(request, legacyPosition))
+      : this.persist(request, legacyPosition);
+  }
+
+  async flush(discard?: DraftOwner) {
+    if (discard) this.discarding.add(discard);
+    try {
+      this.submitted = undefined;
+      this.save();
+      for (;;) {
+        const current = this.pending;
+        const success = await current;
+        if (current === this.pending) return success;
+      }
+    } finally {
+      if (discard) this.discarding.delete(discard);
+    }
+  }
+
+  private async persist(
+    request: number,
+    legacyPosition?: Extract<ProjectCommand, { type: "savePdfPosition" | "saveReaderPosition" }>,
+  ) {
+    try {
+      const layout = this.snapshot();
+      let signature: string | undefined;
+      if (this.managed) {
+        const drafts = await this.drafts.snapshot(layout, { discarding: this.discarding });
+        if (request !== this.request) return false;
+        if (drafts.length) layout.drafts = drafts;
+        signature = JSON.stringify(layout);
+        if (signature === this.submitted) {
+          this.notify(this.warning);
+          return true;
+        }
+      }
+      const command: ProjectCommand = this.managed
+        ? { type: "checkpointWorkspace", root: this.root, sessionId: this.id, layout }
+        : (legacyPosition ?? { type: "saveWorkspace", root: this.root, ...workspaceSnapshot(layout) });
+      const result = await window.desktop.invoke<WorkspaceRecovery | undefined>(command);
+      this.warning =
+        result?.status === "choose"
+          ? { message: result.message + " 当前输入已单独保留。重开工程时请选择要接续的现场。", retry: false }
+          : undefined;
+      this.submitted = request === this.request ? signature : undefined;
+      if (request === this.request) this.notify(this.warning);
+      return true;
+    } catch (error) {
+      if (request === this.request) {
         this.submitted = undefined;
-        const message = error.message.replace(/^Error invoking remote method '[^']+': Error: /, "");
+        const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, "");
         this.notify({ message: "保存工作区时遇到问题。" + message, retry: true });
-      },
-    );
+      }
+      return false;
+    }
   }
 }

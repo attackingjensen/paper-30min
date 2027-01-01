@@ -14,6 +14,7 @@ import {
   readRevisionDocument,
 } from "../src/main/project-core";
 import type { ImportDiagnostic } from "../src/shared/arxiv";
+import { loadUpdateCandidate, resolveStoredCandidateConflict } from "../src/main/document/candidate-store";
 import { importArxivPaper } from "../src/main/arxiv/import";
 import {
   checkArxivUpdate,
@@ -526,11 +527,22 @@ test("arxiv-import 更新冲突候选未解决拒绝发布，显式选择后发�
   if (!blocked.ok) expect(blocked.diagnostic.messageKey).toContain("未解决");
   expect((await openProject(imported.root)).manifest.paper.currentRevision).toBe(edited.revisionId);
 
-  const resolved = await publishArxivUpdateCandidate({
+  const request = {
     root: imported.root,
     revisionId: refetched.candidate.revisionId,
     sourceSnapshotId: refetched.candidate.sourceSnapshotId,
     baseRevision: edited.revisionId,
+  };
+  const other = { conflictId: conflict.id, choice: "current" as const };
+  await resolveStoredCandidateConflict({ ...request, ...other });
+  for (const resolutions of [[], [other, other], [{ ...other, conflictId: "unknown" }]]) {
+    const rejected = await publishArxivUpdateCandidate({ ...request, resolutions });
+    expect(rejected).toMatchObject({ ok: false, diagnostic: { messageKey: expect.stringContaining("冲突") } });
+    expect((await openProject(imported.root)).manifest.paper.currentRevision).toBe(edited.revisionId);
+    expect((await loadUpdateCandidate(request)).resolutions[conflict.id]).toBe("current");
+  }
+  const resolved = await publishArxivUpdateCandidate({
+    ...request,
     resolutions: [{ conflictId: conflict.id, choice: "candidate" }],
   });
   expect(resolved.ok, JSON.stringify(resolved)).toBe(true);
@@ -757,7 +769,6 @@ test("arxiv-import 新增节点候选：发布树与预览一致，current 推�
 
   // current 推进前中断：revision 内容已落盘，current 未动。
   const { publishDocumentMergeCandidate } = await import("../src/main/document/merge");
-  const { loadUpdateCandidate } = await import("../src/main/document/candidate-store");
   const stored = await loadUpdateCandidate({ root: imported.root, revisionId: candidate.candidate.revisionId });
   await expect(
     publishDocumentMergeCandidate(stored, {

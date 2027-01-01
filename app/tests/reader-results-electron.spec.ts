@@ -718,6 +718,7 @@ test("成果侧开在冲突草稿、移动和迟到引用中只改变已复核�
       await stale.evaluate((state) => state.release());
       await stale.dispose();
     }
+    await expect(page.getByText("无法打开moved.md。正文已更新，请重新定位。", { exact: true })).toBeVisible();
     await expect(page.getByText(/正文已更新，请重新定位/)).toBeVisible();
     await expect(resultTab(left)).toHaveText("原始论文");
     await expect(right).toHaveCount(0);

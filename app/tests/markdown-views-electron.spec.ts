@@ -66,30 +66,38 @@ test("Markdown 新视图共享正文，选区、滚动、模式和撤销分别�
   await expect.poll(() => fs.readFile(file, "utf8")).toBe("首行" + body + "末尾x\r\nzw");
 });
 
-function holdSave(stage: "request" | "response") {
-  return desktop.evaluateHandle(({ ipcMain }, stage) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, command: { type: string; text: string }) => Promise<unknown>;
-    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
-    const invoke = handlers.get("project:command")!;
-    const pending = Promise.withResolvers<void>();
-    const saved: string[] = [];
-    handlers.set("project:command", async (event, command) => {
-      if (command.type !== "saveMarkdown") return invoke(event, command);
-      saved.push(command.text);
-      if (stage === "request") await pending.promise;
-      const result = await invoke(event, command);
-      if (stage === "response") await pending.promise;
-      return result;
-    });
-    return {
-      saved,
-      release: pending.resolve,
-      restore() {
-        pending.resolve();
-        handlers.set("project:command", invoke);
-      },
-    };
-  }, stage);
+function holdMarkdown(type: "saveMarkdown" | "readMarkdown", stage: "request" | "response" = "request") {
+  return desktop.evaluateHandle(
+    ({ ipcMain }, { type, stage }) => {
+      type Request = { type: "saveMarkdown"; text: string } | { type: "readMarkdown"; path: string };
+      type Handler = (event: Electron.IpcMainInvokeEvent, command: Request) => Promise<unknown>;
+      const channel = type === "readMarkdown" ? "project:query" : "project:command";
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+      const invoke = handlers.get(channel)!;
+      const pending = Promise.withResolvers<void>();
+      const saved: string[] = [];
+      const readPaths: string[] = [];
+      handlers.set(channel, async (event, command) => {
+        if (command.type !== type) return invoke(event, command);
+        if (command.type === "readMarkdown") readPaths.push(command.path);
+        else saved.push(command.text);
+        if (stage === "request") await pending.promise;
+        const result = await invoke(event, command);
+        if (stage === "response") await pending.promise;
+        return result;
+      });
+      return {
+        saved,
+        readPaths,
+        release: pending.resolve,
+        restore() {
+          pending.resolve();
+          handlers.set(channel, invoke);
+        },
+      };
+    },
+    { type, stage },
+  );
 }
 
 test("Markdown 保存中换栏继续输入，组合输入结束后只写入最新草稿", async () => {
@@ -100,7 +108,7 @@ test("Markdown 保存中换栏继续输入，组合输入结束后只写入最�
   const first = editor(left);
   const second = editor(right);
   const cdp = await page.context().newCDPSession(page);
-  const gate = await holdSave("request");
+  const gate = await holdMarkdown("saveMarkdown");
   try {
     await first.press("Control+End");
     await first.press("x");
@@ -166,7 +174,7 @@ test("Markdown 保存回执晚到时保留另一栏的新输入和后续磁盘�
   const { left, right, file } = await openNote("原文");
   await duplicate(left);
   await button("编辑", left).click();
-  const gate = await holdSave("response");
+  const gate = await holdMarkdown("saveMarkdown", "response");
   try {
     await editor(left).press("Control+End");
     await editor(left).press("x");
@@ -246,29 +254,27 @@ test("Markdown 改名移动后保留两栏，移走放回可重试，缺失时�
   const elsewhere = file;
   await expect(page.getByRole("tab", { name: "整理.markdown" })).toHaveCount(2);
   expect(await fs.readFile(moved, "utf8")).toBe("原文x");
-  const watcher = await desktop.evaluateHandle(({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents;
-    const send = contents.send.bind(contents);
-    contents.send = (channel, ...args) => {
-      if (channel !== "project:changed") send(channel, ...args);
-    };
-    return () => {
-      contents.send = send;
-    };
-  });
+  await fs.rename(moved, elsewhere);
+  await button("刷新工程").click();
+  for (const pane of [left, right]) await expect(pane.getByRole("alert")).toContainText("整理.markdown");
+  await first.press("y");
+  await expect(preview(right)).toHaveText("原文xy");
+  const reads = await holdMarkdown("readMarkdown");
   try {
-    await fs.rename(moved, elsewhere);
-    await button("刷新工程").click();
-    for (const pane of [left, right]) await expect(pane.getByRole("alert")).toContainText("整理.markdown");
-    await first.press("y");
-    await expect(preview(right)).toHaveText("原文xy");
     await fs.rename(elsewhere, moved);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => reads.evaluate((state) => state.readPaths)).toContain("整理.markdown");
+    expect(await fs.readFile(moved, "utf8")).toBe("原文x");
+    const before = await reads.evaluate((state) => state.readPaths.length);
     await button("放回后重试", right).click();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect
+      .poll(() => reads.evaluate((state, start) => state.readPaths.slice(start), before))
+      .toContain("整理.markdown");
   } finally {
-    await watcher.evaluate((restore) => restore());
-    await watcher.dispose();
+    await reads.evaluate((state) => state.restore());
+    await reads.dispose();
   }
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect.poll(() => fs.readFile(moved, "utf8")).toBe("原文xy");
   await fs.rename(moved, elsewhere);
   await expect(left.getByRole("alert")).toContainText("整理.markdown");

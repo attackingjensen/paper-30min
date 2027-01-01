@@ -1,16 +1,27 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { WorkspaceChoice, WorkspaceLayout, WorkspaceRecovery } from "../shared/workspace.js";
 import { atomicJson, ensureManagedDirectory, parseProjectIdentity, readManagedJson } from "./project-core.js";
-import { fields, validateLayout } from "./workspace-validation.js";
+import { fields, validUuid, validateLayout } from "./workspace-validation.js";
+import {
+  digest,
+  knownDraftFiles,
+  loadDrafts,
+  managedEntry,
+  parseDraftRefs,
+  planDrafts,
+  recoverDrafts,
+  validDigest,
+  writeDrafts,
+  type DraftEntry,
+  type DraftRef,
+} from "./workspace-drafts.js";
 
 const workspaceDirectory = ".paper30min/workspace";
 const sessionsDirectory = workspaceDirectory + "/sessions";
 const pointerFile = workspaceDirectory + "/current.json";
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const sha256 = /^[0-9a-f]{64}$/;
 const budget = 1024 * 1024;
 
 interface SessionRef {
@@ -18,17 +29,23 @@ interface SessionRef {
   sha256: string;
 }
 
+export interface WorkspaceWriter {
+  workspaceBranch?: { current: string; previous?: string };
+}
+
 interface SessionRecord {
-  formatVersion: 1;
+  formatVersion: 1 | 2;
   projectId: string;
   sessionId: string;
   savedAt: string;
   layout: WorkspaceLayout;
+  drafts?: DraftRef[];
 }
 
 interface Session {
   ref: SessionRef;
   record: SessionRecord;
+  entries: DraftEntry[];
 }
 
 interface Pointer {
@@ -40,6 +57,7 @@ interface Pointer {
   branches: SessionRef[];
   retained: SessionRef[];
   diagnostic: "damaged" | null;
+  damagedSessions?: string[];
 }
 
 type PointerRead =
@@ -58,21 +76,30 @@ interface State extends Result {
   options: Session[];
   blocked: boolean;
   damaged: boolean;
+  broken: BrokenSession[];
+}
+
+interface BrokenSession {
+  id: string;
+  reason: string;
+  layoutRef?: SessionRef;
+  refs?: DraftRef[];
 }
 
 class BaselineChanged extends Error {}
-class SessionDamage extends Error {}
-
-function digest(bytes: Buffer | string) {
-  return createHash("sha256").update(bytes).digest("hex");
+class SessionDamage extends Error {
+  constructor(
+    message: string,
+    readonly index?: { layoutRef: SessionRef; refs: DraftRef[] },
+  ) {
+    super(message);
+  }
 }
 
-function validUuid(value: unknown): value is string {
-  return typeof value === "string" && uuid.test(value);
-}
-
-function validDigest(value: unknown): value is string {
-  return typeof value === "string" && sha256.test(value);
+function damagedSession(id: string, error: unknown): BrokenSession {
+  return error instanceof SessionDamage
+    ? { id, reason: error.message, ...error.index }
+    : { id, reason: "布局格式或引用无效" };
 }
 
 function timestamp(value: unknown): value is string {
@@ -90,16 +117,11 @@ function parseRef(value: unknown): SessionRef {
 }
 
 function parsePointer(value: unknown, projectId: string): Pointer {
-  const pointer = fields(value, [
-    "formatVersion",
-    "projectId",
-    "generation",
-    "selected",
-    "previous",
-    "branches",
-    "retained",
-    "diagnostic",
-  ]);
+  const pointer = fields(
+    value,
+    ["formatVersion", "projectId", "generation", "selected", "previous", "branches", "retained", "diagnostic"],
+    ["damagedSessions"],
+  );
   if (
     pointer.formatVersion !== 1 ||
     pointer.projectId !== projectId ||
@@ -113,11 +135,17 @@ function parsePointer(value: unknown, projectId: string): Pointer {
   const previous = pointer.previous === null ? null : parseRef(pointer.previous);
   const branches = pointer.branches.map(parseRef);
   const retained = pointer.retained.map(parseRef);
+  const damagedSessions = pointer.damagedSessions;
   const refs = [selected, previous, ...branches, ...retained].filter((ref) => ref !== null);
   if (
     (!selected && previous) ||
     (pointer.diagnostic && !branches.length) ||
-    new Set(refs.map((ref) => ref.id)).size !== refs.length
+    new Set(refs.map((ref) => ref.id)).size !== refs.length ||
+    (damagedSessions !== undefined &&
+      (!pointer.diagnostic ||
+        !Array.isArray(damagedSessions) ||
+        !damagedSessions.every(validUuid) ||
+        new Set(damagedSessions).size !== damagedSessions.length))
   )
     throw new Error("工作区恢复指针包含重复或不一致的引用。");
   return {
@@ -129,30 +157,13 @@ function parsePointer(value: unknown, projectId: string): Pointer {
     branches,
     retained,
     diagnostic: pointer.diagnostic,
+    ...(damagedSessions === undefined ? {} : { damagedSessions: damagedSessions as string[] }),
   };
 }
 
 async function assertProject(root: string, projectId: string) {
   const { value } = await readManagedJson(root, "paper30min.json", "工程清单");
   if (parseProjectIdentity(value).id !== projectId) throw new Error("工作区所属工程身份已变化，请重新打开工程。");
-}
-
-async function managedEntry(root: string, relative: string, directory: boolean) {
-  let file = root;
-  const parts = relative.split("/");
-  for (const [index, part] of parts.entries()) {
-    file = path.join(file, part);
-    const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    if (!stat) return null;
-    const expectsDirectory = index < parts.length - 1 || directory;
-    if (stat.isSymbolicLink() || !(expectsDirectory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1))
-      throw new Error("工作区受管路径包含链接或不匹配的文件类型。");
-    if (index === parts.length - 1) return { file, stat };
-  }
-  throw new Error("工作区受管路径无效。");
 }
 
 async function readPointer(root: string, projectId: string): Promise<PointerRead> {
@@ -194,7 +205,13 @@ async function readPointer(root: string, projectId: string): Promise<PointerRead
   }
 }
 
-async function loadSession(root: string, projectId: string, id: string, expected?: SessionRef): Promise<Session> {
+async function loadSession(
+  root: string,
+  projectId: string,
+  id: string,
+  expected?: SessionRef,
+  materialize = false,
+): Promise<Session> {
   if (!validUuid(id)) throw new Error("工作区恢复会话标识无效。");
   const relative = layoutFile(id);
   const entry = await managedEntry(root, relative, false).catch(() => {
@@ -206,34 +223,58 @@ async function loadSession(root: string, projectId: string, id: string, expected
   });
   const ref = { id, sha256: digest(bytes) };
   if (expected && expected.sha256 !== ref.sha256) throw new SessionDamage("会话字节摘要不符");
-  const envelope = fields(value, ["formatVersion", "projectId", "sessionId", "savedAt", "layout", "contentSha256"]);
+  const envelope = fields(
+    value,
+    ["formatVersion", "projectId", "sessionId", "savedAt", "layout", "contentSha256"],
+    ["drafts"],
+  );
   if (
-    envelope.formatVersion !== 1 ||
+    (envelope.formatVersion !== 1 && envelope.formatVersion !== 2) ||
     envelope.projectId !== projectId ||
     envelope.sessionId !== id ||
     !timestamp(envelope.savedAt) ||
     !validDigest(envelope.contentSha256)
   )
     throw new SessionDamage("会话格式或工程身份无效");
+  const layout = validateLayout(envelope.layout);
+  if (layout.drafts !== undefined || (envelope.formatVersion === 1 && envelope.drafts !== undefined))
+    throw new SessionDamage("工作区草稿索引格式无效");
+  const drafts = envelope.formatVersion === 2 ? parseDraftRefs(envelope.drafts) : undefined;
   const record: SessionRecord = {
-    formatVersion: 1,
+    formatVersion: envelope.formatVersion,
     projectId,
     sessionId: id,
     savedAt: envelope.savedAt,
-    layout: validateLayout(envelope.layout),
+    layout,
+    ...(drafts === undefined ? {} : { drafts }),
   };
   if (digest(JSON.stringify(record)) !== envelope.contentSha256) throw new SessionDamage("会话内容摘要不符");
-  return { ref, record };
+  if (!drafts) return { ref, record, entries: [] };
+  const tabs = new Set(layout.panes.flatMap((pane) => pane.tabs.map((tab) => tab.key)));
+  const loaded = await loadDrafts(root, projectId, id, drafts, tabs, materialize).catch((error: unknown) => {
+    throw new SessionDamage(`草稿损坏或不完整：${error instanceof Error ? error.message : "读取失败"}`, {
+      layoutRef: ref,
+      refs: drafts,
+    });
+  });
+  if (materialize) record.layout = { ...layout, drafts: loaded.drafts };
+  return { ref, record, entries: loaded.entries };
 }
 
-function choice({ record, ref }: Session): WorkspaceChoice {
+function choice({ record, ref, entries }: Session): WorkspaceChoice {
   const tabs = record.layout.panes.flatMap((pane) => pane.tabs);
-  return { id: ref.id, savedAt: record.savedAt, titles: tabs.map((tab) => tab.title), tabs: tabs.length };
+  return {
+    id: ref.id,
+    savedAt: record.savedAt,
+    titles: tabs.map((tab) => tab.title),
+    tabs: tabs.length,
+    ...(entries.length && { drafts: entries.length }),
+  };
 }
 
 async function scanSessions(root: string, projectId: string, ignore?: string) {
   const sessions: Session[] = [];
-  const broken: Array<{ id: string; reason: string }> = [];
+  const broken: BrokenSession[] = [];
   let blocked = false;
   try {
     const entry = await managedEntry(root, sessionsDirectory, true);
@@ -243,7 +284,7 @@ async function scanSessions(root: string, projectId: string, ignore?: string) {
         try {
           sessions.push(await loadSession(root, projectId, id));
         } catch (error) {
-          broken.push({ id, reason: error instanceof SessionDamage ? error.message : "布局格式或引用无效" });
+          broken.push(damagedSession(id, error));
         }
       }
     }
@@ -253,22 +294,36 @@ async function scanSessions(root: string, projectId: string, ignore?: string) {
   return { sessions, broken, blocked };
 }
 
-function recoveryState(
+async function recoveryState(
+  root: string,
+  projectId: string,
   disk: PointerRead,
   sessions: Session[],
   options: Session[],
   messages: string[],
-  broken: Array<{ id: string; reason: string }>,
+  broken: BrokenSession[],
   blocked: boolean,
-): State {
+): Promise<State> {
+  const { drafts, limited } = await recoverDrafts(root, projectId, broken);
   const base =
-    "recovery:" + digest(JSON.stringify([disk.fingerprint, sessions.map(({ ref }) => ref), broken, blocked]));
+    "recovery:" +
+    digest(
+      JSON.stringify([
+        disk.fingerprint,
+        sessions.map(({ ref }) => ref),
+        broken,
+        blocked,
+        drafts.map(({ payload, ...draft }) => [draft, digest(payload)]),
+        limited,
+      ]),
+    );
   return {
     disk,
     base,
     sessions,
     options,
     blocked,
+    broken,
     damaged: blocked || disk.status !== "valid" || broken.length > 0 || disk.pointer.diagnostic === "damaged",
     recovery: {
       status: "choose",
@@ -277,13 +332,19 @@ function recoveryState(
         ...(broken.length
           ? ["损坏或不完整的工作区会话：" + broken.map(({ id, reason }) => id + "（" + reason + "）").join("；")]
           : []),
+        ...(limited
+          ? [
+              "部分草稿超过恢复总量预算，原始会话文件仍保留，可在工程的 .paper30min/workspace/sessions/<会话标识>/drafts/ 中复制各草稿的 payload.json。",
+            ]
+          : []),
       ].join(" "),
       options: options.map(choice),
+      ...(drafts.length ? { recoverable: drafts } : {}),
     },
   };
 }
 
-async function inspect(root: string, projectId: string, ignore?: string): Promise<State> {
+async function inspect(root: string, projectId: string, ignore?: string, materialize = true): Promise<State> {
   const disk = await readPointer(root, projectId);
   if (disk.status !== "valid") {
     const { sessions, broken, blocked } = await scanSessions(root, projectId, ignore);
@@ -295,9 +356,12 @@ async function inspect(root: string, projectId: string, ignore?: string): Promis
         options: [],
         blocked: false,
         damaged: false,
+        broken: [],
         recovery: { status: "fresh" },
       };
     return recoveryState(
+      root,
+      projectId,
       disk,
       sessions,
       sessions,
@@ -313,27 +377,44 @@ async function inspect(root: string, projectId: string, ignore?: string): Promis
   try {
     await managedEntry(root, sessionsDirectory, true);
   } catch {
-    return recoveryState(disk, [], [], ["工作区会话目录不可安全访问。"], [], true);
+    return recoveryState(root, projectId, disk, [], [], ["工作区会话目录不可安全访问。"], [], true);
   }
   const { selected, previous, branches, retained } = disk.pointer;
   const sessions: Session[] = [];
-  const broken: Array<{ id: string; reason: string }> = [];
+  const broken: BrokenSession[] = [];
   const load = async (ref: SessionRef) => {
     try {
-      sessions.push(await loadSession(root, projectId, ref.id, ref));
+      sessions.push(
+        await loadSession(root, projectId, ref.id, ref, materialize && ref.id === selected?.id && !branches.length),
+      );
     } catch (error) {
-      broken.push({ id: ref.id, reason: error instanceof SessionDamage ? error.message : "布局格式或引用无效" });
+      broken.push(damagedSession(ref.id, error));
     }
   };
   for (const ref of [selected, previous, ...branches]) if (ref) await load(ref);
-  if (broken.length) {
+  const damaged = disk.pointer.damagedSessions ?? [];
+  if (broken.length || damaged.length) {
     for (const ref of retained) await load(ref);
-    return recoveryState(disk, sessions, sessions, ["工作区恢复记录不完整，请明确选择可用会话。"], broken, false);
+    for (const id of damaged)
+      if (!broken.some((entry) => entry.id === id) && !sessions.some(({ ref }) => ref.id === id))
+        broken.push({ id, reason: "先前记录已损坏" });
+    return recoveryState(
+      root,
+      projectId,
+      disk,
+      sessions,
+      sessions,
+      ["工作区恢复记录不完整，请明确选择可用会话。"],
+      broken,
+      false,
+    );
   }
   const selectedSession = sessions.find(({ ref }) => ref.id === selected?.id);
   if (branches.length) {
     const options = sessions.filter(({ ref }) => ref.id !== previous?.id);
     return recoveryState(
+      root,
+      projectId,
       disk,
       sessions,
       options,
@@ -353,6 +434,7 @@ async function inspect(root: string, projectId: string, ignore?: string): Promis
     options: [],
     blocked: false,
     damaged: false,
+    broken: [],
     recovery: selectedSession ? { status: "ready", layout: selectedSession.record.layout } : { status: "fresh" },
   };
 }
@@ -373,8 +455,19 @@ function pointer(
   branches: SessionRef[],
   retained: SessionRef[],
   diagnostic: Pointer["diagnostic"] = null,
+  damagedSessions: string[] = [],
 ): Pointer {
-  return { formatVersion: 1, projectId, generation: randomUUID(), selected, previous, branches, retained, diagnostic };
+  return {
+    formatVersion: 1,
+    projectId,
+    generation: randomUUID(),
+    selected,
+    previous,
+    branches,
+    retained,
+    diagnostic,
+    ...(damagedSessions.length ? { damagedSessions } : {}),
+  };
 }
 
 function uniqueRefs(refs: SessionRef[]) {
@@ -389,21 +482,28 @@ async function commitPointer(root: string, projectId: string, state: State, next
   const directory = await ensureManagedDirectory(root, workspaceDirectory);
   await atomicJson(path.join(directory, "current.json"), next, async () => {
     await assertProject(root, projectId);
-    const observed = await inspect(root, projectId, candidate?.ref.id);
+    const observed = await inspect(root, projectId, candidate?.ref.id, false);
     if (observed.base !== state.base) throw new BaselineChanged("工作区恢复指针在提交前已变化。");
     if (observed.blocked) throw new Error("工作区恢复指针路径不可安全访问。");
     if (candidate) await loadSession(root, projectId, candidate.ref.id, candidate.ref);
   });
 }
 
-async function createSession(root: string, projectId: string, layout: WorkspaceLayout): Promise<Session> {
+async function createSession(
+  root: string,
+  projectId: string,
+  { drafts, ...layout }: WorkspaceLayout,
+  previous: DraftEntry[],
+): Promise<Session> {
   const id = randomUUID();
+  const planned = drafts === undefined ? undefined : planDrafts(projectId, id, drafts);
   const record: SessionRecord = {
-    formatVersion: 1,
+    formatVersion: drafts === undefined ? 1 : 2,
     projectId,
     sessionId: id,
     savedAt: new Date().toISOString(),
     layout,
+    ...(planned === undefined ? {} : { drafts: planned.map(({ ref }) => ref) }),
   };
   const envelope = { ...record, contentSha256: digest(JSON.stringify(record)) };
   if (Buffer.byteLength(JSON.stringify(envelope, null, 2) + "\n") > budget)
@@ -411,11 +511,17 @@ async function createSession(root: string, projectId: string, layout: WorkspaceL
   const parent = await ensureManagedDirectory(root, sessionsDirectory);
   const directory = path.join(parent, id);
   await fs.mkdir(directory);
+  if (planned !== undefined) await writeDrafts(root, id, planned, previous);
   await atomicJson(path.join(directory, "layout.json"), envelope);
   return loadSession(root, projectId, id);
 }
 
 async function collectPrevious(root: string, projectId: string, next: Pointer, obsolete: SessionRef) {
+  if (
+    [next.selected, next.previous, ...next.branches, ...next.retained].some((ref) => ref?.id === obsolete.id) ||
+    next.damagedSessions?.includes(obsolete.id)
+  )
+    return;
   try {
     await assertProject(root, projectId);
     const disk = await readPointer(root, projectId);
@@ -423,9 +529,19 @@ async function collectPrevious(root: string, projectId: string, next: Pointer, o
     const relative = sessionsDirectory + "/" + obsolete.id;
     const directory = await managedEntry(root, relative, true);
     if (!directory) return;
-    const names = await fs.readdir(directory.file);
-    if (names.length !== 1 || names[0] !== "layout.json") return;
-    await loadSession(root, projectId, obsolete.id, obsolete);
+    const session = await loadSession(root, projectId, obsolete.id, obsolete);
+    const names = (await fs.readdir(directory.file)).sort();
+    if (!isDeepStrictEqual(names, session.entries.length ? ["drafts", "layout.json"] : ["layout.json"])) return;
+    if (session.entries.length) {
+      const drafts = await knownDraftFiles(root, obsolete.id, session.entries);
+      if (!drafts) return;
+      for (const draft of drafts) {
+        await fs.unlink(path.join(draft, "payload.json"));
+        await fs.unlink(path.join(draft, "record.json"));
+        await fs.rmdir(draft);
+      }
+      await fs.rmdir(path.join(directory.file, "drafts"));
+    }
     await fs.unlink(path.join(directory.file, "layout.json"));
     await fs.rmdir(directory.file);
   } catch {
@@ -438,19 +554,27 @@ export async function saveWorkspace(
   projectId: string,
   base: string | null,
   layout: WorkspaceLayout,
-  onSnapshotWritten?: () => void | Promise<void>,
+  onSnapshotWritten?: (id: string) => void | Promise<void>,
+  writer?: WorkspaceWriter,
 ): Promise<Result> {
+  const ownBranch = writer?.workspaceBranch;
   await assertProject(root, projectId);
-  const normalized = validateLayout(JSON.parse(JSON.stringify(validateLayout(layout))) as unknown);
+  const { drafts, ...rest } = validateLayout(layout);
+  const normalized = {
+    ...validateLayout(JSON.parse(JSON.stringify(rest)) as unknown),
+    ...(drafts === undefined ? {} : { drafts }),
+  };
   const initial = await inspect(root, projectId);
   if (initial.blocked) throw new Error("工作区恢复路径不可安全访问。");
   if (base === initial.base) {
-    if (initial.recovery.status === "choose") return result(initial);
+    if (initial.recovery.status === "choose" && !ownBranch) return result(initial);
     if (initial.recovery.status === "ready" && isDeepStrictEqual(initial.recovery.layout, normalized))
       return result(initial);
   }
-  const candidate = await createSession(root, projectId, normalized);
-  await onSnapshotWritten?.();
+  const selectedId = initial.disk.status === "valid" ? initial.disk.pointer.selected?.id : undefined;
+  const selectedSession = initial.sessions.find(({ ref }) => ref.id === (ownBranch?.current ?? selectedId));
+  const candidate = await createSession(root, projectId, normalized, selectedSession?.entries ?? []);
+  await onSnapshotWritten?.(candidate.ref.id);
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const state = attempt === 0 ? initial : await inspect(root, projectId, candidate.ref.id);
@@ -459,15 +583,25 @@ export async function saveWorkspace(
     const selected = state.sessions.find(({ ref }) => ref.id === current?.selected?.id)?.ref ?? null;
     const previous = state.sessions.find(({ ref }) => ref.id === current?.previous?.id)?.ref ?? null;
     const competing = state.base !== base || state.recovery.status === "choose";
+    const replaced = state.base === base ? current?.branches.find((ref) => ref.id === ownBranch?.current) : undefined;
+    const obsolete = replaced
+      ? current?.retained.find((ref) => ref.id === ownBranch?.previous && !state.broken.some(({ id }) => id === ref.id))
+      : undefined;
     let next: Pointer;
     if (competing) {
-      const options = state.recovery.status === "choose" ? state.options : [];
+      const options = state.options.filter(({ ref }) => ref.id !== replaced?.id && ref.id !== obsolete?.id);
       const branches = uniqueRefs([...options.map(({ ref }) => ref), candidate.ref]).filter(
         (ref) => ref.id !== selected?.id,
       );
       const fallback = previous && selected && !branches.some((ref) => ref.id === previous.id) ? previous : null;
-      const retained = archived(state).filter((ref) => !branches.some((branch) => branch.id === ref.id));
-      next = pointer(projectId, selected, fallback, branches, retained, state.damaged ? "damaged" : null);
+      const damagedLayouts = state.broken.flatMap(({ layoutRef }) => (layoutRef ? [layoutRef] : []));
+      const retained = uniqueRefs([...archived(state), ...damagedLayouts]).filter(
+        (ref) => ref.id !== obsolete?.id && !branches.some((branch) => branch.id === ref.id),
+      );
+      if (replaced) retained.push(replaced);
+      next = pointer(projectId, selected, fallback, branches, retained, state.damaged ? "damaged" : null, [
+        ...new Set(state.broken.map(({ id }) => id)),
+      ]);
     } else {
       next = pointer(projectId, candidate.ref, selected, [], archived(state));
     }
@@ -477,8 +611,17 @@ export async function saveWorkspace(
       if (error instanceof BaselineChanged) continue;
       throw error;
     }
+    const saved = await inspect(root, projectId);
+    if (
+      saved.disk.status !== "valid" ||
+      !isDeepStrictEqual(saved.disk.pointer, next) ||
+      !saved.sessions.some(({ ref }) => ref.id === candidate.ref.id)
+    )
+      throw new Error("没有找到刚保存的工作区，请保留当前输入并重试。");
+    if (writer) writer.workspaceBranch = competing ? { current: candidate.ref.id, previous: replaced?.id } : undefined;
     if (!competing && previous) await collectPrevious(root, projectId, next, previous);
-    return result(await inspect(root, projectId));
+    if (obsolete) await collectPrevious(root, projectId, next, obsolete);
+    return result(saved);
   }
   throw new Error("工作区恢复指针持续变化，已保留完整待选会话，请重新打开工程。");
 }

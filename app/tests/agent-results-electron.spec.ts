@@ -250,6 +250,49 @@ test("Agent 精解、记忆卡片与临时文件按实际路径入卡，无法�
   }
 });
 
+test("关闭冲突笔记再重启，成果卡读取草稿且 Agent 不能覆盖", async () => {
+  test.setTimeout(90000);
+  const { requests, close } = await model([save("原始观察"), { path: note }, save("Agent 追加")]);
+  try {
+    const { root, file } = await setup();
+    await select();
+    await send();
+    await expect(approval()).toContainText(note, { timeout: 30000 });
+    await button("仅允许这一次").click();
+    await done(requests, 1);
+    const before = await fs.readFile(file, "utf8");
+    await card().locator("summary").click();
+    await card().locator(".tool-file").click();
+    await button("编辑").click();
+    const editor = page.locator(".markdown-editor .cm-content");
+    await editor.press("Control+Home");
+    const prefix = "# 恢复中的草稿\n\n";
+    await page.keyboard.insertText(prefix);
+    await fs.writeFile(file, "外部内容");
+    await expect(button("查看双方内容")).toBeVisible();
+    await button("关闭 发现.md").click();
+    await button("保留并关闭").click();
+    await expect(button("找回草稿 · " + note)).toBeVisible();
+    await desktop.close();
+    await launch();
+    await open(root);
+    await expect(page.locator(".full-reader").getByRole("button", { name: /恢复中的草稿 笔记/ })).toBeVisible();
+    await select();
+    await send();
+    await expect(approval()).toContainText("Agent 追加", { timeout: 30000 });
+    await button("仅允许这一次").click();
+    await done(requests, 3);
+    await expect(card()).toHaveAttribute("data-status", "error");
+    await expect(card().locator(".tool-output")).toContainText("草稿");
+    expect(await fs.readFile(file, "utf8")).toBe("外部内容");
+    await button("找回草稿 · " + note).click();
+    await expect(page.getByLabel("我的未保存内容")).toHaveValue(prefix + before);
+    await expect(page.getByLabel("当前磁盘内容")).toHaveValue("外部内容");
+  } finally {
+    close();
+  }
+});
+
 test("Agent 更新时保护同一文件的未保存输入，禁止绕过本轮读取", async () => {
   test.setTimeout(90000);
   const { requests, close } = await model([save("已有内容"), save("跳过读取"), { path: note }, save("Agent 新段")]);

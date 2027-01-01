@@ -39,7 +39,8 @@ export async function createAnchorLink(command: Extract<ProjectQuery, { type: "c
 
 async function currentDocument(root: string, expectedRevision?: string) {
   const revisionId = await readCurrentRevisionId(root);
-  if (!revisionId || (expectedRevision && expectedRevision !== revisionId)) throw new Error("正文已更新，请重新定位。");
+  if (expectedRevision && expectedRevision !== revisionId) throw new Error("正文已更新，请刷新工程后查看关联成果。");
+  if (!revisionId) throw new Error("正文已更新，请重新定位。");
   const { documents, tombstones: retired } = await readCurrentContent(root, revisionId);
   const tree = documents.document;
   const tombstones = new Map(retired.map((entry) => [`${entry.nodeType}:${entry.nodeId}`, entry]));

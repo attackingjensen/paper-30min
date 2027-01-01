@@ -24,6 +24,7 @@ import type {
   SourceSnapshotRecord,
 } from "../src/shared/contracts";
 import type { DocumentTree } from "../src/shared/document/tree";
+import { openWorkspace } from "../src/main/workspace-store";
 import { absHtml } from "./fixtures/arxiv-abs";
 import { latexmlDocument } from "./fixtures/arxiv-latexml";
 
@@ -236,10 +237,11 @@ async function conflictCount(host: Locator): Promise<number> {
   return count;
 }
 
-async function getUpdate() {
+async function getUpdate(scope: Page | Locator = page) {
   const before = requests.length;
-  await readerAction(page, "检查来源更新");
-  const result = page.locator(".reader-update-status");
+  await scope.getByRole("toolbar", { name: "内容操作" }).getByRole("button", { name: "更多操作" }).click();
+  await page.getByRole("menuitem", { name: "检查来源更新" }).click();
+  const result = scope.locator(".reader-update-status");
   await expect(result).toContainText(`${ID}v1`);
   const get = result.getByRole("button", { name: `获取 ${ID}v2` });
   await expect(get).toBeEnabled();
@@ -498,4 +500,165 @@ test("reader 冲突宿主：发布前 current 被推进时拒绝，解决结果�
   const current = await query<ProjectCoreSnapshot>({ type: "coreOpen", root });
   expect(current.currentRevision?.revisionId).toBe(advanced.revisionId);
   await expect(reader).toContainText("local rewrite");
+  await desktop.close();
+  await launch();
+  await openFolder(root);
+  await page.getByRole("button", { name: /继续处理来源冲突/ }).click();
+  const stale = page.getByRole("dialog", { name: "来源冲突草稿无法直接恢复" });
+  await expect(stale).toContainText("保留本地正文");
+  await expect(stale.getByLabel("原来源候选").first()).toHaveValue(/source rewrite/);
+  await expect(page.getByRole("button", { name: "发布候选为新 current" })).toHaveCount(0);
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+    advanced.revisionId,
+  );
+});
+
+test("B7 来源冲突取消、保留、重开与明确放弃，均不改当前正文", async () => {
+  const { root, edited } = await conflictedProject("来源草稿");
+  await openFolder(root);
+  await getUpdate();
+  const host = () => page.locator(".conflict-host");
+  await host().getByRole("button", { name: "采用 candidate" }).first().click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "继续编辑" }).click();
+  await expect(host().getByRole("button", { name: "采用 candidate", pressed: true }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "保留并关闭" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(host()).toHaveCount(0);
+  await desktop.close();
+  await launch();
+  await openFolder(root);
+  const resume = page.getByRole("button", { name: /继续处理来源冲突/ });
+  await resume.click();
+  await expect(host().getByRole("button", { name: "采用 candidate", pressed: true }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
+  await expect(resume).toHaveCount(0);
+  await getUpdate();
+  await expect(host().locator(".conflict-state").first()).toHaveText("未解决");
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+    edited.revisionId,
+  );
+});
+
+for (const closeWith of ["返回阅读", "保留并关闭", "放弃并关闭"]) {
+  test(`B7 来源冲突${closeWith}保存失败时保留本视图选择供取回和重试`, async () => {
+    const { root, edited } = await conflictedProject("来源草稿保存失败");
+    await openFolder(root);
+    await getUpdate();
+    const host = page.locator(".conflict-host");
+    const item = host.locator(".conflict-item").first();
+    const current = item.getByRole("button", { name: "保留 current" });
+    const candidate = item.getByRole("button", { name: "采用 candidate" });
+    const conflictId = await item.getAttribute("data-conflict-id");
+    if (!conflictId) throw new Error("没有可解决的冲突");
+    async function recordedChoice() {
+      const { recovery } = await openWorkspace(root, edited.projectId);
+      if (recovery.status !== "ready") return "not-ready";
+      const draft = recovery.layout.drafts?.find(({ kind }) => kind === "source");
+      return draft && (JSON.parse(draft.payload) as { resolutions: Record<string, string> }).resolutions[conflictId!];
+    }
+    async function closePreview() {
+      if (closeWith !== "返回阅读") await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: closeWith, exact: true }).click();
+    }
+
+    await current.click();
+    await expect(current).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(recordedChoice).toBe("current");
+    const workspace = path.join(root, ".paper30min/workspace");
+    const pointer = path.join(workspace, "current.json");
+    const sessions = path.join(workspace, "sessions");
+    const backup = path.join(workspace, "sessions-backup");
+    const previous = await fs.readFile(pointer, "utf8");
+    await fs.rename(sessions, backup);
+    await fs.writeFile(sessions, "workspace blocked");
+    try {
+      await candidate.click();
+      await expect(candidate).toHaveAttribute("aria-pressed", "true");
+      await closePreview();
+      await expect(host).toBeVisible();
+      await expect(host.getByRole("alert")).toContainText("保存来源冲突草稿失败");
+      await expect(candidate).toHaveAttribute("aria-pressed", "true");
+      const payload = host.getByLabel("来源冲突草稿");
+      await expect(payload).toHaveValue(/source rewrite/);
+      expect(JSON.parse(await payload.inputValue())).toMatchObject({ resolutions: { [conflictId]: "candidate" } });
+      await expect(host.getByRole("button", { name: "复制草稿" })).toBeEnabled();
+      expect(await fs.readFile(pointer, "utf8")).toBe(previous);
+    } finally {
+      await fs.unlink(sessions);
+      await fs.rename(backup, sessions);
+    }
+    if (closeWith !== "放弃并关闭") expect(await recordedChoice()).toBe("current");
+    await closePreview();
+    await expect(host).toHaveCount(0);
+    await expect.poll(recordedChoice).toBe(closeWith === "放弃并关闭" ? undefined : "candidate");
+    await desktop.close();
+    await launch();
+    await openFolder(root);
+    if (closeWith === "放弃并关闭") {
+      await expect(page.getByRole("button", { name: /继续处理来源冲突/ })).toHaveCount(0);
+      await getUpdate();
+    } else await page.getByRole("button", { name: /继续处理来源冲突/ }).click();
+    const reopened = page.locator(".conflict-host");
+    await expect(reopened).toBeVisible({ timeout: 30000 });
+    await expect(
+      reopened.locator(`[data-conflict-id="${conflictId}"]`).getByRole("button", { name: "采用 candidate" }),
+    ).toHaveAttribute("aria-pressed", closeWith === "放弃并关闭" ? "false" : "true");
+    expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+      edited.revisionId,
+    );
+  });
+}
+
+test("B7 双视图独立保留来源选择，明确放弃一份后重启仍可恢复另一份", async () => {
+  const { root, edited } = await conflictedProject("双视图来源草稿");
+  await openFolder(root);
+  const left = () => page.getByRole("region", { name: "左侧窗格" });
+  const right = () => page.getByRole("region", { name: "右侧窗格" });
+  const resume = (pane: Locator) => pane.getByRole("button", { name: /继续处理来源冲突/ });
+  const host = page.locator(".conflict-host");
+  await getUpdate();
+  await host.getByRole("button", { name: "保留 current" }).first().click();
+  await expect(host.getByRole("button", { name: "保留 current", pressed: true }).first()).toBeVisible();
+  await host.getByRole("button", { name: "返回阅读" }).click();
+  await expect(host).toHaveCount(0);
+  await left().getByRole("toolbar", { name: "内容操作" }).getByRole("button", { name: "更多操作" }).click();
+  await page.getByRole("menuitem", { name: "在新视图中打开" }).click();
+  await expect(right().locator(".full-reader")).toContainText("local rewrite");
+  await expect(resume(right())).toHaveCount(0);
+  await getUpdate(right());
+  await expect(host.locator(".conflict-state").first()).toHaveText("未解决");
+  await host.getByRole("button", { name: "采用 candidate" }).first().click();
+  await expect(host.getByRole("button", { name: "采用 candidate", pressed: true }).first()).toBeVisible();
+  async function choices() {
+    const { recovery } = await openWorkspace(root, edited.projectId);
+    return recovery.status === "ready"
+      ? recovery.layout.drafts
+          ?.filter(({ kind }) => kind === "source")
+          .map(({ payload }) =>
+            Object.values((JSON.parse(payload) as { resolutions: Record<string, string> }).resolutions).join(","),
+          )
+          .sort()
+      : null;
+  }
+  await expect.poll(choices).toEqual(["candidate", "current"]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
+  await expect(host).toHaveCount(0);
+  await expect(resume(right())).toHaveCount(0);
+  await expect(resume(left())).toBeVisible();
+  await expect.poll(choices).toEqual(["current"]);
+  await desktop.close();
+  await launch();
+  await openFolder(root);
+  await expect(resume(right())).toHaveCount(0);
+  await resume(left()).click();
+  await expect(
+    page.locator(".conflict-host").getByRole("button", { name: "保留 current", pressed: true }).first(),
+  ).toBeVisible();
+  expect((await query<ProjectCoreSnapshot>({ type: "coreOpen", root })).currentRevision?.revisionId).toBe(
+    edited.revisionId,
+  );
 });

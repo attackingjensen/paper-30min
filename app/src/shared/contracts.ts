@@ -843,6 +843,7 @@ export interface ProjectChangeBatch {
 }
 
 export interface Desktop {
+  watchWindowClose(flush: () => Promise<boolean>): () => void;
   guardResultWrite(guard: (root: string, path: string, reserve: boolean) => boolean): () => void;
   parsing<T>(command: ParsingCommand): Promise<T>;
   agent<T>(command: AgentCommand): Promise<T>;

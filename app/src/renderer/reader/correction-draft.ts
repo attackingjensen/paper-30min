@@ -1,3 +1,4 @@
+import type { SourceDraft } from "./source-draft";
 import { blockUnits } from "../../shared/document/anchor";
 import {
   unitEditText,
@@ -154,6 +155,9 @@ export function draftPreview(
 }
 
 export class CorrectionDrafts {
+  constructor(readonly view: string) {}
+  readonly sources = new Map<string, SourceDraft>();
+  readonly ids = new Map<string, string>();
   private readonly drafts = new Map<string, CorrectionDraft>();
   private readonly listeners = new Set<() => void>();
   private active: string | null = null;
@@ -172,16 +176,23 @@ export class CorrectionDrafts {
   targets() {
     return this.drafts.keys();
   }
+  changeSource(revision: string, draft?: SourceDraft) {
+    if (draft) this.sources.set(revision, draft);
+    else this.sources.delete(revision);
+    for (const listener of this.listeners) listener();
+  }
   select(id: string | null) {
     this.active = id;
     for (const listener of this.listeners) listener();
   }
   save(id: string, draft: CorrectionDraft) {
+    if (!this.ids.has(id)) this.ids.set(id, crypto.randomUUID());
     this.drafts.set(id, draft);
     for (const listener of this.listeners) listener();
   }
   discard(id: string) {
     this.drafts.delete(id);
+    this.ids.delete(id);
     this.select(this.active === id ? null : this.active);
   }
 }

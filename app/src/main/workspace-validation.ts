@@ -1,9 +1,17 @@
 import Schema from "typebox/schema";
 import { DocumentAnchorSchema } from "../shared/document/anchor.js";
-import { readingProjection, type WorkspaceLayout } from "../shared/workspace.js";
+import { readingProjection, type WorkspaceDraft, type WorkspaceLayout } from "../shared/workspace.js";
 import { relativePath, validateReading } from "./reading-state.js";
 
 const anchorSchema = Schema.Compile(DocumentAnchorSchema);
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export const draftBudget = 64 * 1024 * 1024;
+export const sessionDraftBudget = 128 * 1024 * 1024;
+
+export function validUuid(value: unknown): value is string {
+  return typeof value === "string" && uuid.test(value);
+}
 
 function objectValue(value: unknown): Record<string, unknown> {
   if (
@@ -50,8 +58,51 @@ function pdfPosition(value: unknown) {
   fields(value, ["page", "x", "y", "zoom"], ["scrollStrategy", "spreadMode", "rotation"]);
 }
 
+export function validateDraftMetadata(value: unknown): Omit<WorkspaceDraft, "payload"> {
+  const draft = fields(value, ["id", "kind", "title"], ["tab"]);
+  if (
+    !validUuid(draft.id) ||
+    (draft.kind !== "correction" && draft.kind !== "source" && draft.kind !== "markdown") ||
+    typeof draft.title !== "string" ||
+    (draft.tab !== undefined && !safeKey(draft.tab))
+  )
+    throw new Error("工作区草稿标识、类型或页签无效。");
+  return { id: draft.id, kind: draft.kind, title: draft.title, ...(draft.tab === undefined ? {} : { tab: draft.tab }) };
+}
+
+export function validateDraftPayload(payload: unknown): string {
+  if (typeof payload !== "string" || Buffer.byteLength(payload) > draftBudget || !payload.isWellFormed())
+    throw new Error("工作区单份草稿超过 64 MiB 写入预算或格式无效。");
+  let value: Record<string, unknown>;
+  try {
+    value = objectValue(JSON.parse(payload) as unknown);
+  } catch {
+    throw new Error("工作区草稿载荷必须为有效的 JSON 对象。");
+  }
+  if (typeof value.version !== "number" || !Number.isSafeInteger(value.version) || value.version < 1)
+    throw new Error("工作区草稿版本无效。");
+  return payload;
+}
+
+function validateDrafts(value: unknown, tabs: ReadonlySet<string>): WorkspaceDraft[] {
+  if (!Array.isArray(value)) throw new Error("工作区草稿列表无效。");
+  const seen = new Set<string>();
+  let bytes = 0;
+  return Array.from(value, (entry: unknown) => {
+    const { payload, ...metadata } = fields(entry, ["id", "kind", "title", "payload"], ["tab"]);
+    const draft = validateDraftMetadata(metadata);
+    if (seen.has(draft.id) || (draft.tab !== undefined && !tabs.has(draft.tab)))
+      throw new Error("工作区草稿标识重复或页签不存在。");
+    seen.add(draft.id);
+    const content = validateDraftPayload(payload);
+    bytes += Buffer.byteLength(content) + Buffer.byteLength(JSON.stringify(draft));
+    if (bytes > sessionDraftBudget) throw new Error("工作区草稿总量超过 128 MiB 写入预算。");
+    return { ...draft, payload: content };
+  });
+}
+
 export function validateLayout(value: unknown): WorkspaceLayout {
-  const layout = fields(value, ["panes", "focused", "ratio", "recent", "pdf", "pdfViews", "reader"]);
+  const layout = fields(value, ["panes", "focused", "ratio", "recent", "pdf", "pdfViews", "reader"], ["drafts"]);
   if (
     !Array.isArray(layout.panes) ||
     layout.panes.length < 1 ||
@@ -136,5 +187,7 @@ export function validateLayout(value: unknown): WorkspaceLayout {
 
   const validated = value as WorkspaceLayout;
   validateReading(readingProjection(validated));
-  return validated;
+  return layout.drafts === undefined
+    ? validated
+    : { ...validated, drafts: validateDrafts(layout.drafts, new Set(tabs.keys())) };
 }

@@ -280,6 +280,7 @@ test("真实成果查询跨多次正文修订识别选区内每个已退役的�
         { type: "unit-delete", unitId: ids.secondUnit, expected: unitLogicalText(tree, ids.secondUnit) },
       ],
     });
+    await expect(scan(revisionId)).rejects.toThrow("正文已更新，请刷新工程后查看关联成果。");
     await expect(resolve(movedUrl)).resolves.toMatchObject({ anchor: moved, revisionId: next.revisionId });
     await expect(resolve(sentenceUrl)).resolves.toMatchObject({ anchor: sentenceSpan });
     await expect(resolve(paragraphUrl)).rejects.toThrow("原文已删除");

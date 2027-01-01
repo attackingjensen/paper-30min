@@ -1,14 +1,16 @@
-// 来源候选冲突宿主（SPEC-reader §9，paper-30min-qa3.4）：候选与 current 明确区分；
-// 冲突按原文阅读顺序逐项呈现 base/current/candidate，显式选择保留哪一方；
-// 未解决计数始终可见，全部解决后才可发布；发布前主进程复核 baseRevision。
-// 解决状态经 coreCandidateResolve 落盘；发布成功后 reader 按新 changeset 恢复。
 import { useMemo, useState } from "react";
-import type { DocumentMergeResult, MergeConflict } from "../../shared/document/merge";
+import {
+  resolveDocumentMergeConflict,
+  type DocumentMergeResult,
+  type MergeConflict,
+} from "../../shared/document/merge";
 import { createDocumentChangeset, documentNodeExcerpt } from "../../shared/document/changeset";
 import type { DocumentTree } from "../../shared/document/tree";
 import type { ImportDiagnostic } from "../../shared/arxiv";
 import type { ArxivUpdatePublishCommandResult, ProjectRevisionRecord } from "../../shared/contracts";
 import { Button } from "../ui/Button";
+import { CopyDraft } from "../DraftDialogs";
+import { snapshotText, type SourceDraft } from "./source-draft";
 import { Dialog } from "../ui/Dialog";
 import { EmptyState, InlineMessage } from "../ui/Feedback";
 
@@ -63,56 +65,6 @@ function conflictOrder(positions: Map<string, number>, tree: DocumentTree, confl
     }
   }
   return best;
-}
-
-/** 单元快照的可读文本：句子按阅读顺序拼接，atom 用显示文本。 */
-function snapshotText(value: unknown, tree: DocumentTree | null): string {
-  if (value === null || value === undefined) return "（该方不存在此内容）";
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map((entry) => snapshotText(entry, tree)).join("\n");
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    // unit 快照：sentences 数组含 content。
-    if (Array.isArray(record.sentences)) {
-      return (record.sentences as Array<Record<string, unknown>>)
-        .map((sentence) => {
-          const content = sentence.content;
-          if (!Array.isArray(content)) return "";
-          return (content as Array<Record<string, unknown>>)
-            .map((part) =>
-              part.kind === "text"
-                ? String(part.text ?? "")
-                : part.kind === "atom" && part.content && typeof part.content === "object"
-                  ? String((part.content as Record<string, unknown>).text ?? "")
-                  : "",
-            )
-            .join("");
-        })
-        .join(" ");
-    }
-    // 块快照：figure 资产或 unit 引用。
-    if (record.kind === "figure") {
-      const asset = record.asset as Record<string, unknown> | null;
-      return asset ? `图片资产 ${String(asset.path)}（${String(asset.mime)}）` : "（无资产）";
-    }
-    if (record.kind === "unit" && typeof record.unitId === "string" && tree) {
-      const unit = tree.units[record.unitId];
-      if (unit)
-        return unit.sentenceIds
-          .map((sentenceId) => {
-            const sentence = tree.sentences[sentenceId];
-            return sentence.content
-              .map((part) => (part.kind === "text" ? part.text : tree.atoms[part.atomId].text))
-              .join("");
-          })
-          .join(" ");
-    }
-    if (typeof record.title === "string") return `章节「${record.title}」`;
-    if (typeof record.text === "string") return record.text;
-    if (typeof record.path === "string") return String(record.path);
-    return JSON.stringify(value, null, 1).slice(0, 600);
-  }
-  return String(value);
 }
 
 function AssetPreview({
@@ -239,14 +191,15 @@ export function ConflictHost({
   baselineError,
   currentTree,
   onChange,
+  failedDraft,
   onClose,
   onPublished,
 }: SourcePreview & {
   root: string;
   currentTree: DocumentTree;
-  /** 解决状态提升到 reader：revision 重读不重置已落盘的解决结果。 */
   onChange: (next: Partial<Pick<SourcePreview, "candidate" | "baselineError">>) => void;
-  onClose: () => void;
+  failedDraft?: SourceDraft;
+  onClose: (mode: "return" | "dismiss") => Promise<void>;
   onPublished: (revisionId: string) => void;
 }) {
   const state = candidate;
@@ -265,26 +218,26 @@ export function ConflictHost({
   }, [state.conflicts, currentTree]);
   const unresolved = ordered.filter((conflict) => !state.resolutions[conflict.id]);
 
-  async function resolve(conflictId: string, choice: "current" | "candidate") {
-    setBusy(true);
+  function resolve(conflictId: string, choice: "current" | "candidate") {
     setError("");
     try {
-      const next = await desktop.invoke<CandidateSummary>({
-        type: "coreCandidateResolve",
-        root,
-        revisionId: state.revisionId,
-        conflictId,
-        choice,
-      });
-      onChange({ candidate: next });
+      onChange({ candidate: { ...state, ...resolveDocumentMergeConflict(state, conflictId, choice) } });
     } catch (e) {
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
+      setError((e as Error).message);
+    }
+  }
+
+  async function close(mode: "return" | "dismiss") {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onClose(mode);
     } finally {
       setBusy(false);
     }
   }
-
   async function publish() {
+    const resolutions = state.conflicts.map(({ id }) => ({ conflictId: id, choice: state.resolutions[id] }));
     setBusy(true);
     setError("");
     try {
@@ -295,7 +248,7 @@ export function ConflictHost({
           revisionId: state.revisionId,
           parseBatchId: source.parseBatchId,
           baseRevision: state.baseRevision,
-          resolutions: Object.entries(state.resolutions).map(([conflictId, choice]) => ({ conflictId, choice })),
+          resolutions,
         });
         onPublished(revision.revisionId);
         return;
@@ -305,6 +258,7 @@ export function ConflictHost({
         root,
         revisionId: state.revisionId,
         sourceSnapshotId: state.sourceSnapshotId,
+        resolutions,
         baseRevision: state.baseRevision,
       });
       if (!result.ok) {
@@ -324,7 +278,13 @@ export function ConflictHost({
   }
 
   return (
-    <Dialog open title="预览来源更新" className="source-candidate-dialog" allowDismiss={!busy} onClose={onClose}>
+    <Dialog
+      open
+      title="预览来源更新"
+      className="source-candidate-dialog"
+      allowDismiss={!busy}
+      onClose={() => void close("dismiss")}
+    >
       <section className="conflict-host" aria-label="来源候选冲突">
         <header className="conflict-header">
           <strong>{source.kind === "pdf" ? source.label : "arXiv " + source.canonicalId}</strong>
@@ -333,7 +293,7 @@ export function ConflictHost({
             <code>{state.sourceSnapshotId.slice(0, 8)}</code> · 候选 <code>{state.revisionId.slice(0, 8)}</code>
             。查看和处理冲突不会替换正文。
           </p>
-          <Button type="button" disabled={busy} onClick={onClose}>
+          <Button type="button" disabled={busy} onClick={() => void close("return")}>
             返回阅读
           </Button>
         </header>
@@ -357,6 +317,19 @@ export function ConflictHost({
         {error && (
           <InlineMessage variant="error" className="conflict-error">
             {error}
+          </InlineMessage>
+        )}
+        {failedDraft && (
+          <InlineMessage variant="error" className="conflict-error">
+            <p>保存来源冲突草稿失败。选择仍保留在本视图，可复制草稿或重试关闭。</p>
+            <CopyDraft
+              draft={{
+                id: failedDraft.id,
+                title: "来源冲突草稿",
+                kind: "source",
+                payload: JSON.stringify(failedDraft),
+              }}
+            />
           </InlineMessage>
         )}
         <ol className="conflict-list">
@@ -405,7 +378,7 @@ export function ConflictHost({
                     type="button"
                     disabled={busy || !!baselineError || choice === "current"}
                     aria-pressed={choice === "current"}
-                    onClick={() => void resolve(conflict.id, "current")}
+                    onClick={() => resolve(conflict.id, "current")}
                   >
                     保留 current
                   </Button>
@@ -413,7 +386,7 @@ export function ConflictHost({
                     type="button"
                     disabled={busy || !!baselineError || choice === "candidate"}
                     aria-pressed={choice === "candidate"}
-                    onClick={() => void resolve(conflict.id, "candidate")}
+                    onClick={() => resolve(conflict.id, "candidate")}
                   >
                     采用 candidate
                   </Button>

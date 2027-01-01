@@ -68,8 +68,7 @@ test("解析设置加密保存 Token，损坏配置可清除恢复", async () =>
   await expect(page.getByRole("status")).toContainText("解析配置已保存");
 });
 
-test("窗口关闭保护保留草稿，测试清理自动放弃临时编辑", async () => {
-  await create(fixture, path.join(sandbox, "projects"));
+async function editReadOnlyNote() {
   const root = path.join(sandbox, "projects/研究工程");
   const note = path.join(root, "notes/关闭.md");
   const original = "# 原始内容\n";
@@ -82,6 +81,12 @@ test("窗口关闭保护保留草稿，测试清理自动放弃临时编辑", as
   await fs.chmod(note, 0o444);
   await editor.pressSequentially("未保存草稿");
   await expect(page.getByRole("alert")).toContainText("保存失败");
+  return { note, original, editor };
+}
+
+test("窗口关闭保护保留草稿，测试清理自动放弃临时编辑", async () => {
+  await openLegacyProject(fixture, path.join(sandbox, "projects"));
+  const { note, original, editor } = await editReadOnlyNote();
 
   const prompt = await desktop.evaluate(
     ({ BrowserWindow, dialog }) =>
@@ -101,6 +106,22 @@ test("窗口关闭保护保留草稿，测试清理自动放弃临时编辑", as
   expect(desktopProcess.exitCode).toBe(0);
   await fs.chmod(note, 0o666);
   expect(await fs.readFile(note, "utf8")).toBe(original);
+});
+
+test("B7 新版工程关闭窗口后找回只读笔记的最后输入，原文件保持不变", async () => {
+  await create(fixture, path.join(sandbox, "projects"));
+  const { note, original } = await editReadOnlyNote();
+  try {
+    await desktop.close();
+    expect(desktopProcess.exitCode).toBe(0);
+    await launch();
+    await page.getByRole("button", { name: /研究工程/ }).click();
+    await expect(page.getByText(/已恢复未保存的编辑/)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Markdown 源码" })).toContainText("未保存草稿");
+    expect(await fs.readFile(note, "utf8")).toBe(original);
+  } finally {
+    await fs.chmod(note, 0o666);
+  }
 });
 
 async function withDashScope(server: Server, run: () => Promise<void>) {
