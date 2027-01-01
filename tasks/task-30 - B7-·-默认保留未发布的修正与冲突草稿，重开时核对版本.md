@@ -1,15 +1,15 @@
 ---
 id: TASK-30
 title: B7 · 默认保留未发布的修正与冲突草稿，重开时核对版本
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-27T04:22:42Z'
-updated_date: '2027-01-01T03:26:55Z'
+updated_date: '2027-01-01T04:02:49Z'
 field_updated_at:
-  status: '2026-12-29T17:35:11.929Z'
+  status: '2027-01-01T04:02:49.334Z'
   assignee: '2026-12-29T17:35:11.929Z'
-  content: '2027-01-01T03:26:55.107Z'
+  content: '2027-01-01T04:02:49.335Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -86,6 +86,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-30T06:36:14Z'
     checked: {ac: [1, 2, 3, 4]}
+  - at: '2027-01-01T04:02:49Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -138,10 +141,14 @@ PR #240 的 8932bc9b 已通过 GitHub Electron CI（https://github.com/attacking
 独立验证 b7_sync_verifier 已对 3d23d491780fa4ec8ff924c2ead20202e9fe3c64 给出 PASS+NOTES，4/4 验收通过。与 2241218 的真实 Electron 对照复核了两视图输入与版本推进、关闭笔记后审批 save_result、手工替换图与 Agent 候选并存。原图、候选、手工图分别为 31、53、79px。专项首轮 24/25，其中 1 项在故障注入前重命名目录出现 EPERM，最终提交串行复验 6/6 覆盖该例和 5 项修正选区。Ubuntu 与本机非桌面各 807/807 通过。未启用真实模型。
 
 3d23d49 本地完整回归共 807 项非桌面通过，桌面 330 通过、3 项 W2 跳过、1 项旧引用同时匹配打开失败与后台扫描提示。远端 Windows 首轮 330/1/3，Agent 等待审批前受控请求失败，本机同一例共 4 次通过，原提交远端重跑该项也通过。第二轮 Windows 329/2/3，定位到 Markdown 文件放回后后台读盘和点击重试竞争，以及 PDF 翻页中移动窗格时自动缩放采用了中途坐标。调整读取时机验证自动和手动请求，保留所有断言。150ms 滚动延迟对照在修复前连续 3 次退回第一页，改为缩放前完成目标页后连续 4 次停在第二页。后台成果扫描与旧引用操作分别给出刷新或重新定位提示，新增旧版本扫描断言。未放宽质量门槛。
+
+PR #240 已于 2027-01-01 04:01 UTC 合入 main，提交 969431a3f5f78f59cbebaaf188ad7bf16da2e256。合入前确认 main 为 2241218，PR 头为 5082d9f，无冲突、未解决评审和待完成检查。主干文件树与最终验收提交一致（de2f185）。最终增量独立复验 PASS+NOTES，6 项契约、16 项桌面专项通过。对照前版复核 160ms 和 220ms 延迟下跨栏翻页保持第二页，以及自动刷新中的 Markdown 手动重试、原件与换行。此前隔离复验的故障准备临时占用已复测通过。Windows 本机 npm run check:full 通过 807 项非桌面、331 项 Electron，失败和不稳定项均为 0，3 项真实模型按默认配置跳过。依赖审计无高危和严重问题，4 项低或中等风险。
+
+https://github.com/attackingjensen/paper-30min/actions/runs/53082214180 最终通过。Ubuntu 质量检查和 807 项测试通过，Windows 平台 9 项、桌面 331 项通过，3 项真实模型按配置跳过。首轮 Windows 329 项桌面通过，原生对话排队和改名后光标 2 项失败。原提交下两项本机单进程各 3 次、双进程各 6 次通过，保留断言与失败追踪，单独重跑 Windows 作业一次通过。未发起真实模型请求或版本发布。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-原文修正、来源冲突和 Markdown 外改冲突在关闭时默认保留，也可取消或明确放弃。重开、搬迁或中断后先核对版本，旧选择不会自动发布或覆盖外改。写入失败可重试，损坏时保留可取回的内容。独立验收四项通过，PR #240 已就绪，等待合入。
+原文修正、来源冲突和 Markdown 外改冲突在关闭时默认保留，也可取消或明确放弃。重开、搬迁或中断后先核对版本，旧选择不会自动发布或覆盖外改。写入失败可重试，损坏时保留可取回的内容。关掉笔记再重启后，成果卡仍识别未保存输入，Agent 不能覆盖草稿。四项独立验收通过，PR #240 已合入 main（969431a），未发布版本。
 <!-- SECTION:FINAL_SUMMARY:END -->
