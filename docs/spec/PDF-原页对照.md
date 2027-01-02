@@ -2,10 +2,13 @@
 id: doc-11
 title: PDF 原页对照
 created_date: '2026-12-26T04:36:51Z'
+updated_date: '2027-01-02T05:55:58Z'
 labels:
-  - spec
   - pdf-comparison
+  - historical
 ---
+> 历史规格 · 仅供查阅旧实现、验收记录与数据格式。新阅读核心按 decision-11 和 doc-15、doc-31、doc-32、doc-33 执行。
+
 ## 概述
 
 读者将正文与相关 PDF 并排，查看指定段落在原页上的位置，也能从原页回到正文。没有可靠证据时，界面说明能够定位到的最小范围。
