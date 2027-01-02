@@ -2,10 +2,13 @@
 id: doc-4
 title: 从 arXiv 导入与更新
 created_date: '2026-12-26T04:35:00Z'
+updated_date: '2027-01-02T05:55:45Z'
 labels:
-  - spec
   - arxiv-import
+  - historical
 ---
+> 历史规格 · 仅供查阅旧实现、验收记录与数据格式。新阅读核心按 decision-11 和 doc-15、doc-31、doc-32、doc-33 执行。
+
 ## 概述
 
 读者提交 arXiv 编号或链接，获得可离线阅读、能查明版本的结构化全文。没有 PDF 也能完成导入。
