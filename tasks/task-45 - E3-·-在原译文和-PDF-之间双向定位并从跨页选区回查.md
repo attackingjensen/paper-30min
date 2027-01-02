@@ -4,10 +4,10 @@ title: E3 · 在原译文和 PDF 之间双向定位并从跨页选区回查
 status: In Progress
 assignee: []
 created_date: '2027-01-01T13:33:03Z'
-updated_date: '2027-01-02T01:50:11Z'
+updated_date: '2027-01-02T02:17:54Z'
 field_updated_at:
   status: '2027-01-02T01:50:11.847Z'
-  content: '2027-01-02T01:50:11.848Z'
+  content: '2027-01-02T02:17:54.284Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -52,4 +52,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 从 origin/main f3f8c5f（#244）在主工作目录创建 feat/task-45-pdf-navigation，开始 E3。
+
+本地实现：只为可见配对绑定双向导航，按正文版本检查目标；依据 E2 的解析区域、文本区域、页码和候选页导航。主动查找逐页检查所有选区矩形。核对 tmp/validation/task-45/evidence/comparison.png 五张视觉证据，包括第 2 页原文、旋转译文、主动回查、跨页成功和拒绝。重复文本只提供已证实的候选页，不虚构同页多个位置。未做 TASK-46 自动跟随。
 <!-- SECTION:NOTES:END -->
