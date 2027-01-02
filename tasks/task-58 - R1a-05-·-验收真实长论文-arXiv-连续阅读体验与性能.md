@@ -4,9 +4,9 @@ title: R1a-05 · 验收真实长论文 arXiv 连续阅读体验与性能
 status: To Do
 assignee: []
 created_date: '2027-01-02T05:57:31Z'
-updated_date: '2027-01-02T06:46:48Z'
+updated_date: '2027-01-02T06:47:43Z'
 field_updated_at:
-  content: '2027-01-02T06:46:48.820Z'
+  content: '2027-01-02T06:47:43.372Z'
 labels: []
 milestone: m-7
 dependencies:
@@ -27,9 +27,8 @@ decisions:
   - decision-2
   - decision-5
   - decision-11
-  - decision-6
 type: task
-ordinal: 35000
+ordinal: 32500
 workflow_history:
   - at: '2027-01-02T05:57:34Z'
     status: To Do
