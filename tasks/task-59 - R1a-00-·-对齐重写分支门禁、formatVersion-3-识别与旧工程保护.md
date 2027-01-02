@@ -1,13 +1,13 @@
 ---
 id: TASK-59
 title: R1a-00 · 对齐重写分支门禁、formatVersion 3 识别与旧工程保护
-status: Done
+status: In Progress
 assignee: []
 created_date: '2027-01-02T06:47:10Z'
-updated_date: '2027-01-02T12:44:20Z'
+updated_date: '2027-01-02T12:58:40Z'
 field_updated_at:
-  status: '2027-01-02T12:44:20.564Z'
-  content: '2027-01-02T12:44:20.564Z'
+  status: '2027-01-02T12:58:40.897Z'
+  content: '2027-01-02T12:58:40.897Z'
 labels: []
 milestone: m-7
 dependencies: []
@@ -37,6 +37,9 @@ workflow_history:
     from: In Progress
     status: Done
     checked: {ac: [1, 2, 3]}
+  - at: '2027-01-02T12:58:40Z'
+    from: Done
+    status: In Progress
 ---
 
 ## Description
@@ -58,6 +61,8 @@ workflow_history:
 Windows 本地 npm run check:full 通过，非桌面 286 项与 Electron 8 项均通过，零跳过。覆盖 v1/v2 最近项、手选目录、拒绝旧命令、同名新建、联接、来源写入与上传确认中途换清单。依赖审计 4 项低或中危，高危及严重 0。保留原 CI 配置并调整测试名后复验 Windows 筛选 6 项通过，check:fast、check:architecture（102 模块零违规）、format:check、分片脚本 4 项和 git diff --check 通过。validation finish task-59 已执行。
 
 限制：当前桌面只显示论文身份、来源及设置，旧导入、正文、工作台编辑、会话和运行时基准已撤下。TASK-52 接入 arXiv，迁移留到 R5。未调用真实付费服务。提交 PR 时远端 CI 未完成。
+
+PR #245 复核六项意见，补锁争用、暂存清理与列表刷新验证，清理旧基准。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
