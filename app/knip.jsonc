@@ -6,7 +6,6 @@
     "src/main/preload.cts",
     "src/renderer/main.tsx",
     "scripts/quality-gate.mjs",
-    "scripts/runtime-baseline.mjs",
   ],
   "project": ["src/**/*.{ts,tsx,cts,css}", "tests/**/*.ts", "scripts/**/*.mjs", "*.ts"],
   "includeEntryExports": true,

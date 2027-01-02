@@ -9,7 +9,7 @@ test("工程文件发现区分工作区与成果范围，跳过符号链接和�
   const root = path.join(sandbox, "project");
   try {
     const ordinary = ["note.MD", "notes/a.md", "explanations/x.markdown", "memories/y.md", "自建/tmp/z.md"];
-    const managed = ["paper/n.md", "sources/n.md", "tmp/n.md"];
+    const managed = ["paper/n.md", "source/n.md", "sources/n.md", "tmp/n.md"];
     const hidden = [".paper30min/cache/n.md", ".pi/n.md", "自建/.internal/n.md", "自建/node_modules/n.md"];
     for (const file of [...ordinary, ...managed, ...hidden, "notes/image.png", "paper30min.json"]) {
       const target = path.join(root, file);

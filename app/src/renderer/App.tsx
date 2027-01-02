@@ -87,7 +87,7 @@ export function App() {
       if (!root) return;
       const result = await desktop.invoke<OpenResult>({ type: "open", root });
       setPaper(result);
-      if (result.kind === "current") await reloadPreferences();
+      await reloadPreferences();
     });
   }
   return (

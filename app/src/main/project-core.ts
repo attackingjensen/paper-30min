@@ -412,14 +412,6 @@ function fileRecords(files: NormalizedFile[]): ManagedFileRecord[] {
   }));
 }
 
-async function stageFiles(root: string, files: NormalizedFile[]) {
-  const parent = await ensureManagedDirectory(root, ".paper30min/staging");
-  const staged = path.join(parent, randomUUID());
-  await fs.mkdir(staged);
-  await writeFiles(staged, files);
-  return staged;
-}
-
 async function assertMissing(file: string) {
   const existing = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
@@ -523,7 +515,7 @@ export async function publishSourceSnapshot(
   return withProjectWriteLock(root, async () => {
     const { manifest } = await requireCurrentProject(root);
     const sourceSnapshotId = randomUUID();
-    const staged = await stageFiles(root, files);
+    await ensureManagedDirectory(root, "source");
     const snapshot: SourceSnapshotRecord = {
       ...metadata,
       formatVersion: 1,
@@ -534,16 +526,26 @@ export async function publishSourceSnapshot(
       files: fileRecords(files),
       createdAt: new Date().toISOString(),
     };
-    await atomicJson(path.join(staged, "snapshot.json"), snapshot);
-    await verifyDirectory(staged, files, ["snapshot.json"]);
-    await hooks.onCommitPoint?.("source-content", { sourceSnapshotId });
+    const staging = await ensureManagedDirectory(root, ".paper30min/staging");
+    const staged = path.join(staging, sourceSnapshotId);
+    await fs.mkdir(staged);
+    try {
+      await writeFiles(staged, files);
+      await atomicJson(path.join(staged, "snapshot.json"), snapshot);
+      await verifyDirectory(staged, files, ["snapshot.json"]);
+      await hooks.onCommitPoint?.("source-content", { sourceSnapshotId });
 
-    const latest = await requireCurrentProject(root);
-    if (latest.manifest.id !== manifest.id) throw new Error("工程身份在来源发布期间发生变化，拒绝保存快照。");
-    const sources = await ensureManagedDirectory(root, "source");
-    const target = path.join(sources, sourceSnapshotId);
-    await assertMissing(target);
-    await renameManaged(staged, target);
+      const latest = await requireCurrentProject(root);
+      if (latest.manifest.id !== manifest.id) throw new Error("工程身份在来源发布期间发生变化，拒绝保存快照。");
+      const sources = await managedPath(root, "source");
+      const target = path.join(sources, sourceSnapshotId);
+      await assertMissing(target);
+      await renameManaged(staged, target);
+    } catch (error) {
+      const owned = await managedPath(root, `.paper30min/staging/${sourceSnapshotId}`);
+      await fs.rm(owned, { recursive: true, force: true });
+      throw error;
+    }
     return loadSourceSnapshot(root, manifest, sourceSnapshotId);
   });
 }

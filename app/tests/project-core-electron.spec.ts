@@ -64,4 +64,10 @@ test("project-core 启动识别旧版，最近列表与手选目录均只读，�
   await expect(page.getByRole("heading", { name: "新版论文" })).toBeVisible();
   await button("返回论文库").click();
   await expect(button("新版论文")).not.toContainText("只读");
+
+  await fs.writeFile(path.join(root, "paper30min.json"), JSON.stringify({ formatVersion: 2 }));
+  await button("新版论文").click();
+  await expect(page.getByText("旧版论文（v2）已启用只读保护", { exact: false })).toBeVisible();
+  await button("返回论文库").click();
+  await expect(button("新版论文")).toContainText("旧版 v2");
 });

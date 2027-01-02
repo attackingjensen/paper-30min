@@ -634,7 +634,6 @@ interface NewPdfParseInput {
   sourceSnapshotId: string;
   config: BaiduPdfParseConfig;
   confirmUpload: (request: BaiduUploadConfirmationRequest) => boolean | Promise<boolean>;
-  /** 重解析／更新任务的合并基线；随首条任务记录原子持久化，崩溃后恢复可识别。 */
   hooks?: TaskHooks;
   timing?: TaskTiming;
 }

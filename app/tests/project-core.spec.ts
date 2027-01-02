@@ -1,3 +1,6 @@
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { withProjectWriteLock } from "../src/main/project-writer";
 import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
@@ -70,6 +73,7 @@ test("project-core-writer 受管写入拒绝路径穿越、伪造摘要和目录
   await fs.symlink(outside, path.join(root, "source"), process.platform === "win32" ? "junction" : "dir");
   await expect(publishSourceSnapshot({ root, files: { "original.html": bytes } })).rejects.toThrow(/链接|联接/);
   expect(await fs.readdir(outside)).toEqual([]);
+  expect((await fs.readdir(root)).sort()).toEqual(["paper30min.json", "source"]);
 });
 
 test("project-core-writer 来源写入中清单变为旧版时不发布，恢复后可验证来源，其他论文不能冒用", async () => {
@@ -86,6 +90,7 @@ test("project-core-writer 来源写入中清单变为旧版时不发布，恢复
     publishSourceSnapshot({ root, files }, { onCommitPoint: () => fs.writeFile(file, legacy) }),
   ).rejects.toThrow("只读");
   expect(await fs.readFile(file, "utf8")).toBe(legacy);
+  expect(await fs.readdir(path.join(root, ".paper30min", "staging"))).toEqual([]);
   await fs.writeFile(file, JSON.stringify(manifest));
   expect(await listSourceSnapshots(root)).toEqual([]);
   const snapshot = await publishSourceSnapshot({ root, files });
@@ -93,4 +98,42 @@ test("project-core-writer 来源写入中清单变为旧版时不发布，恢复
   const other = await createProject({ parent, name: "其他论文", source });
   await fs.cp(path.join(root, "source"), path.join(other.root, "source"), { recursive: true });
   await expect(listSourceSnapshots(other.root)).rejects.toThrow(/身份/);
+});
+
+test("project-core-writer 同一目录写入排队，前一次失败后仍可继续", async () => {
+  const root = test.info().outputPath("project");
+  await fs.mkdir(root, { recursive: true });
+  const order: string[] = [];
+  const first = withProjectWriteLock(root, async () => {
+    order.push("first");
+    await fs.writeFile(path.join(root, "note.md"), "saved");
+    order.push("failed");
+    throw new Error("写入中断");
+  });
+  const second = withProjectWriteLock(root, async () => {
+    order.push("second");
+    return fs.readFile(path.join(root, "note.md"), "utf8");
+  });
+  await Promise.all([expect(first).rejects.toThrow("写入中断"), expect(second).resolves.toBe("saved")]);
+  expect(order).toEqual(["first", "failed", "second"]);
+});
+
+test("project-core-writer 另一进程持锁时拒绝写入，退出后自动释放", async () => {
+  const root = test.info().outputPath("project");
+  await fs.mkdir(root, { recursive: true });
+  const child = fork("tests/fixtures/hold-project-lock.mjs", [root], { execArgv: [] });
+  const exited = once(child, "exit");
+  try {
+    await Promise.race([
+      once(child, "message"),
+      exited.then(() => {
+        throw new Error("持锁进程提前退出");
+      }),
+    ]);
+    await expect(withProjectWriteLock(root, async () => "written")).rejects.toThrow("其他实例占用");
+  } finally {
+    child.kill();
+    await exited;
+  }
+  await expect(withProjectWriteLock(root, async () => "written")).resolves.toBe("written");
 });
