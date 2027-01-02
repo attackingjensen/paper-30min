@@ -1,9 +1,13 @@
 ---
 id: TASK-45
 title: E3 · 在原译文和 PDF 之间双向定位并从跨页选区回查
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2027-01-01T13:33:03Z'
+updated_date: '2027-01-02T01:50:11Z'
+field_updated_at:
+  status: '2027-01-02T01:50:11.847Z'
+  content: '2027-01-02T01:50:11.848Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -25,6 +29,9 @@ ordinal: 29000
 workflow_history:
   - at: '2027-01-01T13:33:09Z'
     status: To Do
+  - at: '2027-01-02T01:50:11Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -40,3 +47,9 @@ workflow_history:
 - [ ] #3 点击同步可以关闭。高亮随缩放、旋转、调宽重新对齐，切换目标及时清除。只移动指定视图，旧请求不抢焦点，临时高亮不写入 PDF、批注、正式引用或核验。
 - [ ] #4 Windows Electron 实测两栏原译文往返、重复区域、跨页成功与拒绝、拖选和旋转，保留目标位置与视觉证据，复核已有同源页级定位及多视图隔离。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+从 origin/main f3f8c5f（#244）在主工作目录创建 feat/task-45-pdf-navigation，开始 E3。
+<!-- SECTION:NOTES:END -->
