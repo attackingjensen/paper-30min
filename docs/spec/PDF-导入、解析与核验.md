@@ -2,10 +2,13 @@
 id: doc-5
 title: PDF 导入、解析与核验
 created_date: '2026-12-26T04:35:20Z'
+updated_date: '2027-01-02T05:55:47Z'
 labels:
-  - spec
   - pdf-import
+  - historical
 ---
+> 历史规格 · 仅供查阅旧实现、验收记录与数据格式。新阅读核心按 decision-11 和 doc-15、doc-31、doc-32、doc-33 执行。
+
 ## 概述
 
 读者用本地 PDF 或指定版本的 arXiv PDF 建立正文。可先离线看原页，决定是否上传，并在中断后跟进原任务。
