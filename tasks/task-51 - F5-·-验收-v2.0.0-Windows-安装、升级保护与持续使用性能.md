@@ -4,6 +4,9 @@ title: F5 · 验收 v2.0.0 Windows 安装、升级保护与持续使用性能
 status: To Do
 assignee: []
 created_date: '2027-01-01T13:34:37Z'
+updated_date: '2027-01-02T05:54:22Z'
+field_updated_at:
+  content: '2027-01-02T05:54:22.887Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -48,3 +51,9 @@ workflow_history:
 - [ ] #3 在安装版走查导入、原译文与 PDF 双向对照、暂停跟随、批注回链、双栏编辑、Agent 查证与授权写入、退出重开。按 doc-17 同机同样本复测冷暖启动、普通和长文、持续翻译与对话下的输入延迟、内存趋势、退出释放、空闲 CPU 与包体及磁盘占用。
 - [ ] #4 记录样本、轮次、波动、复测结论、已知限制、发布说明草稿与阻塞项。开发运行目录和 CI 不能替代安装版。验收本身不授权合并、签名、打标签或发布，正式发布后才按 doc-19 登记发布记录。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+按 decision-11 暂停原 E/F 计划，归档保留记录，未按完成处理。后续按 doc-15 重新评估。
+<!-- SECTION:NOTES:END -->
