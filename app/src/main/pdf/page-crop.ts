@@ -4,7 +4,6 @@ import { PNG } from "pngjs";
 import type { PdfDocumentObject, PdfTask } from "@embedpdf/models";
 import type { PdfEngine } from "@embedpdf/engines/pdfium";
 import type { ImportDiagnostic } from "../../shared/arxiv.js";
-import { validateRevisionAssetBudget } from "../project-core.js";
 
 /** 原页裁切（SPEC-pdf-import §4.6/§6.7）：仅无旋转、CropBox=MediaBox、
  * 宽高比可校准且 bbox 有效的页面产出候选裁剪图；不可校准时只声明页级事实。
@@ -31,7 +30,7 @@ export interface PdfCropRequest {
   scale?: number;
 }
 
-export interface PdfCropAsset {
+interface PdfCropAsset {
   key: string;
   path: string;
   sha256: string;
@@ -79,7 +78,7 @@ function boxEquals(a: PageBox, b: PageBox): boolean {
 }
 
 /** 区域可校准判定：任一事实缺失或不一致都拒绝，不产出虚假区域保证。 */
-export function calibrate(
+function calibrate(
   request: PdfCropRequest,
   page: {
     size: { width: number; height: number };
@@ -134,7 +133,7 @@ async function pdfEngine(signal?: AbortSignal) {
   });
 }
 
-export async function withPdfPages<T>(
+async function withPdfPages<T>(
   pdf: Uint8Array,
   read: (engine: PdfEngine<Buffer>, doc: PdfDocumentObject) => Promise<T>,
   signal?: AbortSignal,
@@ -178,6 +177,7 @@ export async function cropPdfPageRegions(input: {
     input.pdf,
     async (engine, doc) => {
       const task = <T>(value: PdfTask<T>) => value.toPromise();
+      let totalBytes = 0;
       const byPath = new Map<string, PdfCropAsset>();
       for (const request of input.requests) {
         input.signal?.throwIfAborted();
@@ -231,15 +231,11 @@ export async function cropPdfPageRegions(input: {
           assetByKey.set(request.key, shared);
           continue;
         }
-        try {
-          validateRevisionAssetBudget([
-            ...[...byPath.values()].map((entry) => ({ path: entry.path, size: entry.bytes.byteLength })),
-            { path: relative, size: png.byteLength },
-          ]);
-        } catch {
+        if (png.byteLength > 32 * 1024 * 1024 || totalBytes + png.byteLength > 512 * 1024 * 1024) {
           warnings.push(warning("pdf-crop-budget-exceeded", request.key));
           continue;
         }
+        totalBytes += png.byteLength;
         const asset: PdfCropAsset = {
           key: request.key,
           path: relative,

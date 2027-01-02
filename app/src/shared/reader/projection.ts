@@ -9,7 +9,7 @@ type AssetReference = Extract<DocumentTree["blocks"][number], { kind: "figure" }
 
 /** 投影后的 atom：在树原子之上补充可点击性与降级警告。
  * link 的 href 经协议校验：危险协议为 null（渲染为纯文本）。 */
-export type ReaderAtom =
+type ReaderAtom =
   | (Omit<Extract<Atom, { kind: "link" }>, "href"> & { href: string | null; warning?: string })
   | (Exclude<Atom, { kind: "link" }> & { warning?: string });
 
@@ -17,7 +17,7 @@ export type ReaderInlinePart =
   | { kind: "text"; text: string; start: number; end: number }
   | { kind: "atom"; atom: ReaderAtom; start: number; end: number };
 
-export interface ReaderSentence {
+interface ReaderSentence {
   sentenceId: string;
   unitId: string;
   parts: ReaderInlinePart[];
@@ -34,7 +34,7 @@ interface ReaderItemBase {
   sectionId: string;
 }
 
-export type ReaderItem =
+type ReaderItem =
   | (ReaderItemBase & { kind: "section"; sectionId: string; title: string; depth: number })
   | (ReaderItemBase & ReaderUnitContent & { kind: "unit" })
   | (ReaderItemBase & {
@@ -71,7 +71,7 @@ export interface ReaderProjection {
 
 const safeLinkProtocols: Record<string, true> = { "https:": true, "http:": true, "mailto:": true };
 
-export function projectAtom(atom: Atom): ReaderAtom {
+function projectAtom(atom: Atom): ReaderAtom {
   if (atom.kind === "link") {
     let protocol: string | null = null;
     try {

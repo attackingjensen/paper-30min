@@ -2,48 +2,12 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { writeLegacyProject } from "./legacy-project";
 
 export let sandbox: string;
 export let desktop: ElectronApplication;
-export let desktopProcess: ReturnType<ElectronApplication["process"]>;
+let desktopProcess: ReturnType<ElectronApplication["process"]>;
 export let page: Page;
 let errors: string[];
-export const fixture = path.resolve("tests/fixtures/sample_paper.pdf");
-
-// Playwright pierces the complete viewer's open shadow root through its public UI.
-export const pdfViewport = () => page.locator('.pdf-reader .bg-bg-app[style*="overflow: auto"]');
-export const pdfImage = () => pdfViewport().locator('img[style*="pointer-events: none"]').first();
-export const pdfPages = () => page.locator('[data-overlay-id="page-controls"]');
-export const pdfPage = () => pdfPages().locator("input");
-export const pdfZoom = () => page.getByRole("textbox", { name: "Set zoom", exact: true });
-
-export async function setPdfZoom(percent: string) {
-  await pdfZoom().fill(percent);
-  await pdfZoom().press("Enter");
-  await expect(pdfZoom()).toHaveValue(percent);
-}
-
-export async function jumpPdfPage(number: number) {
-  await pdfPages().hover();
-  await pdfPage().fill(String(number));
-  await pdfPage().press("Enter");
-  await expect(pdfPage()).toHaveValue(String(number));
-  await expect
-    .poll(async () => {
-      const before = await pdfViewport().evaluate((e) => e.scrollTop);
-      await page.waitForTimeout(100);
-      return Math.abs(before - (await pdfViewport().evaluate((e) => e.scrollTop)));
-    })
-    .toBe(0);
-  await expect(pdfPage()).toHaveValue(String(number));
-}
-
-export async function expectPdfRendered() {
-  await expect(pdfImage()).toBeVisible();
-  await expect.poll(() => pdfImage().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
-}
-
 export async function launch() {
   const visible = process.env.PAPER30MIN_TEST_WINDOW === "visible";
   const env: Record<string, string> = {
@@ -93,7 +57,7 @@ export async function launch() {
       )
       .toEqual([1440, 960]);
   }
-  await expect(page.getByRole("heading", { name: "Paper30Min" })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole("heading", { name: "论文库" })).toBeVisible({ timeout: 30000 });
   expect(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(visible);
 }
 
@@ -108,33 +72,7 @@ export async function choose(selected: string | null) {
   }, selected);
 }
 
-export async function preview(source: string, parent?: string, name = "研究工程") {
-  await choose(source);
-  await page.getByRole("button", { name: "从 PDF 新建工程", exact: true }).click();
-  await page.getByLabel("工程名称", { exact: true }).fill(name);
-  if (parent) {
-    await choose(parent);
-    await page.getByRole("button", { name: "选择位置", exact: true }).click();
-  }
-}
-
-export async function create(source: string, parent?: string, name = "研究工程") {
-  await preview(source, parent, name);
-  await page.getByRole("button", { name: "创建工程", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
-}
-
-export async function openLegacyProject(source: string, parent = path.join(sandbox, "projects"), name = "研究工程") {
-  await choose(await writeLegacyProject(source, parent, name));
-  await page.getByRole("button", { name: "打开工程文件夹", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "paper.pdf" })).toBeVisible();
-}
-
-export async function readManifest(root: string) {
-  return JSON.parse(await fs.readFile(path.join(root, "paper30min.json"), "utf8"));
-}
-
-export async function closeDesktopForCleanup() {
+async function closeDesktopForCleanup() {
   if (!desktopProcess || desktopProcess.exitCode !== null || desktopProcess.signalCode !== null) return;
   // Only teardown discards disposable drafts; normal close protection stays active.
   await desktop.evaluate(({ dialog }) => {

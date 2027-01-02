@@ -1,7 +1,7 @@
 @reference "./ui/tokens.css";
 
 .home {
-  @apply tw:mx-auto tw:grid tw:max-w-[760px] tw:gap-8 tw:px-6;
+  @apply tw:mx-auto tw:w-full tw:min-h-0 tw:overflow-auto tw:grid tw:max-w-[760px] tw:gap-8 tw:px-6;
   padding-block: clamp(32px, 9vh, 96px);
 }
 .home-heading {
@@ -16,12 +16,6 @@
 }
 .home-heading h1 {
   @apply tw:m-0 tw:flex-1;
-}
-.home-actions {
-  @apply tw:grid tw:grid-cols-3 tw:gap-3;
-}
-.home-actions .button {
-  @apply tw:min-h-10;
 }
 .home h2 {
   @apply tw:mb-3;
@@ -55,8 +49,5 @@
 @media (max-width: 560px) {
   .home {
     @apply tw:gap-6 tw:px-4;
-  }
-  .home-actions {
-    @apply tw:grid-cols-1 tw:gap-2;
   }
 }

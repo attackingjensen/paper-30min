@@ -11,7 +11,7 @@ import {
   parseDocumentAnchor,
   type DocumentAnchor,
 } from "../../shared/document/anchor.js";
-import { documentNodeContentFingerprint, documentNodeExcerpt } from "../../shared/document/changeset.js";
+import { documentNodeContentFingerprint, documentNodeExcerpt } from "../../shared/document/node-content.js";
 import type { DocumentTree } from "../../shared/document/tree.js";
 import { translationQuote, type TranslationSelectionIndex } from "../../shared/reader/translation-selection.js";
 
@@ -134,7 +134,7 @@ export function encodeAnchorLink(
 }
 
 /** 解码 URL 并检查字段；锚点与正文、译文的对应关系由调用方继续验证。 */
-export function parseAnchorLinkPayload(url: string) {
+function parseAnchorLinkPayload(url: string) {
   if (url.length > maxBytes) budgetError();
   if (!url.startsWith(prefix)) throw new Error("不支持的文本锚点协议或版本。");
   const encoded = url.slice(prefix.length);
@@ -147,7 +147,7 @@ export function parseAnchorLinkPayload(url: string) {
   return payload;
 }
 
-export function verifyAnchorLinkPayload(context: Context, payload: Payload, checkSnapshot = true) {
+function verifyAnchorLinkPayload(context: Context, payload: Payload, checkSnapshot = true) {
   return validate(payload, context, false, checkSnapshot);
 }
 

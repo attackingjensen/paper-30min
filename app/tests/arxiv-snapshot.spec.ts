@@ -86,7 +86,11 @@ let root: string;
 
 test.beforeEach(async () => {
   sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-arxiv-snapshot-"));
-  const created = await createProject({ parent: sandbox, name: "arxiv 工程" });
+  const created = await createProject({
+    parent: sandbox,
+    name: "arxiv 工程",
+    source: { kind: "arxiv", id: "2401.01234v1" },
+  });
   root = created.root;
 });
 
@@ -148,7 +152,10 @@ test("arxiv-import 快照发布：abs/HTML/资产原始字节、来源事实与�
 
   // 快照存在不代表正文可读：current 仍为空。
   const opened = await openProject(root);
-  expect(opened.manifest.paper.currentRevision).toBeNull();
+  expect(opened).toMatchObject({
+    kind: "current",
+    manifest: { formatVersion: 3, source: { kind: "arxiv", id: "2401.01234v1" } },
+  });
 });
 
 test("arxiv-import 快照不可变：发布后目录内容摘要可复核，重复发布同字节复用既有快照", async () => {
@@ -170,7 +177,7 @@ test("arxiv-import 快照不可变：发布后目录内容摘要可复核，重�
   if (!second.ok) return;
   expect(second.reused).toBe(true);
   expect(second.snapshot.sourceSnapshotId).toBe(first.snapshot.sourceSnapshotId);
-  const sources = await fs.readdir(path.join(root, "sources"));
+  const sources = await fs.readdir(path.join(root, "source"));
   expect(sources).toHaveLength(1);
   const reread = await readSourceSnapshot(root, first.snapshot.sourceSnapshotId);
   expect(reread.files).toEqual(first.snapshot.files);
@@ -200,7 +207,7 @@ test("arxiv-import 同版重取得到不同字节时建立新快照，不覆盖�
   if (!second.ok) return;
   expect(second.reused).toBe(false);
   expect(second.snapshot.sourceSnapshotId).not.toBe(first.snapshot.sourceSnapshotId);
-  const sources = await fs.readdir(path.join(root, "sources"));
+  const sources = await fs.readdir(path.join(root, "source"));
   expect(sources).toHaveLength(2);
   // 旧快照仍然完整可校验。
   await expect(readSourceSnapshot(root, first.snapshot.sourceSnapshotId)).resolves.toBeTruthy();
@@ -218,7 +225,7 @@ test("arxiv-import 版本混杂：HTML 最终 URL 指向其他版本时拒绝发
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.diagnostic.code).toBe("arxiv-version-mixed");
-  await expect(fs.readdir(path.join(root, "sources"))).rejects.toThrow();
+  await expect(fs.readdir(path.join(root, "source"))).rejects.toThrow();
 });
 
 test("arxiv-import HTML 元数据版本与固定版本不一致时拒绝发布", async () => {
@@ -253,7 +260,7 @@ test("arxiv-import abs 页面冒充 full-text HTML 时拒绝发布", async () =>
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.diagnostic.code).toBe("arxiv-html-not-fulltext");
-  await expect(fs.readdir(path.join(root, "sources"))).rejects.toThrow();
+  await expect(fs.readdir(path.join(root, "source"))).rejects.toThrow();
 });
 
 test("arxiv-import HTML 404 与网络失败区分诊断，不发布快照", async () => {
@@ -332,7 +339,7 @@ test("arxiv-import 资产合计超预算即中止，不截断后发布", async (
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.diagnostic.code).toBe("arxiv-budget-exceeded");
-  await expect(fs.readdir(path.join(root, "sources"))).rejects.toThrow();
+  await expect(fs.readdir(path.join(root, "source"))).rejects.toThrow();
 });
 
 test("arxiv-import 未固定版本的引用在网络与工程写入前拒绝", async () => {
@@ -355,9 +362,12 @@ test("arxiv-import 用户取消保留工程与现场，不发布快照", async (
   });
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.diagnostic.code).toBe("arxiv-fetch-cancelled");
-  await expect(fs.readdir(path.join(root, "sources"))).rejects.toThrow();
+  await expect(fs.readdir(path.join(root, "source"))).rejects.toThrow();
   const opened = await openProject(root);
-  expect(opened.manifest.paper.currentRevision).toBeNull();
+  expect(opened).toMatchObject({
+    kind: "current",
+    manifest: { formatVersion: 3, source: { kind: "arxiv", id: "2401.01234v1" } },
+  });
 });
 
 test("arxiv-import 同版重取：HTML 不变但资产字节变化时建立新快照，不静默丢弃", async () => {
@@ -385,7 +395,7 @@ test("arxiv-import 同版重取：HTML 不变但资产字节变化时建立新�
   if (!second.ok) return;
   expect(second.reused).toBe(false);
   expect(second.snapshot.sourceSnapshotId).not.toBe(first.snapshot.sourceSnapshotId);
-  expect(await fs.readdir(path.join(root, "sources"))).toHaveLength(2);
+  expect(await fs.readdir(path.join(root, "source"))).toHaveLength(2);
 
   // 资产恢复原字节后复用第一个快照（全量摘要集合一致）。
   const restored = await fetchArxivSnapshot({
@@ -507,5 +517,5 @@ test("arxiv-import SVG 原件计入快照原始资产总预算，超限即中止
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.diagnostic.code).toBe("arxiv-budget-exceeded");
-  await expect(fs.readdir(path.join(root, "sources"))).rejects.toThrow();
+  await expect(fs.readdir(path.join(root, "source"))).rejects.toThrow();
 });

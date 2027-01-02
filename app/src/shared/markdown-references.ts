@@ -7,7 +7,7 @@ type MathPlugin = (md: InstanceType<typeof MarkdownIt>, options: { throwOnError:
 const mathPlugin = (
   typeof katex === "function" ? katex : (katex as unknown as { default: MathPlugin }).default
 ) as MathPlugin;
-export const markdownRenderer = new MarkdownIt({ html: false, linkify: true }).use(mathPlugin, {
+const markdownRenderer = new MarkdownIt({ html: false, linkify: true }).use(mathPlugin, {
   throwOnError: false,
   trust: false,
 });
@@ -39,16 +39,4 @@ export function matchingPaperLink(
     count++;
   }
   return count === occurrence.sequence.length ? found : -1;
-}
-
-export function hasMarkdownOccurrence(source: string, occurrence: ResultOccurrence) {
-  const links = parseMarkdownPreview(source).flatMap((token) =>
-    (token.children ?? [])
-      .filter((child) => child.attrGet("data-paper-block") !== null)
-      .map((child) => ({
-        block: String(child.attrGet("data-paper-block")),
-        href: String(child.attrGet("href")),
-      })),
-  );
-  return matchingPaperLink(links, occurrence) >= 0;
 }

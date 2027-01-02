@@ -1,5 +1,9 @@
 # Paper30Min v2 桌面客户端
 
+## 阅读核心切入
+
+首页打开论文文件夹时只识别清单。新版显示论文名称、来源和位置。旧版显示只读提示，保留原文件，不启动工作台或自动迁移。此阶段尚未接入新版导入和正文阅读。模型、解析和提示词设置仍可使用。
+
 ## 开发与验证
 
 Windows 使用 Node.js 24 和 npm。本地凭据检查需要在 PATH 中提供 gitleaks 8.30.1。
@@ -14,15 +18,15 @@ npm run dev
 
 以下命令在 `app/` 中运行。完整定义见 [package.json](package.json)，标准见[质量约束](../CONSTRAINTS.md)。
 
-| 目标                 | 命令                                          |
-| -------------------- | --------------------------------------------- |
-| 编辑期间检查         | `npm run check:fast`                          |
-| 工程、文档与导入契约 | `npm run check:task`                          |
-| 单项回归             | `npx playwright test -g '用例名称'`           |
-| 非桌面或桌面回归     | `npm run test:fast` 或 `npm run test:desktop` |
-| 构建及全套回归       | `npm test`                                    |
-| 完整质量检查及回归   | `npm run check:full`                          |
-| 只查格式             | `npm run format:check`                        |
+| 目标               | 命令                                          |
+| ------------------ | --------------------------------------------- |
+| 编辑期间检查       | `npm run check:fast`                          |
+| 论文清单与来源契约 | `npm run check:task`                          |
+| 单项回归           | `npx playwright test -g '用例名称'`           |
+| 非桌面或桌面回归   | `npm run test:fast` 或 `npm run test:desktop` |
+| 构建及全套回归     | `npm test`                                    |
+| 完整质量检查及回归 | `npm run check:full`                          |
+| 只查格式           | `npm run format:check`                        |
 
 按[模块规格](https://github.com/attackingjensen/paper-30min/blob/backlog/docs/spec/能力地图.md)补跑相关专项。构建后可用 `npm run test:electron` 复跑桌面用例。默认使用临时配置和受控服务。失败追踪、截图和分层耗时报告见 `test-results/`。[CI](../.github/workflows/ci.yml) 的 Linux 检查不能代替 Windows 桌面验收。
 
@@ -47,7 +51,7 @@ npm run dev
 
 ## 测试窗口与配置隔离
 
-默认隐藏窗口，使用两个工作进程并行运行 Electron 回归。读写系统剪贴板的用例在同一组内串行执行。可见窗口和真实模型验证保持串行。仅在需要人工查看或验证原生焦点时显示指定用例，不以可见模式跑全套。复制操作可能改写系统剪贴板。使用 `PAPER30MIN_PROFILE` 指定独立配置目录。
+默认隐藏窗口，使用两个工作进程并行运行 Electron 回归。可见窗口和真实模型验证保持串行。仅在需要人工查看或验证原生焦点时显示指定用例，不以可见模式跑全套。复制操作可能改写系统剪贴板。使用 `PAPER30MIN_PROFILE` 指定独立配置目录。
 
 ```powershell
 $previous = $env:PAPER30MIN_TEST_WINDOW

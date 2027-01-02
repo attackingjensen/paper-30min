@@ -75,7 +75,7 @@ async function expectProjectDoesNotContain(...secrets: string[]) {
 test.beforeEach(async () => {
   sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-pdf-task-"));
   servers = [];
-  const project = await createProject({ parent: sandbox, name: "PDF 工程" });
+  const project = await createProject({ source: { kind: "pdf" }, parent: sandbox, name: "PDF 工程" });
   root = project.root;
   const snapshot = await snapshotLocalPdf({ root, source: SAMPLE });
   expect(snapshot.ok).toBe(true);
@@ -824,7 +824,7 @@ test("pdf-import 恢复配置或 PDF 摘要变化时拒绝混合任务且不新�
   expect(posts).toBe(1);
   expect(queries).toBe(1);
 
-  await fs.writeFile(path.join(root, "sources", sourceSnapshotId, "paper.pdf"), "changed");
+  await fs.writeFile(path.join(root, "source", sourceSnapshotId, "paper.pdf"), "changed");
   await expect(
     resumeBaiduPdfParse({
       root,
@@ -834,4 +834,22 @@ test("pdf-import 恢复配置或 PDF 摘要变化时拒绝混合任务且不新�
   ).rejects.toThrow(/摘要|完整性/);
   expect(posts).toBe(1);
   expect(queries).toBe(1);
+});
+
+test("pdf-import 确认期间清单换成旧格式时不创建付费任务", async () => {
+  const file = path.join(root, "paper30min.json");
+  const legacy = JSON.stringify({ formatVersion: 2 });
+  await expect(
+    startBaiduPdfParse({
+      root,
+      sourceSnapshotId,
+      config: config("http://127.0.0.1:1/jobs"),
+      confirmUpload: async () => {
+        await fs.writeFile(file, legacy);
+        return true;
+      },
+    }),
+  ).rejects.toThrow("只读");
+  expect(await fs.readFile(file, "utf8")).toBe(legacy);
+  await expect(fs.stat(path.join(root, ".paper30min", "parsing"))).rejects.toMatchObject({ code: "ENOENT" });
 });

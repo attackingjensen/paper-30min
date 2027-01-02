@@ -1,13 +1,12 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import type { Project } from "../shared/contracts.js";
 
-export const manifestName = "paper30min.json";
-const excludedResultRoots = new Set(["tmp", "paper", "sources"]);
+const manifestName = "paper30min.json";
+const excludedResultRoots = new Set(["tmp", "paper", "source", "sources"]);
 
 /** 两种视图共用隐藏项与链接边界，成果扫描在进入受管目录之前剪枝。 */
 export async function listProjectFiles(root: string, scope: "workspace" | "result-markdown", signal?: AbortSignal) {
-  const files: Project["files"] = [];
+  const files: { path: string; directory: boolean }[] = [];
   const resultsOnly = scope === "result-markdown";
   async function walk(directory: string, prefix: string) {
     signal?.throwIfAborted();

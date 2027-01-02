@@ -78,7 +78,7 @@ const atomFields = {
   text: Type.String(),
   sourceAliases: SourceAliasesSchema,
 };
-export const AtomNodeSchema = Type.Union([
+const AtomNodeSchema = Type.Union([
   Type.Object(
     {
       ...atomFields,
@@ -130,7 +130,7 @@ export const AtomNodeSchema = Type.Union([
     { additionalProperties: false },
   ),
 ]);
-export const AssetReferenceSchema = Type.Object(
+const AssetReferenceSchema = Type.Object(
   {
     path: Type.String(),
     sha256: Type.String({ pattern: "^[a-f0-9]{64}$" }),
@@ -143,7 +143,7 @@ const blockFields = {
   sectionId: IdSchema,
   sourceAliases: SourceAliasesSchema,
 };
-export const FigureBlockSchema = Type.Object(
+const FigureBlockSchema = Type.Object(
   {
     ...blockFields,
     kind: Type.Literal("figure"),
@@ -269,7 +269,7 @@ function expectedSectionOrder(roots: string[], sections: DocumentTree["sections"
   return order;
 }
 
-export function* sectionsInReadingOrder(tree: DocumentTree) {
+function* sectionsInReadingOrder(tree: DocumentTree) {
   const seen = new Set<string>();
   for (const block of tree.blocks) {
     const section = tree.sections[block.sectionId] ?? invalid(`阅读块章节不存在：${block.sectionId}。`);

@@ -33,17 +33,15 @@ test("停止只影响同工程指定任务，已发布的提交优先于迟到�
   const commit = Promise.withResolvers<void>();
   const run = tasks.run(
     {
-      type: "corePdfPublishCandidate",
-      revisionId: "published",
+      type: "corePdfImport",
+      sourceSnapshotId: "snapshot",
       operationId: "publish",
       root: translation.root,
-      parseBatchId: "batch",
-      baseRevision: "base",
     },
     async ({ phase }) => {
       phase("committing");
       await commit.promise;
-      return { revisionId: "published" };
+      return { outcome: "published" };
     },
   );
   const other = tasks.run(translation, async ({ signal }) => {
@@ -57,7 +55,7 @@ test("停止只影响同工程指定任务，已发布的提交优先于迟到�
   const stopping = tasks.cancel("publish");
   expect(tasks.status("publish")?.phase).toBe("cancelling");
   commit.resolve();
-  await expect(run).resolves.toEqual({ revisionId: "published" });
+  await expect(run).resolves.toEqual({ outcome: "published" });
   await expect(stopping).resolves.toEqual({ cancelled: false });
   expect(tasks.status("publish")?.phase).toBe("completed");
 });

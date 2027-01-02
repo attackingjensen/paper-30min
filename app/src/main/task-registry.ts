@@ -1,33 +1,6 @@
-import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { CoreCommand, TaskCommand, TaskPhase, TaskStatus } from "../shared/contracts.js";
+import type { TaskCommand, TaskPhase, TaskStatus } from "../shared/contracts.js";
 import { canonicalRoot } from "./project-core.js";
-
-const taskTypes: Record<TaskCommand["type"], true> = {
-  coreTranslationStart: true,
-  coreTranslationFillGaps: true,
-  coreTranslationUpdateStale: true,
-  coreTranslationRetranslate: true,
-  corePdfReference: true,
-  corePdfImport: true,
-  corePdfResume: true,
-  corePdfReparse: true,
-  corePdfResumeReparse: true,
-  corePdfPublishCandidate: true,
-  corePdfReconvert: true,
-  coreArxivPdfFallbackImport: true,
-  coreArxivImport: true,
-  coreArxivResume: true,
-  coreArxivCheckUpdate: true,
-  coreArxivUpdateCandidate: true,
-  coreArxivRefetch: true,
-  coreArxivReconvert: true,
-  coreArxivPublishCandidate: true,
-};
-
-export function isTask(command: CoreCommand): command is TaskCommand {
-  return Object.hasOwn(taskTypes, command.type);
-}
 
 export interface TaskContext {
   bindRoot: (canonical: string) => void;
@@ -44,7 +17,7 @@ interface Active {
 function outcome(value: unknown, cancelled: boolean): TaskStatus["phase"] {
   if (!value || typeof value !== "object") return cancelled ? "cancelled" : "completed";
   if ("outcome" in value) {
-    if (value.outcome === "published" || value.outcome === "candidate") return "completed";
+    if (value.outcome === "published") return "completed";
     if (value.outcome === "stopped" || value.outcome === "cancelled") return "cancelled";
     if (
       value.outcome === "incomplete" &&
@@ -65,7 +38,7 @@ function outcome(value: unknown, cancelled: boolean): TaskStatus["phase"] {
     }
     if (value.outcome === "snapshot-failed") return cancelled ? "cancelled" : "failed";
   }
-  if ("revisionId" in value || ("ok" in value && value.ok === true)) return "completed";
+  if ("ok" in value && value.ok === true) return "completed";
   if (cancelled) return "cancelled";
   if ("ok" in value && value.ok === false) return "failed";
   if ("status" in value && value.status === "skipped") return "skipped";
@@ -93,10 +66,7 @@ export class TaskRegistry {
     if (this.active.has(operationId)) throw new Error("操作正在进行中。");
     const previous = this.history.get(operationId);
     if (previous) {
-      const asksForUpload =
-        command.type === "corePdfImport" ||
-        command.type === "corePdfReparse" ||
-        command.type === "coreArxivPdfFallbackImport";
+      const asksForUpload = command.type === "corePdfImport";
       if (
         !asksForUpload ||
         previous.command !== command.type ||
@@ -110,7 +80,7 @@ export class TaskRegistry {
       operationId,
       command: command.type,
       phase: "preparing",
-      root: "root" in command ? command.root : path.join(command.parent, command.name),
+      root: command.root,
       ...("language" in command ? { language: command.language } : {}),
     };
     const controller = new AbortController();
@@ -187,5 +157,3 @@ export class TaskRegistry {
     await Promise.all(entries.map((entry) => entry.done));
   }
 }
-
-export const tasks = new TaskRegistry();

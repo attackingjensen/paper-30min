@@ -13,17 +13,15 @@ export interface SavedPane {
   active: string;
 }
 
-export type ViewPositions = Required<Pick<ReadingState, "pdf" | "pdfViews" | "reader">>;
+type ViewPositions = Required<Pick<ReadingState, "pdf" | "pdfViews">>;
 
-export interface WorkspaceDraft {
+interface WorkspaceDraft {
   id: string;
   kind: "correction" | "source" | "markdown";
   tab?: string;
   title: string;
   payload: string;
 }
-
-export type DraftCopy = WorkspaceDraft | { id: string; kind: "raw"; title: string; payload: string };
 
 export interface WorkspaceLayout extends ViewPositions {
   panes: [SavedPane] | [SavedPane, SavedPane];
@@ -33,19 +31,6 @@ export interface WorkspaceLayout extends ViewPositions {
   drafts?: WorkspaceDraft[];
 }
 
-export interface WorkspaceChoice {
-  id: string;
-  savedAt: string;
-  titles: string[];
-  tabs: number;
-  drafts?: number;
-}
-
-export type WorkspaceRecovery =
-  | { status: "fresh" }
-  | { status: "ready"; layout: WorkspaceLayout; warning?: string }
-  | { status: "choose"; message: string; options: WorkspaceChoice[]; recoverable?: DraftCopy[] };
-
 export function workspaceSnapshot({
   panes,
   focused,
@@ -54,9 +39,4 @@ export function workspaceSnapshot({
     tabs: panes.flatMap((pane) => pane.tabs.map(({ kind: _kind, ...tab }) => tab)),
     active: panes.find((pane) => pane.id === focused)!.active,
   };
-}
-
-export function readingProjection(layout: WorkspaceLayout): ReadingState {
-  const { reader, pdf, pdfViews } = layout;
-  return { ...workspaceSnapshot(layout), reader, pdf, pdfViews };
 }

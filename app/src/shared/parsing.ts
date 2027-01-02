@@ -58,10 +58,6 @@ export interface PdfParseTaskRecord {
   /** 已发布解析快照与去敏后 result.jsonl 摘要；恢复据此跳过重复下载。 */
   parseSourceSnapshotId?: string;
   sanitizedSha256?: string;
-  /** 转换候选 revision 身份；current 推进中断后恢复沿用同一候选，不重新转换。 */
-  candidateRevisionId?: string;
-  /** 重解析／更新候选的合并基线；首次导入不携带。发布前必须复核 current 仍等于该基线。 */
-  baseRevision?: string;
   diagnostic?: ImportDiagnostic;
   createdAt: string;
   updatedAt: string;
