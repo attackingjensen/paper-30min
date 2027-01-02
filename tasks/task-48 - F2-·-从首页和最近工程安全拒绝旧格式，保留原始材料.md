@@ -4,6 +4,9 @@ title: F2 · 从首页和最近工程安全拒绝旧格式，保留原始材料
 status: To Do
 assignee: []
 created_date: '2027-01-01T13:34:15Z'
+updated_date: '2027-01-02T05:54:11Z'
+field_updated_at:
+  content: '2027-01-02T05:54:11.800Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -42,3 +45,9 @@ workflow_history:
 - [ ] #3 拒绝前后目录内容不变，不新增最近记录、锁、恢复现场、后台任务、会话或网络调用。提示单独复用 PDF、Markdown 和图片，不批量迁移、清理旧数据或沿用旧坐标。新 PDF 上传仍须单独确认。
 - [ ] #4 用隔离样本核对两个入口的拒绝结果、目录前后差异和零副作用。验证有效格式 2 工程照常打开、继续导入、恢复工作区及读写。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+按 decision-11 暂停原 E/F 计划，归档保留记录，未按完成处理。后续按 doc-15 重新评估。
+<!-- SECTION:NOTES:END -->
