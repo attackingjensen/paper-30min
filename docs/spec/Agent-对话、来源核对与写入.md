@@ -2,11 +2,13 @@
 id: doc-10
 title: Agent 对话、来源核对与写入
 created_date: '2026-12-26T04:36:47Z'
-updated_date: '2026-12-26T13:35:32Z'
+updated_date: '2027-01-02T05:55:56Z'
 labels:
-  - spec
   - agent-integration
+  - historical
 ---
+> 历史规格 · 仅供查阅旧实现、验收记录与数据格式。新阅读核心按 decision-11 和 doc-15、doc-31、doc-32、doc-33 执行。
+
 ## 概述
 
 读者在右侧持续讨论正在阅读的论文，可以随时查看 Agent 使用了什么资料，区分对当前正文的解释与真正对照过来源的结论。
