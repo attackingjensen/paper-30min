@@ -4,10 +4,10 @@ title: E3 · 在原译文和 PDF 之间双向定位并从跨页选区回查
 status: In Progress
 assignee: []
 created_date: '2027-01-01T13:33:03Z'
-updated_date: '2027-01-02T02:18:58Z'
+updated_date: '2027-01-02T05:53:59Z'
 field_updated_at:
   status: '2027-01-02T01:50:11.847Z'
-  content: '2027-01-02T02:18:58.229Z'
+  content: '2027-01-02T05:53:59.507Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -58,4 +58,6 @@ workflow_history:
 本地实现：只为可见配对绑定双向导航，按正文版本检查目标；依据 E2 的解析区域、文本区域、页码和候选页导航。主动查找逐页检查所有选区矩形。核对 tmp/validation/task-45/evidence/comparison.png 五张视觉证据，包括第 2 页原文、旋转译文、主动回查、跨页成功和拒绝。重复文本只提供已证实的候选页，不虚构同页多个位置。未做 TASK-46 自动跟随。
 
 主会话复验：app 下 npm run build 成功；npx playwright test pdf-mapping pdf-reference-electron workspace-electron desktop-pdf-electron -g "pdf-mapping|desktop-pdf-electron|双栏定位到已显示|自选 PDF 只配对|同源对照保留|PDF 翻页后立即移动" 23/23 通过（Windows Electron 15，映射契约 8）。覆盖拖选、旋转、缩放调宽、关闭同步、重叠选择、跨页保留及同源页级和多视图隔离。截图见 tmp/validation/task-45/evidence/review/。早期零匹配翻页曾失败一次，独立复跑及本次通过。未跑全套，待提交和 PR 合入。
+
+按 decision-11 暂停原 E/F 计划，归档保留记录，未按完成处理。后续按 doc-15 重新评估。已有本地验收记录，未确认合入，R4 按需复用。
 <!-- SECTION:NOTES:END -->
