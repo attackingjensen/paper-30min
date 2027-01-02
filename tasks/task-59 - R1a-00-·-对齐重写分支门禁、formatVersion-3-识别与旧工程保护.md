@@ -1,13 +1,13 @@
 ---
 id: TASK-59
 title: R1a-00 · 对齐重写分支门禁、formatVersion 3 识别与旧工程保护
-status: In Progress
+status: Done
 assignee: []
 created_date: '2027-01-02T06:47:10Z'
-updated_date: '2027-01-02T13:02:27Z'
+updated_date: '2027-01-02T13:06:17Z'
 field_updated_at:
-  status: '2027-01-02T12:58:40.897Z'
-  content: '2027-01-02T13:02:27.626Z'
+  status: '2027-01-02T13:06:17.809Z'
+  content: '2027-01-02T13:06:17.809Z'
 labels: []
 milestone: m-7
 dependencies: []
@@ -40,6 +40,9 @@ workflow_history:
   - at: '2027-01-02T12:58:40Z'
     from: Done
     status: In Progress
+  - at: '2027-01-02T13:06:17Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -65,10 +68,12 @@ Windows 本地 npm run check:full 通过，非桌面 286 项与 Electron 8 项�
 PR #245 复核六项意见，补锁争用、暂存清理与列表刷新验证，清理旧基准。
 
 PR #245 复审修复 8f47764 已推送。先复现联接及切换旧清单后遗留暂存、旧版徽标不刷新，修复后 Windows npm run check:full 通过（284 非桌面、8 Electron），format:check 通过。含同进程排队与子进程锁争用/退出释放、source 扫描排除。W29 登记退役旧工作台基准脚本与相应用例，移除 knip 入口和错位注释。等待最新 CI。
+
+已核对 8f47764 的 Ubuntu、history 与 Windows 8 个分片共 10 项 CI 全部成功。锁定该提交合入，确认 GitHub MERGED 且 origin/main 包含该提交。已执行 validation merged task-59 245。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-从 main@f3f8c5f 建立 rewrite/reading-core，提交 2887ffd，PR https://github.com/attackingjensen/paper-30min/pull/245 待评审，未合入或发布。v3 清单只含格式、身份、名称与来源。启动识别最近论文，打开重新读取，v1/v2 仅显示保护提示。移除旧工作台和版本写入命令，退役 73 份旧路径测试，逐文件登记 W17–W28，保留外部输入限制和设置。
+PR #245 已于 2027-01-02 合入 main，合并提交 c73bdda。完成 v3 清单、旧工程只读保护、单入口及门禁切换，六项复审意见已处理。新版导入与连续阅读由 TASK-52 接续，未发布客户端。
 <!-- SECTION:FINAL_SUMMARY:END -->
