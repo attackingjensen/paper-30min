@@ -4,10 +4,10 @@ title: R1a-00 · 对齐重写分支门禁、formatVersion 3 识别与旧工程�
 status: In Progress
 assignee: []
 created_date: '2027-01-02T06:47:10Z'
-updated_date: '2027-01-02T12:58:40Z'
+updated_date: '2027-01-02T13:02:27Z'
 field_updated_at:
   status: '2027-01-02T12:58:40.897Z'
-  content: '2027-01-02T12:58:40.897Z'
+  content: '2027-01-02T13:02:27.626Z'
 labels: []
 milestone: m-7
 dependencies: []
@@ -63,6 +63,8 @@ Windows 本地 npm run check:full 通过，非桌面 286 项与 Electron 8 项�
 限制：当前桌面只显示论文身份、来源及设置，旧导入、正文、工作台编辑、会话和运行时基准已撤下。TASK-52 接入 arXiv，迁移留到 R5。未调用真实付费服务。提交 PR 时远端 CI 未完成。
 
 PR #245 复核六项意见，补锁争用、暂存清理与列表刷新验证，清理旧基准。
+
+PR #245 复审修复 8f47764 已推送。先复现联接及切换旧清单后遗留暂存、旧版徽标不刷新，修复后 Windows npm run check:full 通过（284 非桌面、8 Electron），format:check 通过。含同进程排队与子进程锁争用/退出释放、source 扫描排除。W29 登记退役旧工作台基准脚本与相应用例，移除 knip 入口和错位注释。等待最新 CI。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
