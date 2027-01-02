@@ -4,6 +4,9 @@ title: F4 · 从指定提交构建可独立运行的 Windows 安装包
 status: To Do
 assignee: []
 created_date: '2027-01-01T13:34:32Z'
+updated_date: '2027-01-02T05:54:19Z'
+field_updated_at:
+  content: '2027-01-02T05:54:19.257Z'
 labels: []
 milestone: m-6
 dependencies: []
@@ -40,3 +43,9 @@ workflow_history:
 - [ ] #3 安装包不携带本机配置、凭据、私人文件、测试工程或验证产物。程序更新与用户工程、个人配置的存放位置明确，能核对打包依赖和必要许可。
 - [ ] #4 记录可复现构建与安装检查入口、现有限制及后续签名条件。无需借用真实凭据即可验证本地打包，不上传安装包、不签名或发布。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+按 decision-11 暂停原 E/F 计划，归档保留记录，未按完成处理。后续按 doc-15 重新评估。
+<!-- SECTION:NOTES:END -->
