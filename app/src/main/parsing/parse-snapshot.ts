@@ -21,7 +21,7 @@ const REQUEST_TIMEOUT_MS = 120_000;
 const BASE64_ASSET_CHARS = Math.ceil(ASSET_BUDGET / 3) * 4;
 const MANAGED_RESULT_BUDGET = 256 * 1024 * 1024;
 /** facts.json 显式上限：页块预算内的来源事实远小于此，超限即结构异常。 */
-export const FACTS_BUDGET = 64 * 1024 * 1024;
+const FACTS_BUDGET = 64 * 1024 * 1024;
 
 /** 无法取得或无法证明安全的资源占位；转换器据此给出缺失诊断，不渲染远端内容。 */
 export const MISSING_ASSET_PLACEHOLDER = "missing-asset";

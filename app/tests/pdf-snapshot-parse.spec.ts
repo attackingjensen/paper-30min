@@ -225,7 +225,7 @@ async function readSnapshotFile(snapshot: PdfParseSourceSnapshotRecord, relative
 test.beforeEach(async () => {
   sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-parse-snapshot-"));
   servers = [];
-  const project = await createProject({ parent: sandbox, name: "解析工程" });
+  const project = await createProject({ parent: sandbox, name: "解析工程", source: { kind: "pdf" } });
   root = project.root;
   const snapshot = await snapshotLocalPdf({ root, source: SAMPLE });
   expect(snapshot.ok).toBe(true);

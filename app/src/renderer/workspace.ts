@@ -7,14 +7,13 @@ import type {
 } from "../shared/workspace";
 import { referenceLabel } from "../shared/pdf-reference";
 import type { ResultOccurrence } from "../shared/results";
-import type { ResultTarget } from "./reader/ResultMarks";
 
 export { workspaceSnapshot } from "../shared/workspace";
 export type { DocumentAddress, PaneId, WorkspaceTab };
-export type ResultDestination = { location: ResultOccurrence; text: string };
-export type Destination = { result: ResultTarget } | ResultDestination | { page: number };
-export type Side = "left" | "right";
-export type TabPlacement =
+type ResultDestination = { location: ResultOccurrence; text: string };
+type Destination = ResultDestination | { page: number };
+type Side = "left" | "right";
+type TabPlacement =
   | { kind: "reorder"; index: number }
   | { kind: "across"; index?: number }
   | { kind: "split"; side: Side };
@@ -34,8 +33,7 @@ type Action =
   | { type: "close"; key: string }
   | { type: "move"; key: string; to: TabPlacement }
   | { type: "resize"; ratio: number }
-  | { type: "rename"; from: string; to: string }
-  | { type: "translation"; revisionId: string; language: string };
+  | { type: "rename"; from: string; to: string };
 
 export function newTab(address: DocumentAddress, duplicate = false): WorkspaceTab {
   const title =
@@ -207,19 +205,6 @@ export function workspaceReducer(workspace: Workspace, action: Action): Workspac
             tab.path === action.from ? { ...tab, path: action.to, title: action.to.split("/").at(-1)! } : tab,
           ),
         })),
-      };
-    case "translation":
-      return {
-        ...workspace,
-        panes: mapPanes(workspace, (pane) => {
-          const target = pane.target;
-          return target &&
-            "result" in target &&
-            target.result.revisionId === action.revisionId &&
-            target.result.view?.language === action.language
-            ? { ...pane, target: undefined }
-            : pane;
-        }),
       };
   }
 }

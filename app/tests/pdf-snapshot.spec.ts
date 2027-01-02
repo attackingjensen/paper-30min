@@ -51,14 +51,12 @@ function pdfTransport(bytes: Uint8Array, finalUrl = PDF_URL) {
 let sandbox: string;
 let root: string;
 let projectId: string;
-let paperId: string;
 
 test.beforeEach(async () => {
   sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "paper30min-pdf-snapshot-"));
-  const created = await createProject({ parent: sandbox, name: "PDF 工程" });
+  const created = await createProject({ parent: sandbox, name: "PDF 工程", source: { kind: "pdf" } });
   root = created.root;
   projectId = created.manifest.id;
-  paperId = created.manifest.paper.id;
 });
 
 test.afterEach(async () => {
@@ -85,7 +83,7 @@ test("pdf-import 本地主论文只读复制为可搬迁快照，普通参考 PD
   expect(snapshot.sourceSnapshotId).toMatch(/^[0-9a-f-]{36}$/);
   expect(snapshot.sourceSnapshotId).not.toBe(snapshot.sha256);
   expect(snapshot.projectId).toBe(projectId);
-  expect(snapshot.paperId).toBe(paperId);
+  expect(snapshot.paperId).toBe(projectId);
   expect(snapshot.files).toEqual([
     expect.objectContaining({
       path: "paper.pdf",
@@ -109,7 +107,7 @@ test("pdf-import 本地主论文只读复制为可搬迁快照，普通参考 PD
   const moved = path.join(sandbox, "搬迁后");
   await fs.rename(root, moved);
   const reopened = await readSourceSnapshot(moved, snapshot.sourceSnapshotId);
-  expect(reopened.path).toBe(`sources/${snapshot.sourceSnapshotId}`);
+  expect(reopened.path).toBe(`source/${snapshot.sourceSnapshotId}`);
   expect(await fs.readFile(path.join(moved, reopened.path, "paper.pdf"))).toEqual(original);
 });
 
@@ -128,11 +126,13 @@ test("pdf-import 同字节复用、不同字节新快照，哈希不改变工程
   expect(changed.snapshot.pageCount).toBe(150);
   for (const snapshot of [first.snapshot, repeated.snapshot, changed.snapshot]) {
     expect(snapshot.projectId).toBe(projectId);
-    expect(snapshot.paperId).toBe(paperId);
+    expect(snapshot.paperId).toBe(projectId);
   }
-  expect((await openProject(root)).manifest.id).toBe(projectId);
-  expect((await openProject(root)).manifest.paper.id).toBe(paperId);
-  expect(await fs.readdir(path.join(root, "sources"))).toHaveLength(2);
+  expect(await openProject(root)).toMatchObject({
+    kind: "current",
+    manifest: { id: projectId, source: { kind: "pdf" } },
+  });
+  expect(await fs.readdir(path.join(root, "source"))).toHaveLength(2);
 
   await fs.writeFile(path.join(root, first.snapshot.path, "paper.pdf"), "tampered");
   await expect(readSourceSnapshot(root, first.snapshot.sourceSnapshotId)).rejects.toThrow();
@@ -158,7 +158,7 @@ test("pdf-import arXiv 回退只获取固定版本并保存来源谱系", async 
     pdfUrl: PDF_URL,
   });
   expect(result.snapshot.projectId).toBe(projectId);
-  expect(result.snapshot.paperId).toBe(paperId);
+  expect(result.snapshot.paperId).toBe(projectId);
   expect(result.snapshot.sourceSnapshotId).not.toBe(result.snapshot.sha256);
 });
 
@@ -226,9 +226,13 @@ test("pdf-import 同字节但本地与 arXiv 来源不复用，且各自保留�
     version: 2,
     pdfUrl: PDF_URL,
   });
-  expect(await fs.readdir(path.join(root, "sources"))).toHaveLength(2);
+  expect(await fs.readdir(path.join(root, "source"))).toHaveLength(2);
 
-  const arxivFirst = await createProject({ parent: sandbox, name: "arXiv 优先" });
+  const arxivFirst = await createProject({
+    parent: sandbox,
+    name: "arXiv 优先",
+    source: { kind: "arxiv", id: "2401.01234v2" },
+  });
   const firstArxiv = await snapshotArxivPdf({
     root: arxivFirst.root,
     request: fallbackRequest(),
@@ -275,7 +279,7 @@ test("pdf-import 同字节但 arXiv 固定版本不同不复用", async () => {
   expect(first.snapshot.sourceSnapshotId).not.toBe(second.snapshot.sourceSnapshotId);
   expect(second.snapshot.arxiv?.version).toBe(2);
   expect(first.snapshot.arxiv?.version).toBe(1);
-  expect(await fs.readdir(path.join(root, "sources"))).toHaveLength(2);
+  expect(await fs.readdir(path.join(root, "source"))).toHaveLength(2);
 
   const repeated = await snapshotArxivPdf({
     root,

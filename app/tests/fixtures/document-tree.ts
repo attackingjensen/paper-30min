@@ -59,17 +59,3 @@ export function testDocumentTree(paperId: string, title = "论文"): DocumentTre
     ],
   };
 }
-
-export function testRevisionFiles(
-  paperId: string,
-  documentTitle: string,
-  baseRevision: string | null = null,
-  sourceTitle = documentTitle,
-) {
-  return {
-    "document.json": Buffer.from(JSON.stringify(testDocumentTree(paperId, documentTitle))),
-    "source-base.json": Buffer.from(JSON.stringify(testDocumentTree(paperId, sourceTitle))),
-    "tombstones.json": Buffer.from("[]"),
-    "changeset.json": Buffer.from(JSON.stringify({ baseRevision })),
-  };
-}

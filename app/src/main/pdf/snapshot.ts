@@ -41,7 +41,7 @@ export type PdfSnapshotResult =
     }
   | { ok: false; diagnostic: ImportDiagnostic };
 
-export class PdfInspectionError extends Error {
+class PdfInspectionError extends Error {
   constructor(
     readonly code: string,
     readonly messageKey: string,
@@ -74,7 +74,7 @@ function inspectionFailure(error: unknown): PdfSnapshotResult {
   return failure("pdf-inspection-failed", "pdf.inspection.failed");
 }
 
-export async function inspectPdf(bytes: Uint8Array, maxBytes = MAX_PDF_BYTES): Promise<number> {
+async function inspectPdf(bytes: Uint8Array, maxBytes = MAX_PDF_BYTES): Promise<number> {
   if (bytes.byteLength > maxBytes) throw new PdfInspectionError("pdf-budget-exceeded", "pdf.budget.exceeded");
   if (bytes.byteLength < 5 || String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-")
     throw new PdfInspectionError("pdf-invalid", "pdf.invalid");

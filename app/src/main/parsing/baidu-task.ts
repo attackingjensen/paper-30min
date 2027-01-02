@@ -12,7 +12,12 @@ import type {
   PdfParseTaskPhase,
   PdfParseTaskRecord,
 } from "../../shared/parsing.js";
-import { listSourceSnapshots, openProject, readSourceSnapshot, withProjectWriteLock } from "../project-core.js";
+import {
+  listSourceSnapshots,
+  requireCurrentProject,
+  readSourceSnapshot,
+  withProjectWriteLock,
+} from "../project-core.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -52,11 +57,11 @@ export interface BaiduPdfParseConfig {
 
 type BaiduPdfParseTaskPoint = "submitting-persisted" | "job-persisted";
 
-export interface TaskHooks {
+interface TaskHooks {
   onPoint?: (point: BaiduPdfParseTaskPoint) => void | Promise<void>;
 }
 
-export interface TaskTiming {
+interface TaskTiming {
   requestTimeoutMs?: number;
   queryWaitMs?: number;
   pollIntervalMs?: number;
@@ -204,11 +209,6 @@ function parseTask(value: unknown, projectId: string, paperId: string): PdfParse
       (typeof record.sanitizedSha256 !== "string" || !SHA256.test(record.sanitizedSha256))) ||
     (record.parseSourceSnapshotId === undefined) !== (record.sanitizedSha256 === undefined) ||
     (record.parseSourceSnapshotId !== undefined && record.jobId === undefined) ||
-    (record.candidateRevisionId !== undefined &&
-      (typeof record.candidateRevisionId !== "string" || !UUID.test(record.candidateRevisionId))) ||
-    (record.candidateRevisionId !== undefined && record.parseSourceSnapshotId === undefined) ||
-    (record.baseRevision !== undefined &&
-      (typeof record.baseRevision !== "string" || !UUID.test(record.baseRevision))) ||
     typeof record.createdAt !== "string" ||
     !Number.isFinite(Date.parse(record.createdAt)) ||
     typeof record.updatedAt !== "string" ||
@@ -245,8 +245,6 @@ function parseTask(value: unknown, projectId: string, paperId: string): PdfParse
           parseSourceSnapshotId: record.parseSourceSnapshotId as string,
           sanitizedSha256: record.sanitizedSha256 as string,
         }),
-    ...(record.candidateRevisionId === undefined ? {} : { candidateRevisionId: record.candidateRevisionId as string }),
-    ...(record.baseRevision === undefined ? {} : { baseRevision: record.baseRevision as string }),
     ...(record.diagnostic === undefined ? {} : { diagnostic: parseTaskDiagnostic(record.diagnostic) }),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -274,6 +272,8 @@ async function managedDirectory(root: string, relative: string, create: boolean)
 export async function saveTask(root: string, task: PdfParseTaskRecord) {
   root = await fs.realpath(root);
   return withProjectWriteLock(root, async () => {
+    const { manifest } = await requireCurrentProject(root);
+    if (manifest.id !== task.projectId) throw new Error("论文身份已改变，无法保存解析任务。");
     const directory = await managedDirectory(root, `.paper30min/parsing/${task.parseBatchId}`, true);
     if (!directory) throw new Error("PDF 任务目录不可用。");
     const bytes = Buffer.from(JSON.stringify(task, null, 2) + "\n");
@@ -587,7 +587,7 @@ async function runAcceptedTask(task: PdfParseTaskRecord, context: ExecutionConte
   return queryAndDownload(task, context);
 }
 
-export async function withActive<T>(
+async function withActive<T>(
   root: string,
   externalSignal: AbortSignal | undefined,
   operation: (context: { signal: AbortSignal; setBatch: (parseBatchId: string) => void }) => Promise<T>,
@@ -617,8 +617,8 @@ export async function withActive<T>(
 }
 
 export async function listBaiduPdfParseTasks(root: string): Promise<PdfParseTaskRecord[]> {
-  const opened = await openProject(root);
-  const tasks = await listTasks(opened.root, opened.manifest.id, opened.manifest.paper.id);
+  const opened = await requireCurrentProject(root);
+  const tasks = await listTasks(opened.root, opened.manifest.id, opened.manifest.id);
   return tasks.map(recoveredPhase);
 }
 
@@ -634,20 +634,15 @@ interface NewPdfParseInput {
   sourceSnapshotId: string;
   config: BaiduPdfParseConfig;
   confirmUpload: (request: BaiduUploadConfirmationRequest) => boolean | Promise<boolean>;
-  /** 重解析／更新任务的合并基线；随首条任务记录原子持久化，崩溃后恢复可识别。 */
-  baseRevision?: string;
   hooks?: TaskHooks;
   timing?: TaskTiming;
 }
 
 /** 新任务执行体：串行守卫上下文由调用方（公共入口或端到端编排）提供。 */
-export async function executeNewPdfParse(
-  input: NewPdfParseInput,
-  context: PdfParseTaskContext,
-): Promise<PdfParseTaskResult> {
+async function executeNewPdfParse(input: NewPdfParseInput, context: PdfParseTaskContext): Promise<PdfParseTaskResult> {
   const { signal, setBatch } = context;
-  const opened = await openProject(input.root);
-  const tasks = await listTasks(opened.root, opened.manifest.id, opened.manifest.paper.id);
+  const opened = await requireCurrentProject(input.root);
+  const tasks = await listTasks(opened.root, opened.manifest.id, opened.manifest.id);
   assertNoBlockingTask(tasks);
   const config = checkedConfig(input.config);
   const { source, bytes } = await loadPdf(opened.root, input.sourceSnapshotId);
@@ -668,14 +663,13 @@ export async function executeNewPdfParse(
     formatVersion: 1,
     parseBatchId: randomUUID(),
     projectId: opened.manifest.id,
-    paperId: opened.manifest.paper.id,
+    paperId: opened.manifest.id,
     parentSourceSnapshotId: source.sourceSnapshotId,
     pdfSha256: source.sha256,
     provider: PROVIDER,
     model: MODEL,
     endpoint: config.endpoint,
     options: { ...OPTIONS },
-    ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
     phase: "preparing",
     createdAt: now,
     updatedAt: now,
@@ -711,16 +705,14 @@ interface ResumePdfParseInput {
 }
 
 /** 恢复执行体：串行守卫上下文由调用方提供；已去敏快照直接复用，不重复下载。 */
-export async function executeResumePdfParse(
+async function executeResumePdfParse(
   input: ResumePdfParseInput,
   context: PdfParseTaskContext,
 ): Promise<PdfParseTaskResult> {
   const { signal, setBatch } = context;
-  const opened = await openProject(input.root);
+  const opened = await requireCurrentProject(input.root);
   const config = checkedConfig(input.config);
-  let task = recoveredPhase(
-    await readTask(opened.root, input.parseBatchId, opened.manifest.id, opened.manifest.paper.id),
-  );
+  let task = recoveredPhase(await readTask(opened.root, input.parseBatchId, opened.manifest.id, opened.manifest.id));
   setBatch(task.parseBatchId);
   if (["failed", "remote-failed", "candidate-complete"].includes(task.phase))
     throw new Error("此任务已结束，不能作为未完成任务恢复。");
