@@ -4,6 +4,9 @@ title: F1 · 用格式 2 工程验收现有功能，补强真实模型引用与�
 status: To Do
 assignee: []
 created_date: '2027-01-01T13:34:10Z'
+updated_date: '2027-01-02T05:54:07Z'
+field_updated_at:
+  content: '2027-01-02T05:54:07.520Z'
 labels: []
 milestone: m-6
 dependencies: []
@@ -43,3 +46,9 @@ workflow_history:
 - [ ] #3 引用同时校验正确文件、页码和对应内容。区分工具读到的页面与回答准确性，覆盖表格数字、公式和无文字层扫描页，缺扫描样本不能声称已验。不能自动判定的内容列明人工对照项。
 - [ ] #4 以受控正反样本证明错文件、错页、缺证据与错误内容可被发现。记录迁移前后覆盖、跳过和限制，不扩大环境跳过。实际外部服务调用归 F3。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+按 decision-11 暂停原 E/F 计划，归档保留记录，未按完成处理。后续按 doc-15 重新评估。
+<!-- SECTION:NOTES:END -->
