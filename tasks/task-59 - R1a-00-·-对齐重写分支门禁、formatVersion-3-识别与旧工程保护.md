@@ -1,12 +1,13 @@
 ---
 id: TASK-59
 title: R1a-00 · 对齐重写分支门禁、formatVersion 3 识别与旧工程保护
-status: In Progress
+status: Done
 assignee: []
 created_date: '2027-01-02T06:47:10Z'
-updated_date: '2027-01-02T12:24:15Z'
+updated_date: '2027-01-02T12:44:20Z'
 field_updated_at:
-  status: '2027-01-02T12:24:15.916Z'
+  status: '2027-01-02T12:44:20.564Z'
+  content: '2027-01-02T12:44:20.564Z'
 labels: []
 milestone: m-7
 dependencies: []
@@ -32,6 +33,10 @@ workflow_history:
   - at: '2027-01-02T12:24:15Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-02T12:44:20Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -42,7 +47,21 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 在 rewrite/reading-core 分支通过 PR 对齐 CONSTRAINTS.md 与测试退场策略，移除旧版本链、候选发布、核验与逐单元翻译的阻断耦合，npm run check:fast 与架构检查通过。
-- [ ] #2 定义新版 paper30min.json 的 formatVersion: 3 清单契约，启动与打开时准确识别历史 formatVersion: 1/2 工程并进入只读保护，禁止就地覆盖或误改用户资料。
-- [ ] #3 确立新阅读核心单主线入口策略，不长期并行维护两套阅读器与两套项目核心。
+- [x] #1 在 rewrite/reading-core 分支通过 PR 对齐 CONSTRAINTS.md 与测试退场策略，移除旧版本链、候选发布、核验与逐单元翻译的阻断耦合，npm run check:fast 与架构检查通过。
+- [x] #2 定义新版 paper30min.json 的 formatVersion: 3 清单契约，启动与打开时准确识别历史 formatVersion: 1/2 工程并进入只读保护，禁止就地覆盖或误改用户资料。
+- [x] #3 确立新阅读核心单主线入口策略，不长期并行维护两套阅读器与两套项目核心。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Windows 本地 npm run check:full 通过，非桌面 286 项与 Electron 8 项均通过，零跳过。覆盖 v1/v2 最近项、手选目录、拒绝旧命令、同名新建、联接、来源写入与上传确认中途换清单。依赖审计 4 项低或中危，高危及严重 0。保留原 CI 配置并调整测试名后复验 Windows 筛选 6 项通过，check:fast、check:architecture（102 模块零违规）、format:check、分片脚本 4 项和 git diff --check 通过。validation finish task-59 已执行。
+
+限制：当前桌面只显示论文身份、来源及设置，旧导入、正文、工作台编辑、会话和运行时基准已撤下。TASK-52 接入 arXiv，迁移留到 R5。未调用真实付费服务。提交 PR 时远端 CI 未完成。
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+从 main@f3f8c5f 建立 rewrite/reading-core，提交 2887ffd，PR https://github.com/attackingjensen/paper-30min/pull/245 待评审，未合入或发布。v3 清单只含格式、身份、名称与来源。启动识别最近论文，打开重新读取，v1/v2 仅显示保护提示。移除旧工作台和版本写入命令，退役 73 份旧路径测试，逐文件登记 W17–W28，保留外部输入限制和设置。
+<!-- SECTION:FINAL_SUMMARY:END -->
