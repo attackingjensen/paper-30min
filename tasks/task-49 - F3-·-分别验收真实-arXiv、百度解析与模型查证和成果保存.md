@@ -4,6 +4,9 @@ title: F3 · 分别验收真实 arXiv、百度解析与模型查证和成果保�
 status: To Do
 assignee: []
 created_date: '2027-01-01T13:34:23Z'
+updated_date: '2027-01-02T05:54:15Z'
+field_updated_at:
+  content: '2027-01-02T05:54:15.519Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -45,3 +48,9 @@ workflow_history:
 - [ ] #3 真实模型覆盖翻译、Pi 会话与工具重开、明确授权保存成果及视觉查证。核对真实路径、页码、锚点与原文，对照表格、公式和扫描原页，分别记录自动断言和人工结论。
 - [ ] #4 按实际供应商、模型和场景逐项标明结果、复验条件及限制。受控或跳过不算真实通过，尚缺必要证据时保留未完成项，最终候选变化后标明需复验范围。
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+按 decision-11 暂停原 E/F 计划，归档保留记录，未按完成处理。后续按 doc-15 重新评估。
+<!-- SECTION:NOTES:END -->
