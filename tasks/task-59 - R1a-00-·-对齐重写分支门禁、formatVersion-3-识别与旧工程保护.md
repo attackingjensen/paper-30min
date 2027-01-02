@@ -1,9 +1,12 @@
 ---
 id: TASK-59
 title: R1a-00 · 对齐重写分支门禁、formatVersion 3 识别与旧工程保护
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2027-01-02T06:47:10Z'
+updated_date: '2027-01-02T12:24:15Z'
+field_updated_at:
+  status: '2027-01-02T12:24:15.916Z'
 labels: []
 milestone: m-7
 dependencies: []
@@ -26,6 +29,9 @@ ordinal: 28500
 workflow_history:
   - at: '2027-01-02T06:47:11Z'
     status: To Do
+  - at: '2027-01-02T12:24:15Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
